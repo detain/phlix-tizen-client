@@ -28,7 +28,9 @@
       inline <script>; S515 replaced that with the CSS-only splash below and
       moved renderBootFailure into the bundled main.ts, leaving 'unsafe-inline'
       as dead weight — every script in this document and in the shipped
-      package/index.html is an EXTERNAL module ('self'). Dropping it is not
+      package/index.html is an EXTERNAL module ('self'), with exactly one
+      reviewed exception: the tizen-064 escape-hatch classic script below,
+      admitted by hash — never by restoring 'unsafe-inline'. Dropping it is not
       cosmetic: it removes the one primitive that made any future XSS
       executable (inline <script> AND inline event handlers are both blocked by
       strict script-src), which is also the class-level backstop for the
@@ -68,10 +70,25 @@
       carries the identical decided-posture reasoning (and the identical
       storage-boundary backstop); tightening the meta without it would be
       decoration, and tightening it first would break the product's premise.
+
+      tizen-064 PRE-BOOT ESCAPE HATCH: script-src is now 'self' plus the
+      base64 SHA-256 of the one inline hatch script that closes this
+      document's body (mirrored byte-identically into the shipped
+      package/index.html). A failed module load of the bundle — a prod-prune
+      regression, a corrupt package/, or syntax the webview rejects at parse
+      time — runs NO module code at all: renderBootFailure and the
+      diagnostics ring live INSIDE the bundle that never executed, so the
+      CSS-only splash would breathe forever over an empty #phlix-app (the
+      polished zombie the review names). The hatch is the S515 law's only
+      permitted exception and takes the form this posture demands: a hash
+      source (never 'unsafe-inline', never 'unsafe-eval'), exactly one
+      script, fixed bytes; tests/unit/cspPolicy.test.ts re-derives the hash
+      from each carrier's own script body, so editing the hatch without
+      re-pinning reddens the CSP pin exactly like editing the meta would.
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http:; media-src 'self' https: http: blob:; connect-src 'self' https: http: ws: wss:;"
+      content="default-src 'self'; script-src 'self' 'sha256-gCtI6L99QDU8ysEqlmaqxEk95aSaKXNHSdvZHtUwFH0='; style-src 'self' 'unsafe-inline'; img-src 'self' https: http:; media-src 'self' https: http: blob:; connect-src 'self' https: http: ws: wss:;"
     />
     <title>Phlix</title>
     <style>
@@ -184,5 +201,38 @@
       <span class="phlix-splash__hint">Booting</span>
     </div>
     <script type="module" src="/src/main.ts"></script>
+    <!--
+      tizen-064 escape hatch — the one inline script this document admits;
+      its hash lives in the CSP block in head (search tizen-064 there for
+      the law). These bytes are the CSP hash input: never edit them without
+      re-deriving script-src's sha256. cspPolicy.test.ts re-computes it from
+      this file and its built mirror, so silent drift reddens both carriers.
+    -->
+    <script>
+      (function () {
+        try {
+          var tags = document.querySelectorAll('script[type="module"][src]');
+          if (!tags.length) return;
+          var src = tags[tags.length - 1].getAttribute('src');
+          if (!src) return;
+          import(new URL(src, document.baseURI).href).catch(function (error) {
+            try {
+              var host = document.getElementById('phlix-app');
+              if (!host || host.firstChild) return;
+              var message = error instanceof Error ? error.message : String(error);
+              host.style.whiteSpace = 'pre-line';
+              host.textContent =
+                'Phlix failed to start: ' + message +
+                '\n\nTry closing Phlix and opening it again. If this persists, ' +
+                'the installed package may be corrupt.';
+            } catch (paintFailure) {
+              /* The DOM itself is unavailable — nothing left to paint into. */
+            }
+          });
+        } catch (hatchFailure) {
+          /* A hatch must never become the failure it reports. */
+        }
+      })();
+    </script>
   </body>
 </html>
