@@ -5,7 +5,7 @@
  *  1. OBSERVER-ONLY: elements created through the decorated constructor are
  *     genuine native HTMLAudioElements (prototype identity, real behavior
  *     untouched) and un-instrumented consumers cannot notice.
- *  2. THE STATE MACHINE: play/playing set live; pause/ended/close/emptied
+ *  2. THE STATE MACHINE: play/playing set live; pause/ended/emptied
  *     clear it; hasActiveAudioPlayback is the only read side.
  *  3. RETIREMENT WATCH: the vendored bundle still constructs music audio via
  *     global `new Audio(` — if a ui re-pin MOVES that construction (e.g. to
@@ -46,7 +46,7 @@ describe('mediaActivity — the boot audio probe (M-TIZEN-30)', () => {
     expect(el.paused).toBe(true);
   });
 
-  it('play sets the live flag; pause, ended, emptied and close clear it', () => {
+  it('play sets the live flag; pause, ended and emptied clear it', () => {
     teardown = installMediaActivityProbe();
     const el = new Audio();
 
@@ -64,10 +64,6 @@ describe('mediaActivity — the boot audio probe (M-TIZEN-30)', () => {
 
     el.dispatchEvent(new Event('play'));
     el.dispatchEvent(new Event('emptied'));
-    expect(hasActiveAudioPlayback()).toBe(false);
-
-    el.dispatchEvent(new Event('play'));
-    el.dispatchEvent(new Event('close'));
     expect(hasActiveAudioPlayback()).toBe(false);
   });
 

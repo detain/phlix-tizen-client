@@ -69,7 +69,6 @@ function track(el: HTMLAudioElement): void {
   el.addEventListener('playing', onPlay);
   el.addEventListener('pause', onStop);
   el.addEventListener('ended', onStop);
-  el.addEventListener('close', onStop);
   el.addEventListener('emptied', onStop);
 }
 
