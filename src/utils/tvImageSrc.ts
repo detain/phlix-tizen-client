@@ -22,10 +22,10 @@
  *     (plain-HTTP LAN servers are the supported product posture — but a
  *     foreign http host is a downgrade + referrer leak, so it goes);
  *   - everything else — protocol-relative, `data:`, `blob:`, `file:`,
- *     `javascript:`, unparseable garbage — → '' (fail closed; note the
- *     deliberate stricter-than-CSP choice: the widget's img-src permits
- *     data:, this binding layer still refuses it — art arrives from servers,
- *     not inline sources).
+ *     `javascript:`, unparseable garbage — → '' (fail closed; this now ALIGNS
+ *     with the CSP rather than exceeding it: since tizen-051 / S-tizen-41 the
+ *     widget's img-src is data:-free too, so both layers refuse the same
+ *     schemes — art arrives from servers, not inline sources).
  *
  * Zero network: pure string logic (routeManifest.gate request-site scan is
  * structurally unaffected).

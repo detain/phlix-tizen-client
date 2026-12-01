@@ -43,12 +43,22 @@
       M-TIZEN-39) always refused `data:` art URLs — art arrives from servers,
       not inline sources — while the CSP still granted `img-src data:`, a door
       the app's own law never walks through. Dropping it aligns the two layers
-      and fails closed where the policy was already fail-closed. Honest cost:
-      the one `data:` consumer in the shipped widget is the decorative backdrop
-      grain texture (.phlix-backdrop__grain, a feTurbulence SVG inside the
-      vendored ui stylesheet); under the tightened img-src the webview blocks
-      that fetch — purely atmospheric, zero function, and upstream-ownable (ui
-      can ship the grain as a same-origin asset or a CSS gradient). The pin in
+      and fails closed where the policy was already fail-closed. Honest cost —
+      the shipped widget has TWO `data:` consumers, both webview-blocked by the
+      tightened img-src: (1) the decorative backdrop grain texture
+      (.phlix-backdrop__grain, a feTurbulence SVG data URI inside the vendored
+      ui stylesheet) — purely atmospheric, zero function; (2) the player's
+      ambient ("Ambilight") surround glow — the v1.0.3 vendored player samples
+      frames to a canvas at 4 Hz and encodes each as
+      `canvas.toDataURL('image/png')` bound into `div.player__ambient`'s
+      inline background url(); CSS image fetches are img-src-governed, so the
+      glow silently renders nothing on the normal un-tainted hls.js/MSE path
+      (the gradient fallback only fires when toDataURL itself throws). The
+      alignment posture STANDS with that cost named, not hidden: both
+      consumers are upstream-ownable — ui can ship the grain as a same-origin
+      asset or a CSS gradient, and post-v1.0.3 ui has already replaced the
+      legacy encoder with a canvas-blit AmbientCanvas that mints no data: URL,
+      so the glow restores CSP-safely at the next ui re-vendor. The pin in
       tests/unit/cspPolicy.test.ts now holds the data:-free img-src against
       both carriers.
 
