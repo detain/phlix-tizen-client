@@ -1,9 +1,10 @@
 /**
- * cspPolicy.test — M-TIZEN-22 (W-min170), the script-execution CSP law.
+ * cspPolicy.test — M-TIZEN-22 (W-min170) script-execution law + tizen-051
+ * img-src alignment (the data: drop onto the safeTvImageSrc house law).
  *
  * Pins BOTH carriers of the widget CSP (index.html source + the shipped
  * package/index.html mirror — the freshness gate keeps them together) and
- * the two halves of the law:
+ * the three clauses of the law:
  *  1. script-src is STRICT: `'self'` only, no 'unsafe-inline'. The majors-era
  *     inline boot canary is gone (S515 made the splash CSS-only and moved
  *     renderBootFailure into the bundled main.ts), so 'unsafe-inline' became
@@ -13,6 +14,9 @@
  *     (docs/ui-port-divergence.md row) should that escape ever regress.
  *  2. style-src KEEPS 'unsafe-inline' — the splash <style> block and Vue SFC
  *     inline styles genuinely need it; styles cannot execute script.
+ *  3. img-src carries NO data: (tizen-051) — the binding-layer house law
+ *     (safeTvImageSrc, M-TIZEN-39) already refuses data: art URLs, so the CSP
+ *     grants no door the app's own law does not walk through.
  * Plus the structural precondition: neither carrier contains an inline
  * <script> element at all (the strict CSP must not be a lie that breaks the
  * app on the day a real inline script is introduced — that change must come
@@ -36,7 +40,7 @@ function cspContent(source: string): string {
   return match![1];
 }
 
-describe('cspPolicy — script-src strictness (M-TIZEN-22)', () => {
+describe('cspPolicy — script-src strictness + img-src alignment (M-TIZEN-22, tizen-051)', () => {
   for (const carrier of CARRIERS) {
     const source = readFileSync(path.join(REPO, carrier), 'utf8');
 
@@ -60,6 +64,20 @@ describe('cspPolicy — script-src strictness (M-TIZEN-22)', () => {
       expect(styleSrc).toContain("'unsafe-inline'");
     });
 
+    it(`${carrier}: img-src is data:-free — the tvImageSrc house law, CSP-side (tizen-051)`, () => {
+      // safeTvImageSrc refuses data: art URLs at the binding boundary
+      // (M-TIZEN-39); the CSP must not keep a door the app's own law never
+      // walks through. Art arrives from servers, not inline sources.
+      const content = cspContent(source);
+      const imgSrc = content
+        .split(';')
+        .map((d) => d.trim())
+        .find((d) => d.startsWith('img-src'));
+      expect(imgSrc).toBeDefined();
+      expect(imgSrc).toBe("img-src 'self' https: http:");
+      expect(imgSrc).not.toContain('data:');
+    });
+
     it(`${carrier}: zero inline <script> elements — the strict script-src is survivable`, () => {
       // HTML comments stripped FIRST — the M-TIZEN-22 posture prose names the
       // banned shape and must not trip its own grep (repo doctrine: scan the
@@ -81,7 +99,7 @@ describe('cspPolicy — script-src strictness (M-TIZEN-22)', () => {
     // narrowing (or widening) the FETCH directives without re-reading it.
     const content = cspContent(readFileSync(path.join(REPO, 'index.html'), 'utf8'));
     expect(content).toContain("connect-src 'self' https: http: ws: wss:");
-    expect(content).toContain("img-src 'self' data: https: http:");
+    expect(content).toContain("img-src 'self' https: http:");
     expect(content).toContain("media-src 'self' https: http: blob:");
   });
 });

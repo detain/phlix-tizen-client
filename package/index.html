@@ -39,6 +39,19 @@
       styles; styles cannot execute script). tests/unit/cspPolicy.test.ts pins
       both halves of this law against both index.html carriers.
 
+      tizen-051 img-src ALIGNMENT: the binding-layer house law (safeTvImageSrc,
+      M-TIZEN-39) always refused `data:` art URLs — art arrives from servers,
+      not inline sources — while the CSP still granted `img-src data:`, a door
+      the app's own law never walks through. Dropping it aligns the two layers
+      and fails closed where the policy was already fail-closed. Honest cost:
+      the one `data:` consumer in the shipped widget is the decorative backdrop
+      grain texture (.phlix-backdrop__grain, a feTurbulence SVG inside the
+      vendored ui stylesheet); under the tightened img-src the webview blocks
+      that fetch — purely atmospheric, zero function, and upstream-ownable (ui
+      can ship the grain as a same-origin asset or a CSS gradient). The pin in
+      tests/unit/cspPolicy.test.ts now holds the data:-free img-src against
+      both carriers.
+
       M-TIZEN-38 (W-min170): the platform twin of this posture is app/config.xml's
       `<access origin="*" subdomains="*">` — the Tizen-widget egress allow that
       lets the webview reach the same arbitrary user-paired origins at all. It
@@ -48,7 +61,7 @@
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; media-src 'self' https: http: blob:; connect-src 'self' https: http: ws: wss:;"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http:; media-src 'self' https: http: blob:; connect-src 'self' https: http: ws: wss:;"
     />
     <title>Phlix</title>
     <style>html,body{color:#efece4;background:#07070d;height:100%;margin:0}html{font-size:24px}#phlix-splash{z-index:2147483647;background:radial-gradient(120% 90% at 50% 40%,#0d0e1a 0%,#07070d 62%,#040407 100%),#07070d;flex-direction:column;justify-content:center;align-items:center;gap:28px;display:flex;position:fixed;inset:0}#phlix-splash .phlix-splash__wordmark{letter-spacing:.06em;color:#efece4;text-shadow:0 0 42px #f5a52447,0 2px #0009;font:700 96px/1 ui-sans-serif,system-ui,sans-serif}#phlix-splash .phlix-splash__rule{background:linear-gradient(90deg,#0000,#f5a524 30% 70%,#0000);border-radius:2px;width:180px;height:3px}#phlix-splash .phlix-splash__hint{letter-spacing:.32em;text-transform:uppercase;color:#8f94a8;font:400 24px/1.4 ui-sans-serif,system-ui,sans-serif;animation:2.4s ease-in-out infinite phlix-splash-breathe}@keyframes phlix-splash-breathe{0%,to{opacity:.35}50%{opacity:1}}#phlix-app:not(:empty)~#phlix-splash{display:none}</style>
