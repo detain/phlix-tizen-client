@@ -68,9 +68,58 @@ jobs:
           path: phlix-tizen-unsigned.wgt
           if-no-files-found: error
 
+  test:
+    name: Run Tests
+    # S-tizen-15 (phlix-tizen-018): release-latest used to need only `build`, so a
+    # red test suite never blocked publishing the rolling "latest" widget — the
+    # tests lived in test.yml, and a cross-workflow `needs` is illegal in GitHub
+    # Actions. The Test workflow's job is therefore INLINED here so the release
+    # chain can gate on it in-workflow. KEEP IN SYNC with .github/workflows/test.yml
+    # (deliberate duplication: test.yml stays the standalone status-check workflow;
+    # this copy is what gates the release. Step names/commands are the contract.)
+    runs-on: ubuntu-26.04
+
+    strategy:
+      matrix:
+        node-version: [24.x]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --allow-git=all
+
+      # Coverage floor gate (S501 T-13), tests/scripts typecheck (M-TIZEN-12) and
+      # the all-severity audit gate (M-TIZEN-13) — rationale comments in test.yml.
+      - name: Run unit tests (with coverage floor gate — S501 T-13)
+        run: npx vitest run --coverage
+
+      - name: Type-check tests and scripts
+        run: npm run typecheck:tests
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: test-results-node-${{ matrix.node-version }}
+          path: coverage/
+          retention-days: 7
+
+      - name: Security audit
+        run: node scripts/audit-gate.mjs
+
   release-latest:
     name: Update "latest" prerelease
-    needs: build
+    # Gated on a GREEN test run as well as the build (S-tizen-15): any red in the
+    # inlined Test job above stops the rolling release from moving.
+    needs: [build, test]
     # On every master push, overwrite a rolling "latest" GitHub Release carrying
     # the RAW (unsigned) .wgt as a directly-downloadable asset (GitHub Actions
     # artifacts are always served zipped — a Release is the only way to offer the
