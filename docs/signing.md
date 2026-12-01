@@ -162,7 +162,7 @@ Official TV-as-device walk-through:
    on the remote → the Developer Mode popup appears → toggle **Developer mode
    ON** → enter your **development computer's IP** → the TV asks for a **full
    power cycle** (on "Instant On" models the standby cycle is not enough —
-   power off and back on). A "Develop Mode" banner should appear on boot.
+   power off and back on). A "Developer Mode" banner should appear on boot.
 2. **Connect**: the TV's sdb port is **26101** (not the legacy 26159 used by
    phone/wearable devices):
    ```bash
@@ -224,17 +224,24 @@ unattended mode as documented by the current walk-through):
 #    https://download.tizen.org/sdk/Installer/tizen-studio_6.1/web-cli_Tizen_Studio_6.1_ubuntu-64.bin
 # 2. Install TV Extensions + Samsung Certificate Extension ≥ 2.0.73 via the
 #    bundled package-manager.
-# 3. Decode secrets onto disk:
-#    - TIZEN_AUTHOR_CERT   — base64 author.p12
-#    - TIZEN_CERT_PROFILE  — base64 certificate-profile XML (from Certificate Manager)
-#    - TIZEN_AUTHOR_CERT_PASSWORD
+# 3. Scratch-dir mandate: decode key material ONLY into a private temp dir
+#    outside the job workspace (`umask 077 && SCRATCH=$(mktemp -d)`) — plaintext
+#    must never land in the checkout (none of it is committable), in runner
+#    caches, or in any artifact/`docker cp` capture:
+#    - TIZEN_AUTHOR_CERT   — base64 author.p12 (decode to "$SCRATCH/author.p12")
+#    - TIZEN_CERT_PROFILE  — base64 certificate-profile XML (from Certificate
+#      Manager) (decode to "$SCRATCH/profiles.xml")
+#    - TIZEN_AUTHOR_CERT_PASSWORD — supply via the job env, never a file
 # 4. Point the CLI at the profile:
-#    tools/ide/bin/tizen cli-config -g "default.profiles.path=$PWD/profiles.xml"
+#    tools/ide/bin/tizen cli-config -g "default.profiles.path=$SCRATCH/profiles.xml"
 # 5. npm ci --allow-git=all && npm run package   # sync-first chain: version-sync, build, package.js
 # 6. cp -r package ./build-widget
 #    tools/ide/bin/tizen package -t wgt -s <profile-name> -- ./build-widget
 # 7. Upload/attach the signed .wgt from ./build-widget/ (the CLI prints its
 #    exact path as "Package File Location:") as the release asset.
+# 8. Cleanup — ALWAYS, on every exit path (arm a trap; a job that dies mid-run
+#    must not leave plaintext key material behind):
+#    shred -u "$SCRATCH/author.p12" 2>/dev/null; rm -rf "$SCRATCH"
 ```
 
 Store submission (Samsung Apps) additionally needs a **distribution**-privilege
