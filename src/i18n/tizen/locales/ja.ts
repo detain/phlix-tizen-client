@@ -236,6 +236,8 @@ const parentalControls = {
   failedStreamLimits: 'ストリーム制限を読み込めませんでした',
   tagMutationFailed: 'タグの変更を保存できませんでした — もう一度お試しください。',
   scheduleDeleteFailed: 'そのスケジュールを削除できませんでした — もう一度お試しください。',
+  scheduleSaveFailed: 'そのスケジュールを保存できませんでした — もう一度お試しください。',
+  limitSaveFailed: 'ストリーム制限を保存できませんでした — もう一度お試しください。',
   timeAm: '午前',
   timePm: '午後',
   noDaysSet: '曜日未設定',

@@ -234,6 +234,8 @@ const parentalControls = {
   failedStreamLimits: 'Stream-Limit konnte nicht geladen werden',
   tagMutationFailed: 'Die Tag-Änderung konnte nicht gespeichert werden — versuche es erneut.',
   scheduleDeleteFailed: 'Der Zeitplan konnte nicht gelöscht werden — versuche es erneut.',
+  scheduleSaveFailed: 'Der Zeitplan konnte nicht gespeichert werden — versuche es erneut.',
+  limitSaveFailed: 'Das Stream-Limit konnte nicht gespeichert werden — versuche es erneut.',
   timeAm: 'AM',
   timePm: 'PM',
   noDaysSet: 'Keine Tage festgelegt',

@@ -272,6 +272,10 @@ const parentalControls = {
   // rejected add/remove/delete silently succeeded.
   tagMutationFailed: 'The blocked-tag change could not be saved — try again.',
   scheduleDeleteFailed: 'That schedule could not be deleted — try again.',
+  // S-tizen-05 (phlix-tizen-005): the two SAVE arms joined the disclosure
+  // family — a rejected schedule POST/PUT or stream-limit PUT now says so.
+  scheduleSaveFailed: 'That schedule could not be saved — try again.',
+  limitSaveFailed: 'The stream limit could not be saved — try again.',
   timeAm: 'AM',
   timePm: 'PM',
   noDaysSet: 'No days set',

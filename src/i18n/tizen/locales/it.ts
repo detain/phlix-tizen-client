@@ -235,6 +235,8 @@ const parentalControls = {
   failedStreamLimits: 'Impossibile caricare il limite di streaming',
   tagMutationFailed: 'Impossibile salvare la modifica dei tag — riprova.',
   scheduleDeleteFailed: 'Impossibile eliminare questo orario — riprova.',
+  scheduleSaveFailed: 'Impossibile salvare questo orario — riprova.',
+  limitSaveFailed: 'Impossibile salvare il limite di flusso — riprova.',
   timeAm: 'AM',
   timePm: 'PM',
   noDaysSet: 'Nessun giorno impostato',

@@ -236,6 +236,8 @@ const parentalControls = {
   failedStreamLimits: 'Falha ao carregar o limite de transmissão',
   tagMutationFailed: 'Não foi possível salvar a alteração de tags — tente novamente.',
   scheduleDeleteFailed: 'Não foi possível excluir essa programação — tente novamente.',
+  scheduleSaveFailed: 'Não foi possível salvar essa programação — tente novamente.',
+  limitSaveFailed: 'Não foi possível salvar o limite de transmissão — tente novamente.',
   timeAm: 'AM',
   timePm: 'PM',
   noDaysSet: 'Nenhum dia definido',

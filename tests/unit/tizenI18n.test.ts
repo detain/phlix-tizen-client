@@ -243,6 +243,8 @@ const EXPECTED: Record<string, string> = {
   "parentalControls.stepUpAria": "Increase",
   "parentalControls.tagMutationFailed": "The blocked-tag change could not be saved — try again.",
   "parentalControls.scheduleDeleteFailed": "That schedule could not be deleted — try again.",
+  "parentalControls.scheduleSaveFailed": "That schedule could not be saved — try again.",
+  "parentalControls.limitSaveFailed": "The stream limit could not be saved — try again.",
   "audioTracks.saveFailedNote": "Could not save {language} to your account — this device still remembers your choice.",};
 
 describe('tizen-own catalog — byte identity', () => {

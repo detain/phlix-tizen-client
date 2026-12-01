@@ -81,9 +81,17 @@ const errorLimitsDetail = ref<string | null>(null);
  * mutation failure lands in one of these refs instead and renders as a small
  * role="alert" note inside the list branch. Cleared at the start of every new
  * mutation attempt (a retry, or any later press, resets the slate).
+ *
+ * S-tizen-05 (phlix-tizen-005): the same law now covers the two SAVE arms.
+ * saveSchedule/saveLimit used to swallow rejections behind a bare catch (the
+ * form stayed open, the spinner stopped, and the viewer had no way to tell a
+ * 500 from a slow TV). Rejected saves land here too: schedule saves reuse the
+ * schedules-panel notice, limit saves get their own ref rendered inside the
+ * limit form so the typed values stay visible above it.
  */
 const scheduleMutationError = ref<string | null>(null);
 const tagMutationError = ref<string | null>(null);
+const limitMutationError = ref<string | null>(null);
 
 /**
  * w13: RT-099 — per-row in-flight bookkeeping for the two DELETE paths. A Set
@@ -186,6 +194,9 @@ async function saveSchedule(): Promise<void> {
   // entry path obeys it, mirroring deleteSchedule/addTag/removeTag.
   if (savingSchedule.value) return;
   savingSchedule.value = true;
+  // S-tizen-05: RT-099 entry-clear — a fresh save attempt resets the slate,
+  // whether the previous notice came from this arm or from a delete.
+  scheduleMutationError.value = null;
   try {
     const client = new ApiClient({ baseUrl: apiBase.value });
     if (editingSchedule.value) {
@@ -219,7 +230,11 @@ async function saveSchedule(): Promise<void> {
     scheduleFormOpen.value = false;
     await loadSchedules();
   } catch (_e) {
-    // Keep editing open on error
+    // S-tizen-05 (phlix-tizen-005): disclose, never pretend — keep editing
+    // open AND say why. Pre-cure this was a silent bare catch: the form sat
+    // there with a stopped spinner and the viewer could not tell a rejected
+    // save from a slow one.
+    scheduleMutationError.value = tTizen('parentalControls.scheduleSaveFailed');
   } finally {
     savingSchedule.value = false;
   }
@@ -326,6 +341,9 @@ const editingLimit = ref(false);
 
 function startEditLimit(): void {
   editingLimit.value = true;
+  // S-tizen-05: opening the form fresh resets the disclosure slate, so a
+  // stale save-failure notice never shadows a new intent.
+  limitMutationError.value = null;
   limitForm.value = {
     maxConcurrentStreams: streamLimit.value?.max_concurrent_streams ?? 1,
     maxTotalBandwidthKbps: streamLimit.value?.max_total_bandwidth_kbps ?? null
@@ -343,6 +361,8 @@ async function saveLimit(): Promise<void> {
   // TIZ-S12 (TIZ-18): RT-099 handler-entry guard, same law as saveSchedule.
   if (savingLimit.value) return;
   savingLimit.value = true;
+  // S-tizen-05: RT-099 entry-clear, same law as saveSchedule.
+  limitMutationError.value = null;
   try {
     const client = new ApiClient({ baseUrl: apiBase.value });
     await client.put(`/api/v1/profiles/${seg(pid)}/stream-limits`, {
@@ -352,7 +372,9 @@ async function saveLimit(): Promise<void> {
     editingLimit.value = false;
     await loadStreamLimit();
   } catch {
-    // Keep editing open
+    // S-tizen-05 (phlix-tizen-005): keep editing open AND disclose — the
+    // typed values survive above the notice so a retry is one keypress.
+    limitMutationError.value = tTizen('parentalControls.limitSaveFailed');
   } finally {
     savingLimit.value = false;
   }
@@ -1076,6 +1098,14 @@ onMounted(loadAll);
             >+</button>
           </div>
         </div>
+
+        <p
+          v-if="limitMutationError"
+          class="mutation-notice"
+          role="alert"
+        >
+          {{ limitMutationError }}
+        </p>
 
         <div class="form__actions">
           <button

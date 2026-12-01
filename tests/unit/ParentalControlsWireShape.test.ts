@@ -55,9 +55,12 @@ let schedulesPayload: unknown[] = HEALTHY_SCHEDULES;
 /**
  * RT-099 (w13-L4): per-verb failure knobs. A rejected mutation must SURFACE
  * (role=alert notice) instead of vanishing into a silent catch; the knobs are
- * consumed once so one failing call cannot leak into the next.
+ * consumed once so one failing call cannot leak into the next. S-tizen-05
+ * adds the PUT arm: the two save paths (schedule create/edit PUT-when-editing
+ * and the stream-limit PUT) were the silent catches this step cures, and
+ * without a rejecting PUT their disclosure could not be driven at all.
  */
-let failNext: { post?: boolean; delete?: boolean } = {};
+let failNext: { post?: boolean; delete?: boolean; put?: boolean } = {};
 
 /** S502: verb-recording capture — `{ method, url, body? }`, not just `{ url, body? }`. */
 const apiCalls: { method: string; url: string; body?: unknown }[] = [];
@@ -103,6 +106,7 @@ vi.mock('@phlix/ui', async () => ({
 
     async put<T = unknown>(url: string, body?: unknown): Promise<T> {
       apiCalls.push({ method: 'PUT', url, body });
+      if (failNext.put) { failNext.put = false; throw new Error('mock PUT rejected'); }
       return {} as T;
     }
 
@@ -468,6 +472,118 @@ describe('ParentalControlsPage wire shape (S325b)', () => {
       await wrapper.find('.save-btn').trigger('click');
       await flushPromises();
       expect(puts()).toHaveLength(2);
+    });
+  });
+
+  // ---- S-tizen-05 (phlix-tizen-005): the two save arms disclose, too ----
+  // RT-099 surfaced delete/add/remove but left saveSchedule's `catch (_e)` and
+  // saveLimit's `catch {}` silent: a rejected create/edit/limit PUT vanished,
+  // the form looked usable, and a viewer who trusted the dead air lost edits
+  // server-side. Same law, same notice surface: one failed press -> role=alert
+  // copy in the section, form STAYS OPEN with the typed values; the next press
+  // (entry-clear) decides the slate.
+  describe('S-tizen-05 save-failure disclosure', () => {
+    const SCHEDULE_SAVE_COPY = 'That schedule could not be saved — try again.';
+    const LIMIT_SAVE_COPY = 'The stream limit could not be saved — try again.';
+
+    it('a rejected schedule CREATE POST surfaces the notice and keeps the form open', async () => {
+      const wrapper = mount(ParentalControlsPage);
+      await flushPromises();
+      await wrapper.find('.section__action').trigger('click'); // + Add Schedule
+      await wrapper.find('#schedule-name').setValue('Double window');
+
+      failNext.post = true;
+      await wrapper.find('.save-btn').trigger('click');
+      await flushPromises();
+
+      const notice = wrapper.find('.mutation-notice');
+      expect(notice.exists(), 'silent catch swallowed the rejection').toBe(true);
+      expect(notice.attributes('role')).toBe('alert');
+      expect(notice.text()).toBe(SCHEDULE_SAVE_COPY);
+      // The edit is NOT lost: form open, typed name intact.
+      const name = wrapper.find('#schedule-name');
+      expect(name.exists()).toBe(true);
+      expect((name.element as HTMLInputElement).value).toBe('Double window');
+      expect(apiCalls.filter((c) => c.method === 'POST' && c.url === '/api/v1/profiles/prof-1/schedules')).toHaveLength(1);
+      // The save button re-armed: the retry is one press away, not a reload away.
+      expect(wrapper.find('.save-btn').attributes('disabled')).toBeUndefined();
+    });
+
+    it('a rejected schedule EDIT PUT surfaces the notice and keeps the editor open', async () => {
+      const wrapper = mount(ParentalControlsPage);
+      await flushPromises();
+      await wrapper.find('.action-btn').trigger('click'); // Edit the seeded row (id 7)
+
+      failNext.put = true;
+      await wrapper.find('.save-btn').trigger('click');
+      await flushPromises();
+
+      const notice = wrapper.find('.mutation-notice');
+      expect(notice.exists()).toBe(true);
+      expect(notice.attributes('role')).toBe('alert');
+      expect(notice.text()).toBe(SCHEDULE_SAVE_COPY);
+      expect(wrapper.find('#schedule-name').exists()).toBe(true);
+      expect(apiCalls.filter((c) => c.method === 'PUT' && c.url === '/api/v1/profiles/prof-1/schedules/7')).toHaveLength(1);
+    });
+
+    it('a rejected stream-limit PUT surfaces the notice inside the open form; a successful retry clears it', async () => {
+      const wrapper = mount(ParentalControlsPage);
+      await flushPromises();
+      await wrapper.find('.limit-display .section__action').trigger('click'); // startEditLimit
+      await wrapper.find('#limit-streams').setValue('3');
+
+      failNext.put = true;
+      await wrapper.find('.save-btn').trigger('click');
+      await flushPromises();
+
+      const notice = wrapper.find('.mutation-notice');
+      expect(notice.exists(), 'the limit catch was a bare silent one').toBe(true);
+      expect(notice.attributes('role')).toBe('alert');
+      expect(notice.text()).toBe(LIMIT_SAVE_COPY);
+      // Values survive the rejection; exactly one PUT reached the wire.
+      expect((wrapper.find('#limit-streams').element as HTMLInputElement).value).toBe('3');
+      const puts = () => apiCalls.filter((c) => c.method === 'PUT' && c.url.endsWith('/stream-limits'));
+      expect(puts()).toHaveLength(1);
+      expect(wrapper.find('.save-btn').attributes('disabled')).toBeUndefined();
+
+      // Retry WITHOUT the knob: success closes the form, and the entry-clear
+      // law means the stale notice is gone even while the form was still up.
+      await wrapper.find('.save-btn').trigger('click');
+      await flushPromises();
+      expect(puts()).toHaveLength(2);
+      expect(wrapper.find('.mutation-notice').exists()).toBe(false);
+      expect(wrapper.find('#limit-streams').exists()).toBe(false); // editingLimit false -> display branch
+    });
+
+    it('a successful schedule retry clears a previous save-failure notice', async () => {
+      const wrapper = mount(ParentalControlsPage);
+      await flushPromises();
+      await wrapper.find('.section__action').trigger('click');
+      await wrapper.find('#schedule-name').setValue('Second wind');
+
+      failNext.post = true;
+      await wrapper.find('.save-btn').trigger('click');
+      await flushPromises();
+      expect(wrapper.find('.mutation-notice').text()).toBe(SCHEDULE_SAVE_COPY);
+
+      await wrapper.find('.save-btn').trigger('click'); // knob already consumed
+      await flushPromises();
+      expect(wrapper.find('.mutation-notice').exists()).toBe(false);
+      expect(wrapper.find('#schedule-name').exists()).toBe(false); // success terminal path
+    });
+
+    it('a later successful DELETE wipes a stale save-failure notice (shared section slate)', async () => {
+      const wrapper = mount(ParentalControlsPage);
+      await flushPromises();
+      await wrapper.find('.action-btn').trigger('click');
+      failNext.put = true;
+      await wrapper.find('.save-btn').trigger('click');
+      await flushPromises();
+      expect(wrapper.find('.mutation-notice').text()).toBe(SCHEDULE_SAVE_COPY);
+
+      await wrapper.find('.schedule-item .action-btn--danger').trigger('click');
+      await flushPromises();
+      expect(wrapper.find('.mutation-notice').exists()).toBe(false);
     });
   });
 });
