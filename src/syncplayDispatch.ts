@@ -22,6 +22,13 @@
  * - A NEWER command may replace the one being resolved (the hub can push
  *   again while a slow resolution is in flight); the stale-resolution guard
  *   drops the result so the wrong title is never loaded (ui review fix).
+ * - RESUME-VS-RESTART LAW (phlix-tizen-043): a hub/voice pending command is an
+ *   explicit "play X NOW" request — a fresh-playback contract — so the item is
+ *   loaded from zero (`resetPosition: true`) even when it is already mid-
+ *   viewing; resuming from watch history is the browse path's job (ui's own
+ *   PlayerPage). The `streamUrl` the load carries comes from the resolved
+ *   item's OWN short-lived signed `stream_url` (no new request site), matching
+ *   the ui watcher's shape exactly. See the call-site doc below.
  * - TIZ-17: a command whose `issuedAt` sits more than
  *   {@link PENDING_COMMAND_MAX_SKEW_S} from the TV clock (either way) is
  *   STALE — consumed without resolving, `onStale` notified, never played. The
@@ -48,6 +55,12 @@ export interface PendingPlayMediaStore {
 
 /** The player surface the dispatcher drives (structural, for test fakes). */
 export interface PendingPlayMediaPlayer {
+  /**
+   * The dispatcher always passes BOTH options (phlix-tizen-043): the item's
+   * own signed `stream_url` (empty when the server omitted it — never leave a
+   * previous title's URL standing) with `resetPosition: true` (a hub/voice
+   * "play X" restarts; see the resume-vs-restart law at the call site).
+   */
   setCurrent: (media: MediaItem, opts?: { resetPosition?: boolean; streamUrl?: string }) => void;
   play: () => void;
 }
@@ -97,7 +110,8 @@ export interface PendingPlayMediaDeps {
  * Watch the store's `pendingPlayMedia` slot and load the title on arrival.
  *
  * Returns an unwatch function. The watcher mirrors the ui's Player.vue load
- * path exactly: resolve → setCurrent (reset position) → play → consume, with
+ * path exactly: resolve → setCurrent (restart from zero + the item's own
+ * signed stream URL, per the resume-vs-restart law) → play → consume, with
  * the stale-resolution guard (a newer command wins over a slow resolution).
  */
 export function wirePendingPlayMediaDispatcher(
@@ -126,7 +140,27 @@ export function wirePendingPlayMediaDispatcher(
       // applying a STALE resolution would load the wrong title.
       if (store.pendingPlayMedia !== command) return;
       if (item) {
-        deps.player.setCurrent(item, { resetPosition: true });
+        // RESUME-VS-RESTART LAW (phlix-tizen-043), recorded here where it binds:
+        // a hub/voice pending command is an EXPLICIT "play X NOW" request — a
+        // fresh-playback contract — so the title starts from zero
+        // (resetPosition: true) even if it is already mid-viewing. Resuming
+        // from watch history is the browse path's job: ui's PlayerPage mounts
+        // the same store with `resetPosition: false` and hydrates the saved
+        // position, while its own pendingPlayMedia watcher resets. This call
+        // mirrors that watcher exactly (verified against the vendored bundle
+        // at the current pin), streamUrl included.
+        // The URL is the resolved item's OWN short-lived signed `stream_url`
+        // (no new request site — same data-already-on-the-item law as the
+        // NEXT resolver in tizenBridge.ts). An absent URL is passed as ''
+        // rather than omitted, like ui's `?? ""`: omitting would leave the
+        // PREVIOUS title's stream URL in the store (the player store only
+        // writes `streamUrl` when the option `!== undefined`); an empty write
+        // is honest — no URL, forced re-resolution — where a stale one plays
+        // the wrong stream under the new title's chrome.
+        deps.player.setCurrent(item, {
+          resetPosition: true,
+          streamUrl: item.stream_url ?? '',
+        });
         deps.player.play();
         store.consumePendingPlayMedia();
         return;

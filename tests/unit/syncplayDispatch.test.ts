@@ -100,9 +100,64 @@ describe('wirePendingPlayMediaDispatcher — the load-a-new-title path', () => {
       await nextTick();
 
       expect(resolveMedia).toHaveBeenCalledWith({ mediaId: 'media-9', title: 'Inception' });
-      expect(player.setCurrent).toHaveBeenCalledWith(item, { resetPosition: true });
+      // phlix-tizen-043 law pin: fresh "play X" contract — restart from zero —
+      // and the resolved item's OWN signed stream URL travels with the load
+      // (the fixture item carries none → the honest empty write, ui's `?? ""`
+      // shape, so a previous title's URL can never ride along).
+      expect(player.setCurrent).toHaveBeenCalledWith(item, { resetPosition: true, streamUrl: '' });
       expect(player.play).toHaveBeenCalledTimes(1);
       expect(store.pendingPlayMedia).toBeNull(); // consumed
+    } finally {
+      unwatch();
+    }
+  });
+
+  it('carries the resolved item’s own stream_url on the load (phlix-tizen-043)', async () => {
+    const store = fakeStore();
+    const player = fakePlayer();
+    const item = {
+      id: 'media-9',
+      name: 'Inception',
+      type: 'movie',
+      stream_url: 'https://server.example/signed/media-9.mp4?token=abc',
+    } as MediaItem;
+    const resolveMedia = vi.fn(async () => item);
+    const unwatch = wirePendingPlayMediaDispatcher(store, { resolveMedia, player });
+    try {
+      store.pendingPlayMedia = command();
+      await nextTick();
+      await nextTick();
+
+      // No second resolution request, no fabricated URL: the load rides the
+      // item the resolver already returned.
+      expect(player.setCurrent).toHaveBeenCalledWith(item, {
+        resetPosition: true,
+        streamUrl: 'https://server.example/signed/media-9.mp4?token=abc',
+      });
+      expect(player.play).toHaveBeenCalledTimes(1);
+    } finally {
+      unwatch();
+    }
+  });
+
+  it('restarts a title that is already loaded — explicit play command wins over resume (phlix-tizen-043 law)', async () => {
+    const store = fakeStore();
+    const player = fakePlayer();
+    const item = { id: 'media-9', name: 'Inception', type: 'movie', stream_url: 's://a' } as MediaItem;
+    // The viewer is mid-Inception (browse path had it loaded and playing).
+    player.setCurrent(item, { resetPosition: false, streamUrl: 's://a' });
+    const resolveMedia = vi.fn(async () => item);
+    const unwatch = wirePendingPlayMediaDispatcher(store, { resolveMedia, player });
+    try {
+      store.pendingPlayMedia = command();
+      await nextTick();
+      await nextTick();
+
+      // The recorded law: a hub/voice "play X" is a fresh-playback contract,
+      // so the SAME item is re-loaded with resetPosition TRUE — voice/hub play
+      // restarts; resume-from-history stays the browse path's job.
+      expect(player.setCurrent).toHaveBeenLastCalledWith(item, { resetPosition: true, streamUrl: 's://a' });
+      expect(player.play).toHaveBeenCalledTimes(1);
     } finally {
       unwatch();
     }
@@ -284,7 +339,9 @@ describe('wirePendingPlayMediaDispatcher — stale-frame rejection (TIZ-17)', ()
       await nextTick();
 
       expect(onStale).not.toHaveBeenCalled();
-      expect(player.setCurrent).toHaveBeenCalledWith(item, { resetPosition: true });
+      // Same fresh-play load as the primary path (phlix-tizen-043 shape):
+      // restart from zero + the item's own (here absent → empty) stream URL.
+      expect(player.setCurrent).toHaveBeenCalledWith(item, { resetPosition: true, streamUrl: '' });
       expect(player.play).toHaveBeenCalledTimes(1);
     } finally {
       unwatch();
