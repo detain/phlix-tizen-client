@@ -6,7 +6,9 @@
 ![Platform](https://img.shields.io/badge/platform-Samsung%20Tizen-1428A0?logo=samsung&logoColor=white)
 [![@phlix/ui](https://img.shields.io/badge/%40phlix%2Fui-v1.0.3-f5a524)](https://github.com/detain/phlix-ui)
 
-Samsung Smart TV client application for Phlix Media Server, built with Tizen SDK.
+Samsung Smart TV client application for Phlix Media Server, packaged for
+Samsung Tizen TVs (Vite + `vue-tsc` build the bundle; the Tizen CLI packages
+and signs the `.wgt`).
 
 ## Table of Contents
 
@@ -195,12 +197,13 @@ It ships the relay bearer token **unencrypted to anyone on your network** and is
 **SyncPlay transport is TLS-mandatory.** The direct watch-party
 socket (`:8097`) presents the bearer JWT in its opening handshake — and the
 group-join frame that follows carries the replayable SHA-256 group password
-hash — so that dial requires an **`https://` server base** (`wss://`): the
-The relay law transposed to the surviving lane. A plaintext base is
-refused at connect with a loud, actionable console error and a short
-"needs an https:// server URL" notice on the SyncPlay error channel; the
-socket is never constructed, while browsing and REST on the persisted LAN
-address stay untouched (the boundary law keeps `http:` persistable).
+hash — so that dial requires an **`https://` server base** (`wss://`). The
+relay lane's TLS law transposed to the surviving direct SyncPlay lane. A
+plaintext base is refused at connect with a loud, actionable console error
+and a short "needs an https:// server URL" notice on the SyncPlay error
+channel; the socket is never constructed, while browsing and REST on the
+persisted LAN address stay untouched (the boundary law keeps `http:`
+persistable).
 For **LOCAL TESTING ONLY** (a dev server on plain http), the build-time escape
 hatch
 
@@ -234,7 +237,7 @@ client does not post a device profile.
 
 ### Locale & admin-console build flags
 
-The remaining knobs `vite-env.d.ts` (repo root) declares:
+The remaining knobs that `vite-env.d.ts` (repo root) declares:
 
 - `VITE_PHLIX_LOCALE` — build-time locale override for the client i18n seam.
   Wins over `navigator.language`, loses to an explicit runtime value;
@@ -429,7 +432,7 @@ so an update travels the **same sideload path as the first install**:
 1. Build and sign the new `.wgt` from a checkout of the new version, exactly as
    in Option 2 above, **with the same author certificate as the installed one**
    (a different author certificate installs a *second, unrelated app* — see
-   “Update installs as a second app” in [`docs/signing.md`](docs/signing.md)
+   "Update installs as a second app" in [`docs/signing.md`](docs/signing.md)
    Known Issues).
 2. Re-run the Option 2 install step above against the newly signed `.wgt` —
    same app id + same author certificate makes the TV replace the existing
@@ -461,7 +464,7 @@ element under `document.body` (links, buttons, inputs, selects, textareas,
 |--------|--------|
 | Arrow Up/Down/Left/Right | Spatial navigation between focusable items |
 | OK / Enter | Activate the focused item (native focus) |
-| Back | Walks the four-rung BACK ladder (`src/remote/backPolicy.ts`): snap a panned shelf row back to its start, else close the topmost open layer (quick-connect, rating modal, `@phlix/ui` modal, quality picker), else navigate back (on the player this closes playback first), else at the home route exit the app. A navigate-back that leaves the screen unchanged is a dead end: the next BACK exits the app instead of repeating a press that does nothing |
+| Back | Walks the four-rung BACK ladder (`src/remote/backPolicy.ts`) in strict order: row-snap — a panned shelf row returns to its start → modal-close — the TOPMOST open layer closes (quick-connect, rating modal, generic `@phlix/ui` focus-trap, quality picker) → history-back — walk the router toward home (on the player route this closes playback first) → exit-app — only once already at the home route (`/app`), the app exits; never a blind `history.back()` against an empty stack. A history-back that leaves the screen unchanged is a dead end: the next BACK press exits the app instead of repeating a press that does nothing |
 | Home | Return to the home route (`/app`) |
 | Play / Pause | Toggle playback |
 | Stop | Close the player; when the player route is what's on screen, also returns to where you came from (off the player route it is a plain player teardown, no navigation) |
@@ -504,6 +507,10 @@ decodable format.
 
 ## Project Structure
 
+The tree below is a selection of the key members, not a complete inventory —
+`find . -not -path './node_modules/*'` (or `ls` per directory) for the full
+set.
+
 ```
 phlix-tizen-client/
 ├── index.html               # Vite entry (repo root); mounts #phlix-app, #phlix-spatial-host + 4 overlay hosts
@@ -531,6 +538,8 @@ phlix-tizen-client/
 │   ├── package.js           # assembles package/ from dist/ + config.xml (ESM)
 │   ├── audit-gate.mjs       # npm-audit allow-list gate (CI Test final step)
 │   ├── audit-gate.d.mts     # type declarations for the gate's pure core (tests import it)
+│   ├── insecure-hatch-gate.mjs  # release gate run by package.js: insecure-dial dev hatches must be compiled OFF in any packaged widget
+│   ├── insecure-hatch-gate.d.mts # type declarations for the hatch gate's pure core (tests import it)
 │   ├── version-sync.mjs     # stamps package.json version into app/config.xml + telemetry carrier BEFORE build (chain pinned by versionStamping.test.ts)
 │   ├── version-sync.d.mts   # type declarations for the sync CLI's pure core
 │   ├── sync-ui-locale-bundles.mjs  # re-vendors @phlix/ui locale bundles + PIN manifest (docs/i18n.md)
@@ -559,7 +568,8 @@ phlix-tizen-client/
 ├── .github/workflows/
 │   ├── test.yml             # three legs: vitest + S501 coverage floor, tests/scripts typecheck, npm-audit gate last
 │   ├── lint.yml             # npm run lint + npm run build
-│   └── build.yml            # npm run package + package/ freshness gate + rolling 'latest' .wgt release
+│   ├── build.yml            # npm run package + package/ freshness gate + rolling 'latest' .wgt release
+│   └── codeql.yml           # CodeQL javascript-typescript analysis on push/PR + weekly scheduled scan
 ├── vite.config.ts           # base: './', target chrome100
 ├── vitest.config.ts
 ├── eslint.config.mjs        # flat config
@@ -584,7 +594,7 @@ phlix-tizen-client/
 2. Quality/transcode decisions are made server-side from the `X-Phlix-Device-Type: samsung-tizen` header
 3. Check server logs for codec/transcode warnings
 
-### Overlay Missing (action toast, quick connect, telemetry, screensaver)
+### Overlay Missing (action toast, quick-connect, telemetry, screensaver)
 
 1. Each Tizen-hosted overlay is its own mounted app — confirm its host `<div>`
    exists in `index.html` (`#phlix-action-toast-overlay`, `#phlix-quick-connect`,
