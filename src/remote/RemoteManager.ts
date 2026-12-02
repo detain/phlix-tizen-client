@@ -32,6 +32,14 @@
  * under every repeat — a tap is ONE step, a hold is the designed ±30 s
  * cadence, and a held PLAY/STOP/BACK/VOLUME key is one press, not an event
  * per repeat.
+ *
+ * S-tizen-32 (finding phlix-tizen-041): the keyup repeat gate. The parent's
+ * `onKeyUp` stopped key repeat UNCONDITIONALLY — an unrelated release (a
+ * volume tap, partner-remote noise, an on-screen-keyboard dismissal) landing
+ * while the viewer holds REWIND/FAST_FORWARD killed the hold-accelerator
+ * mid-sweep. A release now tears the cadence down only when it belongs to the
+ * repeating key's own floor group; every other keyup still emits the `keyup`
+ * observation for subscribers but leaves the accelerator running.
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
  */
@@ -100,6 +108,14 @@ export class RemoteManager {
   suppressPropagation: ((mappedKey: ActionName, _event: KeyboardEvent) => boolean) | null = null;
   private activeKeyRepeat: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval> | null =
     null;
+  /**
+   * S-tizen-32 (finding phlix-tizen-041): the action the CURRENT key-repeat
+   * belongs to — stamped at the hold-delay arm site and by the public
+   * `startKeyRepeat` seam, cleared with the timer in `stopKeyRepeat`. The
+   * keyup gate compares the released key's floor group against this; null
+   * means no accelerator is running and no release has anything to stop.
+   */
+  private activeRepeatKey: ActionName | null = null;
   /**
    * M-TIZEN-26: per-FLOOR-GROUP timestamp of the last EMITTED immediate
    * action (review M2 — wire-name aliases of one physical action share the
@@ -206,6 +222,9 @@ export class RemoteManager {
       event.preventDefault();
       if (!suppressedImmediate) {
         this.stopKeyRepeat();
+        // S-tizen-32: stamp the pending hold's owner BEFORE the delay so the
+        // gate can answer an unrelated keyup arriving mid-delay.
+        this.activeRepeatKey = mappedKey;
         this.activeKeyRepeat = setTimeout(() => {
           this.startKeyRepeat(mappedKey);
         }, this.keyRepeatDelay);
@@ -248,13 +267,25 @@ export class RemoteManager {
     const keyCode = event.keyCode;
     const mappedKey = KeyMapping.mapKeyCode(keyCode);
 
-    this.stopKeyRepeat();
+    // S-tizen-32 (finding phlix-tizen-041): the parent stopped the hold-
+    // accelerator for ANY release — one stray keyup (volume tap, partner
+    // remote, OSK) aborted a long seek. The cadence now answers only to its
+    // OWN key: compared by floor group so future wire-name aliases of a
+    // repeating action release together, exactly like the immediate floor
+    // meters them together. An unmapped release (UNKNOWN_*) matches nothing.
+    if (
+      this.activeRepeatKey !== null &&
+      KeyMapping.floorGroup(mappedKey) === KeyMapping.floorGroup(this.activeRepeatKey)
+    ) {
+      this.stopKeyRepeat();
+    }
     this.emit('keyup', { keyCode, mappedKey });
   }
 
   /** Start key repeat for an action being held. */
   startKeyRepeat(key: ActionName): void {
     this.stopKeyRepeat();
+    this.activeRepeatKey = key;
     this.activeKeyRepeat = setInterval(() => {
       this.emit('action', { key, repeat: true });
     }, this.keyRepeatInterval);
@@ -262,6 +293,9 @@ export class RemoteManager {
 
   /** Stop key repeat. */
   stopKeyRepeat(): void {
+    // S-tizen-32: the owner stamp travels with the timer — wherever the
+    // cadence dies (matched keyup, disable, destroy, re-arm), so does it.
+    this.activeRepeatKey = null;
     if (this.activeKeyRepeat) {
       clearTimeout(this.activeKeyRepeat as ReturnType<typeof setTimeout>);
       clearInterval(this.activeKeyRepeat as ReturnType<typeof setInterval>);

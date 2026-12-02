@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { Mock } from 'vitest';
 import { RemoteManager } from '@/remote/RemoteManager';
 
 // The keyCode → action mapping is exercised via KeyMapping elsewhere; here we
@@ -831,5 +832,163 @@ describe('RemoteManager immediate-lane typing-target gate (S-tizen-11)', () => {
     rm.onKeyDown(e);
     expect(handler).toHaveBeenCalledTimes(1);
     expect(e.preventDefault).toHaveBeenCalled();
+  });
+});
+
+// S-tizen-32 (finding phlix-tizen-041) — the keyup repeat gate. Parent law:
+// ANY keyup called stopKeyRepeat(), so a volume tap / partner-remote noise /
+// OSK dismissal landing while the viewer holds an accelerator killed the
+// hold-seek mid-sweep. New law: only a release of the repeating key's own
+// floor group tears the cadence down; every unrelated keyup still emits the
+// `keyup` observation and leaves the accelerator running.
+describe('RemoteManager keyup repeat gate (S-tizen-32)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Press-hold FF past the tap and the 500 ms delay INTO the HOLD cadence. */
+  function holdFastForward(rm: RemoteManager, handler: Mock): void {
+    rm.onAction(handler);
+    rm.onKeyDown(fakeKeyEvent(417)); // FAST_FORWARD tap at t=0
+    vi.advanceTimersByTime(1000); // delay 500 + interval 500 => first HOLD step
+    expect(handler).toHaveBeenLastCalledWith({ key: 'FAST_FORWARD', repeat: true });
+  }
+
+  it('a hold-seek KEEPS its cadence through an unrelated keyup (volume tap)', () => {
+    const rm = new RemoteManager();
+    const handler = vi.fn();
+    holdFastForward(rm, handler);
+    const before = handler.mock.calls.length;
+    rm.onKeyUp(fakeKeyEvent(1028)); // VOLUME_UP release — not the held key
+    vi.advanceTimersByTime(1500); // three more HOLD steps must still land
+    expect(handler.mock.calls.length).toBe(before + 3);
+    rm.destroy();
+  });
+
+  it('a hold-seek KEEPS its cadence through an unmapped keyup (partner-remote noise)', () => {
+    const rm = new RemoteManager();
+    const handler = vi.fn();
+    holdFastForward(rm, handler);
+    const before = handler.mock.calls.length;
+    rm.onKeyUp(fakeKeyEvent(403)); // retired RED → UNKNOWN_403, matches nothing
+    vi.advanceTimersByTime(500);
+    expect(handler.mock.calls.length).toBe(before + 1); // cadence still ticking
+    expect(handler).toHaveBeenLastCalledWith({ key: 'FAST_FORWARD', repeat: true });
+    rm.destroy();
+  });
+
+  it('the OTHER accelerator does not tear down a held FF (per-key ownership)', () => {
+    const rm = new RemoteManager();
+    const handler = vi.fn();
+    holdFastForward(rm, handler);
+    const before = handler.mock.calls.length;
+    rm.onKeyUp(fakeKeyEvent(412)); // REWIND release while FAST_FORWARD is held
+    vi.advanceTimersByTime(1000);
+    expect(handler.mock.calls.length).toBe(before + 2); // FF sweep uninterrupted
+    rm.destroy();
+  });
+
+  it('keyup of the repeating key itself STILL stops the cadence (gate kept honest)', () => {
+    const rm = new RemoteManager();
+    const handler = vi.fn();
+    holdFastForward(rm, handler);
+    const before = handler.mock.calls.length;
+    rm.onKeyUp(fakeKeyEvent(417));
+    vi.advanceTimersByTime(2000);
+    expect(handler.mock.calls.length).toBe(before);
+    rm.destroy();
+  });
+
+  it('a release of the held key inside the hold DELAY window cancels the pending cadence', () => {
+    const rm = new RemoteManager();
+    const handler = vi.fn();
+    rm.onAction(handler);
+    rm.onKeyDown(fakeKeyEvent(412)); // REWIND tap at t=0
+    vi.advanceTimersByTime(300); // inside keyRepeatDelay (500)
+    rm.onKeyUp(fakeKeyEvent(412));
+    vi.advanceTimersByTime(2000);
+    expect(handler.mock.calls.map((c) => c[0])).toEqual([{ key: 'REWIND' }]);
+    rm.destroy();
+  });
+
+  it('an UNRELATED release inside the hold DELAY window still lets the cadence start', () => {
+    const rm = new RemoteManager();
+    const handler = vi.fn();
+    rm.onAction(handler);
+    rm.onKeyDown(fakeKeyEvent(417)); // FAST_FORWARD tap at t=0
+    vi.advanceTimersByTime(300);
+    rm.onKeyUp(fakeKeyEvent(415)); // PLAY release — under the old law the hold DIED here
+    vi.advanceTimersByTime(700); // t=1000 — the first HOLD step must land
+    expect(handler).toHaveBeenLastCalledWith({ key: 'FAST_FORWARD', repeat: true });
+    rm.destroy();
+  });
+
+  it('unrelated keyups still emit the keyup observation (event surface intact)', () => {
+    const rm = new RemoteManager();
+    const keyup = vi.fn();
+    rm.on('keyup', keyup);
+    rm.onKeyUp(fakeKeyEvent(1028));
+    expect(keyup).toHaveBeenCalledWith({ keyCode: 1028, mappedKey: 'VOLUME_UP' });
+    rm.destroy();
+  });
+
+  it('the public startKeyRepeat seam is owner-stamped too — direct arms honor the gate', () => {
+    const rm = new RemoteManager();
+    const handler = vi.fn();
+    rm.onAction(handler);
+    rm.startKeyRepeat('FAST_FORWARD'); // direct arm (voice/test seam), no keydown
+    vi.advanceTimersByTime(500);
+    expect(handler).toHaveBeenLastCalledWith({ key: 'FAST_FORWARD', repeat: true });
+    const before = handler.mock.calls.length;
+    rm.onKeyUp(fakeKeyEvent(1028)); // unrelated release — cadence lives
+    vi.advanceTimersByTime(500);
+    expect(handler.mock.calls.length).toBe(before + 1);
+    rm.onKeyUp(fakeKeyEvent(417)); // the owner's release — and only this — stops it
+    vi.advanceTimersByTime(2000);
+    expect(handler.mock.calls.length).toBe(before + 1);
+    rm.destroy();
+  });
+
+  it('disable/destroy still tear the cadence down (teardown lives outside the gate)', () => {
+    const rm = new RemoteManager();
+    const handler = vi.fn();
+    holdFastForward(rm, handler);
+    rm.setEnabled(false);
+    const afterDisable = handler.mock.calls.length;
+    vi.advanceTimersByTime(2000);
+    expect(handler.mock.calls.length).toBe(afterDisable);
+    rm.destroy();
+
+    const rm2 = new RemoteManager();
+    const handler2 = vi.fn();
+    holdFastForward(rm2, handler2);
+    rm2.destroy();
+    const afterDestroy = handler2.mock.calls.length;
+    vi.advanceTimersByTime(2000);
+    expect(handler2.mock.calls.length).toBe(afterDestroy);
+    rm2.destroy();
+  });
+
+  it('a FRESH press of the same accelerator re-arms cleanly after the real release', () => {
+    const rm = new RemoteManager();
+    const handler = vi.fn();
+    holdFastForward(rm, handler);
+    const sweep = handler.mock.calls.length;
+    rm.onKeyUp(fakeKeyEvent(1028)); // noise during the sweep — cadence must LIVE
+    vi.advanceTimersByTime(500); // t=1500 — one more HOLD step lands
+    expect(handler.mock.calls.length).toBe(sweep + 1);
+    rm.onKeyUp(fakeKeyEvent(417)); // the real release ends it
+    vi.advanceTimersByTime(300); // t=1800 — past the 250 ms immediate floor
+    handler.mockClear();
+    rm.onKeyDown(fakeKeyEvent(417)); // a new hold: tap step + cadence again
+    vi.advanceTimersByTime(1000); // t=2800; tap at 1800, first HOLD at 1800+1000=2800
+    expect(handler.mock.calls.map((c) => c[0])).toEqual([
+      { key: 'FAST_FORWARD' },
+      { key: 'FAST_FORWARD', repeat: true }
+    ]);
+    rm.destroy();
   });
 });
