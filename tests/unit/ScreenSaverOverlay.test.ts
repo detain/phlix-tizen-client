@@ -12,6 +12,10 @@
  * two-privilege surface — no display/power smuggled in) and the focus-safe
  * source grep (S512/S516 doctrine: presentational, never a focus target).
  *
+ * S-tizen-29 (phlix-tizen-038/061): the explicit Never posture arms NO
+ * timer at all, and idle-window changes apply on the write / cross-context
+ * storage EVENT itself — never on the next poll tick.
+ *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
  */
@@ -23,7 +27,7 @@ import path from 'node:path';
 import ScreenSaverOverlay from '@/components/ScreenSaverOverlay.vue';
 import remoteManager from '@/remote/RemoteManager';
 import { dispatchDomKey } from '@/remote/gamepadBridge';
-import { IDLE_BODY_CLASS, IDLE_TIMEOUT_KEY } from '@/screensaver';
+import { IDLE_BODY_CLASS, IDLE_TIMEOUT_KEY, persistIdleTimeoutMs } from '@/screensaver';
 
 const REPO = path.resolve(__dirname, '..', '..');
 
@@ -277,5 +281,110 @@ describe('ScreenSaverOverlay — reduced motion keeps burn-in protection (M-TIZE
   it('the photosensitivity triggers stay OFF: halo breathe and the entry fade do not animate under reduce', () => {
     expect(reduceBlock).toMatch(/\.screensaver__halo\s*\{[^}]*animation:\s*none/);
     expect(reduceBlock).toMatch(/\.screensaver\s*\{[^}]*animation:\s*none/);
+  });
+});
+
+describe('S-tizen-29 — Never arms NOTHING; window changes ride the EVENT path', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: START, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    globalThis.localStorage.clear();
+    h.player.playing = false;
+    h.audio.active = false;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    globalThis.localStorage.clear();
+    document.body.classList.remove(IDLE_BODY_CLASS);
+  });
+
+  it('Never (persisted 0): zero timers armed, three hours never engage, a key cannot arm a poll', async () => {
+    globalThis.localStorage.setItem(IDLE_TIMEOUT_KEY, '0');
+    const wrapper = mount(ScreenSaverOverlay);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(10_800_000); // three hours — nothing exists to tick
+    await nextTick();
+    expect(overlayExists(wrapper)).toBe(false);
+    expect(document.body.classList.contains(IDLE_BODY_CLASS)).toBe(false);
+    dispatchDomKey('keydown', { keyCode: 13, key: 'Enter' });
+    await nextTick();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(overlayExists(wrapper)).toBe(false);
+    wrapper.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('switching to Never mid-session clears the visible overlay and disarms the poll on the WRITE', async () => {
+    const wrapper = mount(ScreenSaverOverlay);
+    vi.advanceTimersByTime(180_000);
+    await nextTick();
+    expect(overlayExists(wrapper)).toBe(true);
+    expect(persistIdleTimeoutMs(globalThis.localStorage, 0)).toBe(true);
+    await nextTick(); // NO further timer advance: the write event itself must act
+    expect(overlayExists(wrapper)).toBe(false);
+    expect(document.body.classList.contains(IDLE_BODY_CLASS)).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    wrapper.unmount();
+  });
+
+  it('a shorter window takes effect on the WRITE, not on the next poll tick', async () => {
+    const wrapper = mount(ScreenSaverOverlay);
+    vi.advanceTimersByTime(4_000);
+    await nextTick();
+    expect(overlayExists(wrapper)).toBe(false); // still the 180 s default
+    expect(persistIdleTimeoutMs(globalThis.localStorage, 3_000)).toBe(true);
+    await nextTick(); // zero further timer advancement
+    expect(overlayExists(wrapper)).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('a cross-context storage event applies the window without a tick; a foreign key does not', async () => {
+    const wrapper = mount(ScreenSaverOverlay);
+    vi.advanceTimersByTime(4_000);
+    await nextTick();
+    expect(overlayExists(wrapper)).toBe(false);
+    // A raw write from ANOTHER context: the 'storage' DOM event is the signal.
+    globalThis.localStorage.setItem(IDLE_TIMEOUT_KEY, '3000');
+    window.dispatchEvent(new StorageEvent('storage', { key: IDLE_TIMEOUT_KEY }));
+    await nextTick();
+    expect(overlayExists(wrapper)).toBe(true);
+    wrapper.unmount();
+
+    // The negative twin: same setup, but the event names a DIFFERENT key —
+    // our slot is the only thing that may move the window.
+    globalThis.localStorage.clear();
+    const second = mount(ScreenSaverOverlay);
+    vi.advanceTimersByTime(4_000);
+    globalThis.localStorage.setItem(IDLE_TIMEOUT_KEY, '3000');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'phlix.something.else' }));
+    await nextTick();
+    expect(overlayExists(second)).toBe(false);
+    second.unmount();
+  });
+
+  it('Never to a real window re-arms from the SWITCH and engages at the new boundary', async () => {
+    globalThis.localStorage.setItem(IDLE_TIMEOUT_KEY, '0');
+    const wrapper = mount(ScreenSaverOverlay);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(persistIdleTimeoutMs(globalThis.localStorage, 60_000)).toBe(true);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(59_000); // window counts from the switch, not from boot
+    await nextTick();
+    expect(overlayExists(wrapper)).toBe(false);
+    vi.advanceTimersByTime(1_000);
+    await nextTick();
+    expect(overlayExists(wrapper)).toBe(true);
+    wrapper.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('the event seams do not resurrect anything after unmount (T-05)', async () => {
+    const wrapper = mount(ScreenSaverOverlay);
+    wrapper.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(persistIdleTimeoutMs(globalThis.localStorage, 3_000)).toBe(true);
+    window.dispatchEvent(new StorageEvent('storage', { key: IDLE_TIMEOUT_KEY }));
+    await nextTick();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

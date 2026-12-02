@@ -17,6 +17,16 @@
  *     passes through (arrows included: RemoteManager emits keydown for every
  *     key it sees). Any key wakes instantly and re-arms the window.
  *
+ * IDLE WINDOW POSTURE (S-tizen-29, phlix-tizen-038/061): "Never" is an
+ * explicit, documented choice — while the parsed window is
+ * `SCREENSAVER_NEVER_MS` this component arms NOTHING at all: no idle timer,
+ * no poll. Otherwise the 1 s tick is a pure clock: the configured window is
+ * read ONCE at mount and then kept current event-driven — in-context through
+ * the screensaver module's `onIdleWindowChange` seam (every successful
+ * persist pushes its value and the window applies on the WRITE, not on the
+ * next tick) and cross-context through the webview `storage` event. Every
+ * subscription here is torn down on unmount (T-05).
+ *
  * PRIVILEGE-HONEST (AC-1): this is the shipped half. The keep-awake half is
  * WITHHELD because `app/config.xml` as-shipped grants only `internet` +
  * `tv.inputdevice` — no `privilege/display` — and TN-2/S503 forbids
@@ -50,7 +60,10 @@ import { hasActiveAudioPlayback } from '../mediaActivity';
 import { tTizen } from '../i18n/tizen';
 import {
   IDLE_BODY_CLASS,
+  IDLE_TIMEOUT_KEY,
   IDLE_TICK_MS,
+  isScreensaverNever,
+  onIdleWindowChange,
   resolveIdleTimeoutMs,
   shouldEngageScreenSaver,
 } from '../screensaver';
@@ -65,6 +78,8 @@ let lastActivityAt = Date.now();
 let timeoutMs = resolveIdleTimeoutMs(storage);
 let tickTimer: ReturnType<typeof setInterval> | null = null;
 let unsubscribeKey: (() => void) | null = null;
+let unsubscribeWindow: (() => void) | null = null;
+let unsubscribeStorage: (() => void) | null = null;
 
 function setEngaged(next: boolean): void {
   if (engaged.value === next) return;
@@ -80,11 +95,8 @@ function onRoutedKey(): void {
   setEngaged(false);
 }
 
-function tick(): void {
+function evaluate(): void {
   const now = Date.now();
-  // The Settings row can change the window while the app runs; re-parse the
-  // (cheap, 1 s) persisted value so a new choice applies without a reload.
-  timeoutMs = resolveIdleTimeoutMs(storage);
   // Active playback IS continuous activity — refresh the stamp so the idle
   // window after a pause starts from the pause. The pure policy still holds
   // the absolute veto, so a stale/odd `playing` signal cannot mis-dim.
@@ -103,11 +115,61 @@ function tick(): void {
   );
 }
 
+function tick(): void {
+  // S-tizen-29 (phlix-tizen-061): the tick is a pure clock. The idle WINDOW
+  // lives in `timeoutMs` and is kept current by the EVENT arm below — a
+  // persisted write or a webview storage event applies it; this path never
+  // touches storage anymore, so the window cannot shift under a key-free
+  // poll during playback.
+  evaluate();
+}
+
+/**
+ * Apply a freshly resolved/persisted window (S-tizen-29). Never → disarm
+ * completely and clear any visible overlay; positive → ensure the clock
+ * runs, starting the window from the switch when it was previously off, and
+ * re-EVALUATE immediately when it was already running (the config event is
+ * the tick this used to wait for).
+ */
+function armIdleWindow(next: number): void {
+  timeoutMs = next;
+  if (isScreensaverNever(next)) {
+    if (tickTimer !== null) {
+      clearInterval(tickTimer);
+      tickTimer = null;
+    }
+    setEngaged(false);
+    return;
+  }
+  if (tickTimer === null) {
+    lastActivityAt = Date.now();
+    tickTimer = setInterval(tick, IDLE_TICK_MS);
+    return;
+  }
+  evaluate();
+}
+
+/**
+ * A write from ANOTHER webview context never reaches the in-process seam;
+ * the `storage` DOM event is that signal — re-parse at the boundary and arm.
+ * Foreign keys are ignored: only our slot moves the window.
+ */
+function onExternalWindowWrite(event: StorageEvent): void {
+  if (event.key !== IDLE_TIMEOUT_KEY) return;
+  armIdleWindow(resolveIdleTimeoutMs(storage));
+}
+
 onMounted(() => {
   timeoutMs = resolveIdleTimeoutMs(storage);
   lastActivityAt = Date.now();
   unsubscribeKey = remoteManager.on('keydown', onRoutedKey);
-  tickTimer = setInterval(tick, IDLE_TICK_MS);
+  unsubscribeWindow = onIdleWindowChange(armIdleWindow);
+  window.addEventListener('storage', onExternalWindowWrite);
+  unsubscribeStorage = () => window.removeEventListener('storage', onExternalWindowWrite);
+  // Never arms NOTHING — no idle timer, no poll (phlix-tizen-038).
+  if (!isScreensaverNever(timeoutMs)) {
+    tickTimer = setInterval(tick, IDLE_TICK_MS);
+  }
 });
 
 onBeforeUnmount(() => {
@@ -120,6 +182,14 @@ onBeforeUnmount(() => {
   if (unsubscribeKey !== null) {
     unsubscribeKey();
     unsubscribeKey = null;
+  }
+  if (unsubscribeWindow !== null) {
+    unsubscribeWindow();
+    unsubscribeWindow = null;
+  }
+  if (unsubscribeStorage !== null) {
+    unsubscribeStorage();
+    unsubscribeStorage = null;
   }
   document.body.classList.remove(IDLE_BODY_CLASS);
   engaged.value = false;

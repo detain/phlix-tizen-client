@@ -31,8 +31,12 @@ describe('resolveIdleTimeoutMs — parse, do not validate (Law 2)', () => {
     expect(resolveIdleTimeoutMs(storage)).toBe(30_000);
   });
 
-  it('garbage / empty / fractional / non-positive all fall back to the default', () => {
-    for (const raw of ['', 'abc', '0', '-5', '2.5', 'NaN', 'Infinity', '  ', '12x']) {
+  it('garbage / empty / fractional / negative all fall back to the default', () => {
+    // S-tizen-29 (phlix-tizen-038): the old list also carried '0' as fallback
+    // garbage; zero is now the EXPLICIT Never posture — pinned below. Every
+    // other non-positive spelling (negatives, fractions, junk) still decays
+    // to the default: Never is chosen, never an accident.
+    for (const raw of ['', 'abc', '-5', '2.5', 'NaN', 'Infinity', '  ', '12x']) {
       const storage = { getItem: (k: string) => (k === IDLE_TIMEOUT_KEY ? raw : null) };
       expect(resolveIdleTimeoutMs(storage), `raw ${JSON.stringify(raw)}`).toBe(IDLE_TIMEOUT_MS);
     }
@@ -103,11 +107,16 @@ describe('TIZ-S16 idle duration settings helpers', () => {
     expect(m.get(KEY_S16)).toBe('300000');
     expect(resolveS16(st)).toBe(300_000);
   });
-  it('refuses non-positive-integer values and survives throwing storage', () => {
+  it('refuses every other non-positive or fractional value and survives throwing storage', () => {
     const st = { setItem: () => { throw new Error('denied'); } };
-    expect(persistIdleTimeoutMs(st, 0)).toBe(false);
+    // S-tizen-29 reversed the law for EXACTLY 0 (the explicit Never
+    // posture — see the S-tizen-29 describes below): a throwing storage
+    // still refuses every write, Never included, reporting false instead
+    // of crashing the Settings row.
+    expect(persistIdleTimeoutMs(st, -5)).toBe(false);
     expect(persistIdleTimeoutMs(st, 1.5)).toBe(false);
     expect(persistIdleTimeoutMs(st, 60_000)).toBe(false);
+    expect(persistIdleTimeoutMs(st, 0)).toBe(false);
   });
   it('steps through presets with wrap and snaps off-preset values', () => {
     const first = IDLE_TIMEOUT_PRESETS_MS[0] as number;
@@ -119,5 +128,100 @@ describe('TIZ-S16 idle duration settings helpers', () => {
     expect(stepIdleTimeoutMs(200_000, 1)).toBe(300_000);
     expect(stepIdleTimeoutMs(200_000, -1)).toBe(180_000);
     expect(stepIdleTimeoutMs(5, -1)).toBe(last);
+  });
+});
+
+import {
+  IDLE_TIMEOUT_MS as DEFAULT_S29,
+  isScreensaverNever,
+  onIdleWindowChange,
+  persistIdleTimeoutMs as persistS29,
+  resolveIdleTimeoutMs as resolveS29,
+  SCREENSAVER_NEVER_MS,
+  shouldEngageScreenSaver as shouldEngageS29,
+} from '../../src/screensaver';
+
+describe('S-tizen-29 — Never is an explicit posture, never an accident (phlix-tizen-038)', () => {
+  it('the exact-zero storage spelling resolves to the Never posture', () => {
+    for (const raw of ['0', '0.0', ' 0 ', '-0']) {
+      const storage = { getItem: (k: string) => (k === IDLE_TIMEOUT_KEY ? raw : null) };
+      expect(resolveS29(storage), `raw ${JSON.stringify(raw)}`).toBe(SCREENSAVER_NEVER_MS);
+      expect(isScreensaverNever(resolveS29(storage))).toBe(true);
+    }
+  });
+
+  it('Never is NEVER a fallback: absent / blank / garbage stay on the default', () => {
+    expect(SCREENSAVER_NEVER_MS).not.toBe(DEFAULT_S29);
+    expect(isScreensaverNever(DEFAULT_S29)).toBe(false);
+    expect(resolveS29({ getItem: () => null })).not.toBe(SCREENSAVER_NEVER_MS);
+    for (const raw of ['', '  ', 'abc', '-5', '2.5', 'NaN', 'Infinity', '12x']) {
+      const storage = { getItem: (k: string) => (k === IDLE_TIMEOUT_KEY ? raw : null) };
+      expect(resolveS29(storage), `raw ${JSON.stringify(raw)}`).toBe(DEFAULT_S29);
+    }
+  });
+
+  it('the persister round-trips Never through the same slot', () => {
+    const m = new Map<string, string>();
+    const st = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+    expect(persistS29(st, SCREENSAVER_NEVER_MS)).toBe(true);
+    expect(m.get(IDLE_TIMEOUT_KEY)).toBe('0');
+    expect(resolveS29(st)).toBe(SCREENSAVER_NEVER_MS);
+  });
+
+  it('the presets stay strictly positive — Never is not a row ladder rung', () => {
+    for (const preset of IDLE_TIMEOUT_PRESETS_MS) {
+      expect(preset > 0).toBe(true);
+    }
+  });
+
+  it('the pure policy vetoes absolutely while Never, however long the idle', () => {
+    expect(isScreensaverNever(SCREENSAVER_NEVER_MS)).toBe(true);
+    expect(
+      shouldEngageS29({ now: 4_000_000, lastActivityAt: 0, timeoutMs: SCREENSAVER_NEVER_MS, isPlaying: false }),
+    ).toBe(false);
+    // Same numbers with a real window engage — the veto is the posture, not the clock.
+    expect(
+      shouldEngageS29({ now: 4_000_000, lastActivityAt: 0, timeoutMs: DEFAULT_S29, isPlaying: false }),
+    ).toBe(true);
+  });
+});
+
+describe('S-tizen-29 — window updates are event-driven, not poll-read (phlix-tizen-061)', () => {
+  it('a successful persist PUSHES the window; unsubscribe is honored', () => {
+    const st = { setItem: () => undefined };
+    const got: number[] = [];
+    const off = onIdleWindowChange((ms) => got.push(ms));
+    expect(persistS29(st, 120_000)).toBe(true);
+    expect(got).toEqual([120_000]);
+    off();
+    expect(persistS29(st, 60_000)).toBe(true);
+    expect(got).toEqual([120_000]);
+    const off2 = onIdleWindowChange((ms) => got.push(ms));
+    expect(persistS29(st, SCREENSAVER_NEVER_MS)).toBe(true);
+    expect(got).toEqual([120_000, SCREENSAVER_NEVER_MS]);
+    off2();
+  });
+
+  it('a throwing subscriber cannot turn a successful write into a reported failure', () => {
+    const st = { setItem: () => undefined };
+    const got: number[] = [];
+    const offBad = onIdleWindowChange(() => {
+      throw new Error('subscriber exploded');
+    });
+    const offGood = onIdleWindowChange((ms) => got.push(ms));
+    expect(persistS29(st, 300_000)).toBe(true);
+    expect(got).toEqual([300_000]);
+    offBad();
+    offGood();
+  });
+
+  it('a refused write notifies nothing', () => {
+    const st = { setItem: () => undefined };
+    const got: number[] = [];
+    const off = onIdleWindowChange((ms) => got.push(ms));
+    expect(persistS29(st, -5)).toBe(false);
+    expect(persistS29(st, 2.5)).toBe(false);
+    expect(got).toEqual([]);
+    off();
   });
 });
