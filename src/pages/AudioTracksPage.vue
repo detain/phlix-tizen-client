@@ -115,6 +115,21 @@ const saveFailure = ref<string | null>(null);
  */
 let persistSeq = 0;
 
+/**
+ * phlix-tizen-055: loader generation. mediaId changes (the watch below), a
+ * cold mount, and a Retry click all (re-)enter `loadAudioTracks`; every
+ * entry claims a NEW generation and every post-await write applies only
+ * while its own generation is still current. Without it, a slow reply for
+ * the PREVIOUS item could land after the next item's load and strand the
+ * page on foreign tracks (measured: `const id` pre-await, list write
+ * post-await, no re-check). This is the house T-07 `++gen`/`gen !== cur`
+ * idiom (useRequestsStore / music store) — deliberately NOT a second
+ * race-defense mechanism (TN-8): the counter supersedes a `mediaId` string
+ * re-check, and it additionally covers same-item Retry bursts and stale
+ * error/`loading` writes a bare id-compare would miss.
+ */
+let loadGeneration = 0;
+
 const mediaId = computed(() => String(route.params.id ?? ''));
 
 /**
@@ -126,6 +141,9 @@ const mediaId = computed(() => String(route.params.id ?? ''));
 const activeTrackId = computed<string | null>(() => null);
 
 async function loadAudioTracks(): Promise<void> {
+  // phlix-tizen-055: claim the generation FIRST, so even the empty-id arm
+  // supersedes whatever load was in flight.
+  const gen = ++loadGeneration;
   const id = mediaId.value;
   if (!id) {
     error.value = tTizen('common.noMediaId');
@@ -144,11 +162,14 @@ async function loadAudioTracks(): Promise<void> {
     // fetch below was the only live rail, so the fiction is gone and the wire
     // fetch is simply THE source.
     const response = await fetchPlaybackInfoTracks(apiBase.value, id);
+    // phlix-tizen-055: a superseded reply writes NOTHING for the old item.
+    if (gen !== loadGeneration) return;
     audioTracks.value = response.audio_tracks ?? [];
 
     // S511: surface the remembered language (per-item memory → account pref).
     if (!trackPreference.loaded) {
       await trackPreference.load(apiBase.value);
+      if (gen !== loadGeneration) return; // phlix-tizen-055 (second await)
     }
     const resolved = trackPreference.resolveDefault(
       id,
@@ -157,12 +178,15 @@ async function loadAudioTracks(): Promise<void> {
     );
     preferredLanguage.value = resolved.language;
   } catch (e) {
+    if (gen !== loadGeneration) return; // phlix-tizen-055: the newer load owns the UI
     error.value = tTizen('audioTracks.loadFailed');
     errorDetail.value = e instanceof Error ? e.message : null;
     audioTracks.value = [];
     preferredLanguage.value = null;
   } finally {
-    loading.value = false;
+    // phlix-tizen-055: only the current generation may clear the busy flag —
+    // a stale completion must not end the spinner the newer load raised.
+    if (gen === loadGeneration) loading.value = false;
   }
 }
 

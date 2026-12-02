@@ -37,7 +37,17 @@ const errorDetail = ref<string | null>(null);
 
 const mediaId = computed(() => String(route.params.id ?? ''));
 
+/**
+ * phlix-tizen-055: loader generation — the same house T-07 `++gen`/`gen !==
+ * cur` idiom as the audio/subtitle twins (useRequestsStore; TN-8, no second
+ * mechanism). A stale chapters reply for the PREVIOUS item would otherwise
+ * strand this page on the wrong chapter list.
+ */
+let loadGeneration = 0;
+
 async function loadChapters(): Promise<void> {
+  // phlix-tizen-055: claim the generation FIRST.
+  const gen = ++loadGeneration;
   const id = mediaId.value;
   if (!id) {
     error.value = tTizen('common.noMediaId');
@@ -54,13 +64,17 @@ async function loadChapters(): Promise<void> {
     const response = await client.get<ChapterApiResponse>(
       `/api/v1/media/${encodeURIComponent(id)}/chapters`,
     );
+    // phlix-tizen-055: a superseded reply writes NOTHING for the old item.
+    if (gen !== loadGeneration) return;
     chapters.value = response.chapters ?? [];
   } catch (e) {
+    if (gen !== loadGeneration) return; // phlix-tizen-055: the newer load owns the UI
     error.value = tTizen('chapters.loadFailed');
     errorDetail.value = e instanceof Error ? e.message : null;
     chapters.value = [];
   } finally {
-    loading.value = false;
+    // phlix-tizen-055: only the current generation may clear the busy flag.
+    if (gen === loadGeneration) loading.value = false;
   }
 }
 

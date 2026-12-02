@@ -63,6 +63,16 @@ const errorDetail = ref<string | null>(null);
 const mediaId = computed(() => String(route.params.id ?? ''));
 
 /**
+ * phlix-tizen-055: loader generation — same house T-07 `++gen`/`gen !== cur`
+ * idiom as the audio twin (useRequestsStore; TN-8, no second mechanism).
+ * The stakes here are HIGHER than the list: the post-await adopt path can
+ * dispatch `setSubtitle`, so an unsuppressed stale reply for the PREVIOUS
+ * item would not merely strand rows — it would change the live player's
+ * subtitle language under the item the viewer is now watching.
+ */
+let loadGeneration = 0;
+
+/**
  * Active row derived from the store's LANGUAGE state (see the id↔language
  * boundary note in the header): the FIRST wire row whose language matches
  * `subtitleLang` is highlighted; no match (including subtitles-off) → null,
@@ -75,6 +85,8 @@ const activeTrackId = computed<string | null>(() => {
 });
 
 async function loadSubtitleTracks(): Promise<void> {
+  // phlix-tizen-055: claim the generation FIRST (see the counter docblock).
+  const gen = ++loadGeneration;
   const id = mediaId.value;
   if (!id) {
     error.value = tTizen('common.noMediaId');
@@ -90,6 +102,9 @@ async function loadSubtitleTracks(): Promise<void> {
     // Rows pass through VERBATIM as the contracts wire `SubtitleTrack` —
     // no hand-map (S404 ruling; same shape discipline as the audio page).
     const response = await fetchPlaybackInfoTracks(apiBase.value, id);
+    // phlix-tizen-055: a superseded reply writes NOTHING for the old item —
+    // neither the rows nor the store dispatch below.
+    if (gen !== loadGeneration) return;
     subtitleTracks.value = response.subtitle_tracks ?? [];
 
     // S511: adopt the remembered language as the DEFAULT, but only when the
@@ -100,6 +115,7 @@ async function loadSubtitleTracks(): Promise<void> {
     if (playerStore.subtitleLang === null) {
       if (!trackPreference.loaded) {
         await trackPreference.load(apiBase.value);
+        if (gen !== loadGeneration) return; // phlix-tizen-055 (second await)
       }
       const resolved = trackPreference.resolveDefault(
         id,
@@ -111,11 +127,13 @@ async function loadSubtitleTracks(): Promise<void> {
       }
     }
   } catch (e) {
+    if (gen !== loadGeneration) return; // phlix-tizen-055: the newer load owns the UI
     error.value = tTizen('subtitleTracks.loadFailed');
     errorDetail.value = e instanceof Error ? e.message : null;
     subtitleTracks.value = [];
   } finally {
-    loading.value = false;
+    // phlix-tizen-055: only the current generation may clear the busy flag.
+    if (gen === loadGeneration) loading.value = false;
   }
 }
 
