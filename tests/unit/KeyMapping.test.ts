@@ -363,8 +363,11 @@ describe('KeyMapping', () => {
     });
 
     it('the set is exhaustive: every OTHER mapped code is NOT a collision code', () => {
-      // A future character-bearing mapping must opt into the set consciously —
-      // this pin reddens until it does (or until the omission is reviewed).
+      // What this pin actually guarantees: the set is EXACTLY {66}, so any
+      // future membership change (a new gated code, e.g. gating the
+      // dedicated 10252) reddens here until consciously updated. A new
+      // character mapping left ungated passes silently — the opt-in review
+      // stays a human responsibility, not a test.
       for (const code of Object.keys(KeyMapping.KEY_MAP).map(Number)) {
         if (code === 66) continue;
         expect(KeyMapping.isCharacterCollisionCode(code), `code ${code}`).toBe(false);

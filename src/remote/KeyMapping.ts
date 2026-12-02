@@ -248,9 +248,12 @@ const HANDLED_ACTIONS: ReadonlySet<ActionName> = new Set([
  * typing target, is treated exactly like a digit under the "1984" law — no
  * action emit, no preventDefault, no hold arm — while every non-collision
  * transport/volume code keeps firing (a remote PLAY or VOLUME press during a
- * search must still work). 66 ('B' → PLAY_PAUSE) is the only member: the
- * exhaustive pin in tests/unit/KeyMapping.test.ts forces any future character-
- * bearing mapping to opt in HERE or consciously stay ungated.
+ * search must still work). 66 ('B' → PLAY_PAUSE) is the only member: the pin
+ * in tests/unit/KeyMapping.test.ts holds the set EXACTLY at {66}, so any
+ * future membership change (a new gated code, e.g. gating the dedicated
+ * 10252) must consciously update that pin. A future character-bearing
+ * mapping left UNGATED is not convicted by any test — that opt-in check
+ * stays a review responsibility, not a machine guarantee.
  */
 const CHARACTER_COLLISION_CODES: ReadonlySet<number> = new Set([66]);
 
