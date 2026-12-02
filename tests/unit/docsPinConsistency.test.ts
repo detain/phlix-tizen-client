@@ -125,3 +125,107 @@ describe('dependency-pin doc law — single source is package.json (M-TIZEN-14)'
     }
   });
 });
+
+/**
+ * docs/i18n.md locale-lineage currency — S-tizen-02 (findings phlix-tizen-002
+ * + phlix-tizen-029): the M-TIZEN-14 law above stops at the INSTALLED ui tag;
+ * it never gated the locale-bundle PROSE, so the "what is pinned right now"
+ * paragraph recited the v0.99.27-era ref/counts through five later waves
+ * (the v0.99.28 rotation and the v1.0.0/v1.0.2/v1.0.3 stamp-only re-anchors)
+ * without a single red. This block extends the law to the vendor story: the
+ * PIN manifest is the single lineage authority, the doc states only what the
+ * PIN implies, and every CURRENT claim the doc makes about the vendor — the
+ * pinned short-ref, the key/group counts, the top per-wave bullet's ref and
+ * the single-authority designation — is compared here against the PIN and
+ * the measured bundle catalogs. History bullets stay verbatim and out of
+ * scope (same law as above); only the structured current-claim anchors
+ * redden.
+ *
+ * Still zero runtime imports: the bundle catalogs are evaluated from their
+ * FILE TEXT with the type-only import and the `satisfies` clause stripped, so
+ * the gate cannot self-reference the build it checks. `PIN` and
+ * `src/i18n/ui-locale-bundles/*` are strictly READ inputs. All six translated
+ * bundles are measured (they are key-set-identical — gated by
+ * i18nLocales.test.ts — so drift in any one is drift in the vendor).
+ */
+describe('docs/i18n.md locale-lineage currency — single authority is the bundle PIN (S-tizen-02)', () => {
+  const i18n = read('docs/i18n.md');
+
+  type PinManifest = {
+    source: string;
+    branch: string;
+    ref: string;
+    directory: string;
+    files: Record<string, { source_sha256: string; vendored_sha256: string }>;
+  };
+  const pin = JSON.parse(read('src/i18n/ui-locale-bundles/PIN')) as PinManifest;
+
+  /** Two-level key counts (groups / flat leaves) measured from bundle TEXT. */
+  function bundleCounts(file: string): { groups: number; keys: number } {
+    const src = read(`src/i18n/ui-locale-bundles/${file}`);
+    const exportName = grab(src, /export const (\w+)_MESSAGES = \{/);
+    expect(exportName, `${file} lost its export shape`).not.toBeNull();
+    const body = src
+      .replace(/import type[^\n]*\n/g, '')
+      .replace(`export const ${exportName}_MESSAGES = {`, `const ${exportName}_MESSAGES = {`)
+      .replace(/\}\s*satisfies\s*PhlixMessages\s*;/, '}\n');
+    const catalog: Record<string, Record<string, string>> = new Function(`${body}; return ${exportName}_MESSAGES;`)();
+    const groups = Object.keys(catalog);
+    return {
+      groups: groups.length,
+      keys: groups.reduce((n, g) => n + Object.keys(catalog[g]).length, 0),
+    };
+  }
+
+  const TRANSLATED_BUNDLES = ['es.ts', 'fr.ts', 'de.ts', 'it.ts', 'pt_BR.ts', 'ja.ts'];
+
+  it('the current-claim paragraph recites THE PIN ref, never a stale era', () => {
+    const docRef = grab(i18n, /What is pinned right now: ref `([0-9a-f]{8})`/);
+    expect(docRef, 'docs/i18n.md lost its "What is pinned right now" anchor').not.toBeNull();
+    expect(docRef).toBe(pin.ref.slice(0, 8));
+  });
+
+  it('every "carries N keys (M groups)" claim matches every measured bundle', () => {
+    const claims = Array.from(i18n.matchAll(/carries\s+(\d+) keys \((\d+) groups\)/g));
+    expect(claims.length, 'docs/i18n.md lost its count-claim anchor').toBeGreaterThanOrEqual(1);
+    for (const file of TRANSLATED_BUNDLES) {
+      const { groups, keys } = bundleCounts(file);
+      for (const [claim, k, g] of claims) {
+        expect(Number(k), `docs/i18n.md claim "${claim.trim()}" vs ${file} keys`).toBe(keys);
+        expect(Number(g), `docs/i18n.md claim "${claim.trim()}" vs ${file} groups`).toBe(groups);
+      }
+    }
+  });
+
+  it('the top per-wave lineage bullet carries the current PIN ref', () => {
+    const intro = i18n.indexOf('The authoritative per-wave lineage');
+    expect(intro, 'docs/i18n.md lost its authoritative-lineage intro').toBeGreaterThan(-1);
+    const topLine = i18n.slice(intro).match(/^- \*\*[^\n]+$/m)?.[0];
+    expect(topLine, 'no per-wave bullet follows the lineage intro').toBeDefined();
+    expect(topLine).toContain(pin.ref.slice(0, 8));
+  });
+
+  it('the doc names the PIN as the single lineage authority', () => {
+    expect(/Single lineage authority/i.test(i18n), 'the single-authority declaration vanished').toBe(true);
+    // The two diverging narratives this finding split must not silently
+    // re-merge: the current-claim paragraph defers to the bullet list, and
+    // the bullets defer to the PIN file.
+    expect(i18n).toMatch(/is this document's ONLY lineage narrative/);
+  });
+
+  it('the PIN manifest is still a complete seven-file double-hash record', () => {
+    // The arms above trust the PIN; this one guards the trust. Four
+    // stamp-only re-anchors in a row made a "ref moved, hashes held" file
+    // shape normal — if a re-vendor lane ever forgets a file entry, the
+    // doc's fourteen-hash arithmetic and the lineage story rot silently.
+    expect(pin.source).toBe('phlix-ui');
+    expect(pin.branch).toBe('master');
+    expect(pin.ref).toMatch(/^[0-9a-f]{40}$/);
+    const entries = Object.entries(pin.files);
+    expect(entries.length).toBe(7);
+    for (const [file, hashes] of entries) {
+      expect(hashes.source_sha256, file).toMatch(/^[0-9a-f]{64}$/);
+      expect(hashes.vendored_sha256, file).toMatch(/^[0-9a-f]{64}$/);
+    }
+  });
+});
