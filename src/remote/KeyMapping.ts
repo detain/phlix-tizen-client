@@ -35,6 +35,20 @@
  * DIGIT_COMMIT action on the existing action channel. Digits stay OUT of
  * IMMEDIATE/HANDLED — while a typing target holds focus they must remain the
  * byte-identical passthrough (search inputs keep typing "1984").
+ *
+ * S-tizen-31 (finding phlix-tizen-040) — ADJUDICATED PARK on the go-to-time
+ * consumer, recorded so the dead affordance is a decision, not an oversight.
+ * DIGIT_COMMIT still has NO production consumer: typing "1425" commits a burst
+ * the app drops in silence. The routing is KEPT LIVE as the enablement seam
+ * (one press-channel, one vocabulary — deleting it would re-litigate the
+ * S509/S535 groundwork), and the blocker that originally parked the feature
+ * is RETIRED: the pinned @phlix/ui exposes `seekTo` (seconds) on its player
+ * store — ChaptersPage already calls it — so absolute seek is available. The
+ * remaining half of go-to-time (turning a committed digit string into a
+ * seekTo) is a bridge-side consumer OUTSIDE this file and RemoteManager;
+ * NOTHING here must change to enable it. Until that consumer lands, the
+ * silent-action law below stands as written: a committed burst echoes nothing
+ * the app does not do.
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
  */
@@ -84,6 +98,9 @@ const KEY_MAP: Record<number, ActionName> = {
   // Still deliberately NOT in IMMEDIATE / HANDLED, so RemoteManager never
   // preventDefaults them — while an INPUT/TEXTAREA/contenteditable holds focus a
   // text input keeps typing "1984" byte-identically (the bypass is hard law).
+  // S-tizen-31 (finding phlix-tizen-040): the drain's go-to-time consumer is
+  // ADJUDICATED PARKED (see the silent-action law below) — kept as live
+  // groundwork awaiting a bridge-side consumer outside these two files.
   48: 'DIGIT_0',
   49: 'DIGIT_1',
   50: 'DIGIT_2',
@@ -219,7 +236,12 @@ const DIGIT_COMMIT_ACTION: ActionName = 'DIGIT_COMMIT';
 /**
  * M-TIZEN-01 (W-min170): the SILENT-action law. These actions have NO positive
  * consumer — their classification exists only to SWALLOW a key (DIGIT_COMMIT is
- * the buffer drain awaiting a go-to-time surface; CHANNEL_UP/CHANNEL_DOWN are the
+ * the buffer drain whose go-to-time consumer is ADJUDICATED PARKED by S-tizen-31
+ * (finding phlix-tizen-040): the commit is real, the seek is not yet built —
+ * captioning it would advertise an action that never happens, and the ui-side
+ * absolute-seek blocker is already retired (seekTo ships on the pinned store),
+ * so the remaining enablement is purely the parked bridge-side consumer;
+ * CHANNEL_UP/CHANNEL_DOWN are the
  * documented defensive zap-guard, M-TIZEN-09: the preventDefault IS the feature).
  * The toast surface must not caption them: echoing "Channel Up" for a press the
  * app deliberately drops tells the viewer something functional happened, and it

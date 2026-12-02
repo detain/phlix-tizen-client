@@ -40,6 +40,18 @@
  * mid-sweep. A release now tears the cadence down only when it belongs to the
  * repeating key's own floor group; every other keyup still emits the `keyup`
  * observation for subscribers but leaves the accelerator running.
+ *
+ * S-tizen-31 (finding phlix-tizen-040): the digit channel's END STATE is now a
+ * recorded decision. DIGIT_COMMIT has no production consumer — typing "1425"
+ * commits a burst the app drops in silence — and that dead affordance is an
+ * ADJUDICATED PARK, not an oversight: the blocker that originally parked
+ * go-to-time is RETIRED (the pinned @phlix/ui player store ships `seekTo` and
+ * ChaptersPage already calls it), while the enablement seam here — the shared
+ * buffer, its drain, and the voice digit phrases feeding the same seam — stays
+ * LIVE untouched. The remaining half of the feature is a bridge-side consumer
+ * outside this file; nothing here must change to enable it. Until it lands,
+ * the silent-action law in remote/KeyMapping.ts governs: no per-press echo,
+ * no toast, a committed burst is observed only as the single silent drain.
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
  */
@@ -65,7 +77,10 @@ export interface ActionEvent {
   repeat?: boolean;
   /**
    * Joined digit string: carried by the S535 DIGIT_COMMIT drain on the
-   * `action` channel.
+   * `action` channel. S-tizen-31 (finding phlix-tizen-040): the go-to-time
+   * consumer that reads this value is ADJUDICATED PARKED — the field stays as
+   * the live enablement seam, dropped in silence until a bridge-side case
+   * turns a committed string into a seek (ui-side `seekTo` already available).
    */
   value?: string;
 }
@@ -324,7 +339,10 @@ export class RemoteManager {
    * refused without touching the queue.
    *
    * TIZ-S17: there is NO per-press echo. The go-to-time consumer for the
-   * DIGIT_COMMIT drain does not exist, so toasting each digit captioned input
+   * DIGIT_COMMIT drain does not exist — S-tizen-31 (finding phlix-tizen-040)
+   * records that absence as an ADJUDICATED PARK, not an oversight (the ui-side
+   * absolute-seek blocker is retired; the remaining work is the parked
+   * bridge-side consumer) — so toasting each digit captioned input
    * that triggers nothing; the drain stays the single (silent) observable.
    */
   pressDigit(action: ActionName): void {
