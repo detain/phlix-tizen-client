@@ -301,12 +301,12 @@ describe('phlix-tizen-055 — superseded track-loader replies are dropped (gener
     await nextTick();
     const second = takePending('item-b');
 
-    second.resolve({ chapters: [{ id: 'cb', title: 'Chapter B', startSeconds: 60 }] });
+    second.resolve({ chapters: [{ index: 0, title: 'Chapter B', startSeconds: 60, endSeconds: 120 }] });
     await flushPromises();
-    first.resolve({ chapters: [{ id: 'ca', title: 'Chapter A', startSeconds: 0 }] }); // stale
+    first.resolve({ chapters: [{ index: 0, title: 'Chapter A', startSeconds: 0, endSeconds: 60 }] }); // stale
     await flushPromises();
 
-    expect(wrapper.findComponent(ChapterList).props('chapters').map((c) => c.id)).toEqual(['cb']);
+    expect(wrapper.findComponent(ChapterList).props('chapters').map((c) => c.title)).toEqual(['Chapter B']);
     expect(wrapper.find('.chapters-page__error').exists()).toBe(false);
   });
 });
