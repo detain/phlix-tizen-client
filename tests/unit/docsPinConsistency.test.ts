@@ -179,10 +179,16 @@ describe('docs/i18n.md locale-lineage currency — single authority is the bundl
 
   const TRANSLATED_BUNDLES = ['es.ts', 'fr.ts', 'de.ts', 'it.ts', 'pt_BR.ts', 'ja.ts'];
 
-  it('the current-claim paragraph recites THE PIN ref, never a stale era', () => {
-    const docRef = grab(i18n, /What is pinned right now: ref `([0-9a-f]{8})`/);
-    expect(docRef, 'docs/i18n.md lost its "What is pinned right now" anchor').not.toBeNull();
-    expect(docRef).toBe(pin.ref.slice(0, 8));
+  it('the current-claim paragraph recites THE PIN ref — every occurrence, exactly once', () => {
+    const claims = Array.from(i18n.matchAll(/What is pinned right now: ref `([0-9a-f]{8})`/g));
+    expect(claims.length, 'docs/i18n.md lost its "What is pinned right now" anchor').toBeGreaterThanOrEqual(1);
+    for (const [claim, docRef] of claims) {
+      expect(docRef, `docs/i18n.md current claim "${claim.trim()}" disagrees with the PIN ref`).toBe(pin.ref.slice(0, 8));
+    }
+    // phlix-tizen-029's fear in its exact shape: a SECOND live "current claim"
+    // line — even one that happens to agree with the PIN — is a competing
+    // authority. There is ONE current-claim anchor, in one paragraph.
+    expect(claims.length, 'docs/i18n.md carries more than one current-claim anchor').toBe(1);
   });
 
   it('every "carries N keys (M groups)" claim matches every measured bundle', () => {
