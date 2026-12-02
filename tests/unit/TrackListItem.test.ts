@@ -24,14 +24,11 @@ import type { MusicTrack } from '@/stores/useMusicStore';
 import { TIZEN_EN } from '@/i18n/tizen/locales/en';
 
 const createTrack = (overrides: Partial<MusicTrack> = {}): MusicTrack => ({
-  id: 7,
-  mediaItemId: 'media-7',
-  albumId: 2,
-  artistId: 3,
+  id: '7',
   title: 'Long Way Home',
   trackNumber: 4,
-  discNumber: 1,
   durationSecs: 187,
+  streamUrl: null,
   ...overrides,
 });
 
@@ -113,22 +110,22 @@ describe('TrackListItem', () => {
 
   describe('play emission', () => {
     it('clicking the row emits play with the track id', async () => {
-      const wrapper = mountComponent(createTrack({ id: 42 }));
+      const wrapper = mountComponent(createTrack({ id: '42' }));
       await wrapper.find('.track-list-item').trigger('click');
-      expect(wrapper.emitted('play')).toEqual([[42]]);
+      expect(wrapper.emitted('play')).toEqual([['42']]);
     });
 
     it('Enter and Space on the row emit play', async () => {
-      const wrapper = mountComponent(createTrack({ id: 42 }));
+      const wrapper = mountComponent(createTrack({ id: '42' }));
       await wrapper.find('.track-list-item').trigger('keydown.enter');
       await wrapper.find('.track-list-item').trigger('keydown.space');
-      expect(wrapper.emitted('play')).toEqual([[42], [42]]);
+      expect(wrapper.emitted('play')).toEqual([['42'], ['42']]);
     });
 
     it('the play button emits exactly once — click.stop keeps the row handler silent', async () => {
-      const wrapper = mountComponent(createTrack({ id: 42 }));
+      const wrapper = mountComponent(createTrack({ id: '42' }));
       await wrapper.find('.track-list-item__play').trigger('click');
-      expect(wrapper.emitted('play')).toEqual([[42]]);
+      expect(wrapper.emitted('play')).toEqual([['42']]);
     });
 
     it('the play button carries the catalog playAria label', () => {
