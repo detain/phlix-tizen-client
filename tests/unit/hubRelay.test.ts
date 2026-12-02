@@ -889,6 +889,31 @@ describe('openHubRelayConnection — the open-whenever lifecycle', () => {
     expect(socket().url).toContain('/syncplay/srv-other');
   });
 
+  // S-tizen-03 (phlix-tizen-003): the early-return dedup keyed on server id
+  // ALONE, so a re-pointed hub BASE (the media-server origin fallback moves
+  // when the app switches servers while the hub registration keeps its id)
+  // kept the live socket dialing the ABANDONED base. The dedup now requires
+  // the full dial identity: (serverId, hubBaseUrl, port override, path
+  // override) — the exact inputs `buildHubRelayUrl` consumes.
+  it('S-tizen-03: a re-pointed hub BASE under the same server id re-dials', () => {
+    openHubRelayConnection(config());
+    const first = socket();
+    first.connect();
+    openHubRelayConnection(config({ hubBaseUrl: 'https://hub-new.example.test' }));
+    expect(first.closeCalls).toBe(1);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(socket().url).toContain('hub-new.example.test');
+  });
+
+  it('S-tizen-03: a changed relay port override under the same server id re-dials', () => {
+    openHubRelayConnection(config());
+    const first = socket();
+    openHubRelayConnection(config({ relayPortOverride: 9443 }));
+    expect(first.closeCalls).toBe(1);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(socket().url).toContain(':9443');
+  });
+
   it('reconnects with backoff after a drop, capped at 5 attempts', () => {
     vi.useFakeTimers();
     openHubRelayConnection(config());

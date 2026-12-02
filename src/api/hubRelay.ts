@@ -525,6 +525,25 @@ function setStatus(status: HubRelayStatus): void {
 }
 
 /**
+ * The DIAL identity of a relay config: exactly the fields that decide WHERE
+ * the socket connects and which server's registrations it may serve
+ * (`buildHubRelayUrl` consumes base/port/path; the frame gate compares
+ * serverId). Callbacks and the token provider are deliberately NOT part of
+ * identity — every re-wiring hands over fresh closures by design, and a
+ * re-pointed BASE with a reused server id is exactly the stale-socket case
+ * S-tizen-03 (phlix-tizen-003) cures: keying the dedup on server id alone
+ * kept the live socket dialing the abandoned hub.
+ */
+function sameHubRelayDial(a: HubRelayConfig, b: HubRelayConfig): boolean {
+  return (
+    a.serverId === b.serverId &&
+    a.hubBaseUrl === b.hubBaseUrl &&
+    (a.relayPortOverride ?? null) === (b.relayPortOverride ?? null) &&
+    (a.relayPathOverride ?? null) === (b.relayPathOverride ?? null)
+  );
+}
+
+/**
  * Open the hub relay socket (or return the open one).
  *
  * The "open-whenever" lifecycle: this is NOT gated on a SyncPlay room join —
@@ -540,11 +559,12 @@ function setStatus(status: HubRelayStatus): void {
  * armed and the caller re-invokes after hub auth is available.
  */
 export function openHubRelayConnection(config: HubRelayConfig): void {
-  if (hubWs && hubConfig?.serverId === config.serverId) return;
-  // A DIFFERENT server id means the app re-pointed at another server (native
-  // clients switch servers at runtime). The old socket is bound to the old
-  // server and its onmessage closure reads the module-level hubConfig — leaving
-  // it open would deliver the new config's frames to the old socket and leak it.
+  if (hubWs && hubConfig && sameHubRelayDial(hubConfig, config)) return;
+  // A DIFFERENT dial identity means the app re-pointed (another server, or the
+  // same registration reached through another hub base). The old socket is
+  // bound to the old dial and its onmessage closure reads the module-level
+  // hubConfig — leaving it open would deliver the new config's frames to the
+  // old socket and leak it.
   if (hubWs) {
     hubWs.onclose = null;
     hubWs.close();

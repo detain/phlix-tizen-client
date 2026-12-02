@@ -6,11 +6,11 @@
  */
 
 import './polyfills';
-import { createApp } from 'vue';
+import { createApp, watch } from 'vue';
 import type { Pinia } from 'pinia';
 import type { MenuItem, MediaItem } from '@phlix/ui';
 import type { RouteRecordRaw } from 'vue-router';
-import { createPhlixApp, buildAdminRoutes, LibraryScanPage, ApiClient, LocalStorageTokenStore, usePlayerStore, useToastStore } from '@phlix/ui';
+import { createPhlixApp, buildAdminRoutes, LibraryScanPage, ApiClient, LocalStorageTokenStore, usePlayerStore, useToastStore, useAuthStore } from '@phlix/ui';
 import { buildPhlixHeaders } from '@phlix/contracts';
 import '@phlix/ui/style.css';
 import '@phlix/ui/fonts.css';
@@ -32,12 +32,14 @@ import { probeBootBase } from './bootProbe';
 import { resolveDeviceId } from './deviceId';
 import { installTizenBridge } from './tizenBridge';
 import { installGamepadBridge } from './remote/gamepadBridge';
-import { resolveHubRelayConfig, openHubRelayConnection, insecureRelayHatchEnabled } from './api/hubRelay';
+import { resolveHubRelayConfig, openHubRelayConnection, closeHubRelayConnection, insecureRelayHatchEnabled } from './api/hubRelay';
 import { RELAY_PATH_KEY, RELAY_PORT_KEY } from './endpointOverrides';
 import { installRuntimeFailureCapture, recordRuntimeFailure, readRuntimeFailures, describeThrown, formatRuntimeFailureLine } from './runtimeDiagnostics';
 import { installMediaActivityProbe } from './mediaActivity';
 import { applyTvMotionClass } from './tvMotion';
 import { useSyncPlayStore } from './stores/useSyncPlayStore';
+import { useTrackPreferenceStore } from './stores/useTrackPreferenceStore';
+import { useMusicStore } from './stores/useMusicStore';
 import { applySyncPlaySocketHint } from './syncplaySocketHint';
 import { wirePendingPlayMediaDispatcher } from './syncplayDispatch';
 import { buildTelemetryDeps, getConsent, startTelemetry } from './telemetry';
@@ -244,7 +246,12 @@ export function probeStorage(): StorageLike {
  * deliberately KEPT — re-pairing convenience is their purpose and none is a
  * secret. Written as a boot-time reconciliation (not a logout hook) because
  * logout happens inside the sealed bundle: no seam to intercept, but every
- * post-logout launch passes HERE. At this commit the hub-mode writer of the
+ * post-logout launch passes HERE. S-tizen-03 (phlix-tizen-009) added the
+ * IN-SESSION leg: the boot() identity watch calls this the moment the sealed
+ * bundle's auth state flips to signed-out, so an orphaned hub credential no
+ * longer survives until the next launch either — the boot-time pass stays as
+ * the first line of defense (it covers clears this watch cannot see: external
+ * storage edits, crash-then-relaunch). At this commit the hub-mode writer of the
  * row is future work (hubRelay's provider reads it; nothing writes it yet) —
  * the reconciliation stands so that when it lands, an orphaned JWT can never
  * outlive the ui session it was minted beside. RE-KEE NOTE for that future
@@ -362,12 +369,21 @@ function credentialRelayFallback(apiBase: string): string {
   }
 }
 
+/**
+ * Wire the hub-relay pending_command consumer for ONE server base.
+ *
+ * S-tizen-03 (phlix-tizen-003): returns a teardown — dispatcher unwire plus
+ * relay socket close. The wiring freezes `apiBase` into the resolve inputs and
+ * the media-resolution client, so boot keeps this handle and MUST run it before
+ * rewiring whenever the base changes (Connect re-point) or the signed-in person
+ * leaves; a stale wiring otherwise keeps serving the abandoned base.
+ */
 function wireHubRelayConsumer(
   pinia: Pinia,
   apiBase: string,
   storage: StorageLike,
   deviceHeaders: Record<string, string>,
-): void {
+): () => void {
   const hubRelay = resolveHubRelayConfig({
     serverUrl: credentialRelayFallback(apiBase),
     // M-TIZEN-07 — the persisted hub slot rides the same storage-boundary
@@ -386,7 +402,7 @@ function wireHubRelayConsumer(
     relayPath: storage.getItem(RELAY_PATH_KEY),
     accessTokenProvider: () => storage.getItem(HUB_ACCESS_TOKEN_KEY),
   });
-  if (!hubRelay) return;
+  if (!hubRelay) return () => {};
 
   const syncPlay = useSyncPlayStore(pinia);
   const toast = useToastStore(pinia);
@@ -428,7 +444,7 @@ function wireHubRelayConsumer(
     tokenStore: new LocalStorageTokenStore(),
     headers: deviceHeaders,
   });
-  wirePendingPlayMediaDispatcher(syncPlay, {
+  const dispatcherUnwire = wirePendingPlayMediaDispatcher(syncPlay, {
     player: usePlayerStore(pinia),
     resolveMedia: async ({ mediaId }) => {
       try {
@@ -443,6 +459,17 @@ function wireHubRelayConsumer(
     // replaces it — the honest refusal path keeps working. A future hub-mode
     // session UI can read the slot or wire this callback.
   });
+
+  let torn = false;
+  return () => {
+    if (torn) return;
+    torn = true;
+    dispatcherUnwire();
+    // The relay socket is module-level shared state: closing it through the
+    // hubRelay API (not just dropping the closures) is what stops the old
+    // base's reconnect ladder from re-dialing behind the next wiring's back.
+    closeHubRelayConnection();
+  };
 }
 
 export async function boot(fetchImpl?: typeof fetch): Promise<void> {
@@ -500,6 +527,22 @@ export async function boot(fetchImpl?: typeof fetch): Promise<void> {
     deviceType: 'samsung-tizen'
   });
 
+  // S-tizen-03 (phlix-tizen-003) — the hub-relay wiring is BASE-FROZEN: the
+  // resolve inputs and the media-resolution client capture one apiBase. These
+  // hold the live wiring so a base change (Connect re-point) or an identity
+  // change can retire it and re-wire; relayPinia stays null until the mounted
+  // app exposes its store root, and until then rewire is a no-op (an early
+  // callback has no wiring to tear down and the boot wiring below still lands).
+  let relayBase = apiBase;
+  let relayTeardown: (() => void) | null = null;
+  let relayPinia: Pinia | null = null;
+  function rewireRelayConsumer(): void {
+    relayTeardown?.();
+    relayTeardown = relayPinia
+      ? wireHubRelayConsumer(relayPinia, relayBase, storage, deviceHeaders)
+      : null;
+  }
+
   const application = createPhlixApp({
     app,
     apiBase,
@@ -545,11 +588,22 @@ export async function boot(fetchImpl?: typeof fetch): Promise<void> {
           // data source that replaces a blind subnet sweep — see resolveConfig).
           // Its own gate (M-TIZEN-07) re-checks — one edge, single-source law.
           pushAddressHistory(storage, address);
+          // S-tizen-03: a different base MUST retire the boot-frozen relay
+          // wiring — socket, bearer provider and pending-media resolver would
+          // otherwise keep serving the abandoned server for the whole session.
+          if (address !== relayBase) {
+            relayBase = address;
+            rewireRelayConsumer();
+          }
         } else {
         // Clearing the slot must clear the hint too — a stale wsUrl would
         // keep the bundle dialing the abandoned server.
         applySyncPlaySocketHint(null);
         storage.removeItem(SERVER_URL_KEY);
+        // S-tizen-03: with no server, nothing may keep the relay consumer alive.
+        relayBase = '';
+        relayTeardown?.();
+        relayTeardown = null;
       }
       } catch {
         // Persistence failed; the in-memory session value still drives this run.
@@ -635,7 +689,45 @@ export async function boot(fetchImpl?: typeof fetch): Promise<void> {
 
   // S298 — the hub-relay pending_command consumer, open whenever the app is
   // open (never room-join-only). No-op when no hub context is configured.
-  wireHubRelayConsumer(pinia, apiBase, storage, deviceHeaders);
+  // S-tizen-03: boot keeps the teardown handle (and the live base) so the
+  // Connect re-point path and the identity watch below can retire this
+  // wiring instead of leaving it frozen at the boot-time base.
+  relayPinia = pinia;
+  relayTeardown = wireHubRelayConsumer(pinia, relayBase, storage, deviceHeaders);
+
+  // S-tizen-03 (phlix-tizen-009) — identity reconciliation. The sealed ui
+  // bundle still owns the logout ACTION (no hook seam), but its RESULT is
+  // observable: `isLoggedIn`/`user` are reactive store state, so watching the
+  // identity key gives what the boot-only reconciliation could not — an
+  // in-session leg. Leaving (or swapping) a person: tear the relay consumer
+  // down (its token-provider closure caches a minted relay bearer for the
+  // person who just left) and run M-TIZEN-37's row reconciliation NOW rather
+  // than at the next launch. Any transition resets the account-caching
+  // stores — track preferences (the one-shot `loaded` latch + per-title
+  // slots) and the music browse state — because those rows belong to the
+  // person who wrote them. Arriving: rewire, so a server paired mid-session
+  // dials without a reboot (future-correct while the hub-mode writer of
+  // phlix.hubAccessToken is still owed per M-TIZEN-37 — with no token row the
+  // resolve returns null and this is a no-op).
+  const auth = useAuthStore(pinia);
+  watch(
+    () => (auth.isLoggedIn ? (auth.user?.id ?? 'session') : null),
+    (next: string | null, prev: string | null) => {
+      if (next === prev) return;
+      const trackPreference = useTrackPreferenceStore(pinia);
+      const music = useMusicStore(pinia);
+      if (prev !== null) {
+        relayTeardown?.();
+        relayTeardown = null;
+        reconcileHostCredentialRows(storage);
+      }
+      trackPreference.resetForIdentityChange();
+      music.resetForIdentityChange();
+      if (next !== null) {
+        rewireRelayConsumer();
+      }
+    },
+  );
 
   // Mount the spatial-nav host as a SECOND app sharing the main app's pinia +
   // router, so it observes the same preferences + route state. createPhlixApp

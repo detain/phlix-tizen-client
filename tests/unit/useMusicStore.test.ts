@@ -476,3 +476,58 @@ describe('useMusicStore — navigation and errors', () => {
     expect(store.albumTracks).toHaveLength(2);
   });
 });
+
+// ── S-tizen-03 (phlix-tizen-009) ─────────────────────────────────────────────
+// The loaded music browse state (artists, the drilled album, navigation) used
+// to survive account changes — the next person on the device saw the previous
+// person's library view. resetForIdentityChange() empties it, and the
+// generation guard keeps an in-flight fetch from repopulating AFTER the reset.
+
+describe('useMusicStore — resetForIdentityChange (S-tizen-03)', () => {
+  it('empties data, totals, and navigation state back to the artists view', async () => {
+    serve(artistPage(0, 3, 3));
+    serve(albumPage(0, 2, 2, 'Artist 1'));
+    const store = useMusicStore();
+
+    await store.fetchArtists();
+    store.selectArtist('Artist 1');
+    await Promise.resolve(); // let the drilled fetchAlbums start
+    expect(store.currentView).toBe('albums');
+
+    store.resetForIdentityChange();
+
+    expect(store.artists).toEqual([]);
+    expect(store.albums).toEqual([]);
+    expect(store.currentAlbum).toBeNull();
+    expect(store.currentTrack).toBeNull();
+    expect(store.artistsTotal).toBe(0);
+    expect(store.albumsTotal).toBe(0);
+    expect(store.albumsArtistFilter).toBeNull();
+    expect(store.selectedArtistId).toBeNull();
+    expect(store.selectedAlbumId).toBeNull();
+    expect(store.currentView).toBe('artists');
+    expect(store.error).toBeNull();
+    expect(store.loading).toBe(false);
+    expect(store.loadingMore).toBe(false);
+  });
+
+  it('discards an in-flight fetch that lands after the reset (generation guard)', async () => {
+    serve(artistPage(0, 2, 2));
+    const store = useMusicStore();
+
+    const inflight = store.fetchArtists();
+    store.resetForIdentityChange();
+    await inflight;
+
+    // The old person's page resolved AFTER the reset and wrote NOTHING.
+    expect(store.artists).toEqual([]);
+    expect(store.artistsTotal).toBe(0);
+    expect(store.loading).toBe(false);
+
+    // The store still works for the new person.
+    serve(artistPage(0, 1, 1));
+    await store.fetchArtists();
+    expect(store.artists).toHaveLength(1);
+    expect(store.artistsTotal).toBe(1);
+  });
+});

@@ -99,6 +99,14 @@ export const useMusicStore = defineStore('phlix-music', () => {
   // a keyed identity, so there is nothing to coalesce.
   const requests = useRequestsStore();
 
+  /**
+   * S-tizen-03 (phlix-tizen-009) — data generation counter. Every fetch
+   * captures it at start and refuses to write state once it has moved: a page
+   * that resolves AFTER an identity reset belongs to the previous person and
+   * must not repopulate the emptied browse state.
+   */
+  let dataGen = 0;
+
   // ── Data state ────────────────────────────────────────────────────────────
   const artists = ref<MusicArtist[]>([]);
   const albums = ref<MusicAlbum[]>([]);
@@ -147,18 +155,21 @@ export const useMusicStore = defineStore('phlix-music', () => {
 
   /** Loads the FIRST page of artists, replacing anything already loaded. */
   async function fetchArtists(): Promise<void> {
+    const gen = dataGen;
     loading.value = true;
     error.value = null;
     try {
       const page = await getClient().listArtists({ limit: MUSIC_PAGE_SIZE, offset: 0 });
+      if (gen !== dataGen) return;
       artists.value = page.artists;
       artistsTotal.value = page.total;
     } catch (e) {
+      if (gen !== dataGen) return;
       error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadArtists');
       artists.value = [];
       artistsTotal.value = 0;
     } finally {
-      loading.value = false;
+      if (gen === dataGen) loading.value = false;
     }
   }
 
@@ -171,6 +182,7 @@ export const useMusicStore = defineStore('phlix-music', () => {
    */
   async function loadMoreArtists(): Promise<void> {
     if (!hasMoreArtists.value || loading.value || loadingMore.value) return;
+    const gen = dataGen;
     loadingMore.value = true;
     error.value = null;
     try {
@@ -178,12 +190,14 @@ export const useMusicStore = defineStore('phlix-music', () => {
         limit: MUSIC_PAGE_SIZE,
         offset: artists.value.length,
       });
+      if (gen !== dataGen) return;
       artists.value = [...artists.value, ...page.artists];
       artistsTotal.value = page.total;
     } catch (e) {
+      if (gen !== dataGen) return;
       error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadMoreArtists');
     } finally {
-      loadingMore.value = false;
+      if (gen === dataGen) loadingMore.value = false;
     }
   }
 
@@ -192,6 +206,7 @@ export const useMusicStore = defineStore('phlix-music', () => {
    * server-side. Passing `artist` is what makes the drill-down correct.
    */
   async function fetchAlbums(artist?: string | null): Promise<void> {
+    const gen = dataGen;
     loading.value = true;
     error.value = null;
     try {
@@ -200,22 +215,25 @@ export const useMusicStore = defineStore('phlix-music', () => {
         offset: 0,
         ...(artist ? { artist } : {}),
       });
+      if (gen !== dataGen) return;
       albums.value = page.albums;
       albumsTotal.value = page.total;
       albumsArtistFilter.value = artist ?? null;
     } catch (e) {
+      if (gen !== dataGen) return;
       error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadAlbums');
       albums.value = [];
       albumsTotal.value = 0;
       albumsArtistFilter.value = artist ?? null;
     } finally {
-      loading.value = false;
+      if (gen === dataGen) loading.value = false;
     }
   }
 
   /** Appends the NEXT page of albums, preserving the active `?artist=` filter. */
   async function loadMoreAlbums(): Promise<void> {
     if (!hasMoreAlbums.value || loading.value || loadingMore.value) return;
+    const gen = dataGen;
     loadingMore.value = true;
     error.value = null;
     try {
@@ -225,12 +243,14 @@ export const useMusicStore = defineStore('phlix-music', () => {
         offset: albums.value.length,
         ...(filter ? { artist: filter } : {}),
       });
+      if (gen !== dataGen) return;
       albums.value = [...albums.value, ...page.albums];
       albumsTotal.value = page.total;
     } catch (e) {
+      if (gen !== dataGen) return;
       error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadMoreAlbums');
     } finally {
-      loadingMore.value = false;
+      if (gen === dataGen) loadingMore.value = false;
     }
   }
 
@@ -244,6 +264,7 @@ export const useMusicStore = defineStore('phlix-music', () => {
    *   WITHIN an artist — so passing this makes the lookup exact.
    */
   async function fetchAlbum(title: string, artist?: string | null): Promise<void> {
+    const gen = dataGen;
     loading.value = true;
     error.value = null;
     currentAlbum.value = null;
@@ -251,15 +272,18 @@ export const useMusicStore = defineStore('phlix-music', () => {
       // Keyed by (title, artist) — the album's server-side identity. Concurrent
       // identical lookups coalesce to one GET (S530); a later, non-overlapping one
       // re-fetches, because the store evicts the entry at zero subscribers.
-      currentAlbum.value = await requests.request(
+      const album = await requests.request(
         { kind: 'music.album', title, artist: artist ?? null },
         () => getClient().getAlbum(title, artist ?? undefined),
       );
+      if (gen !== dataGen) return;
+      currentAlbum.value = album;
     } catch (e) {
+      if (gen !== dataGen) return;
       error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadAlbum');
       currentAlbum.value = null;
     } finally {
-      loading.value = false;
+      if (gen === dataGen) loading.value = false;
     }
   }
 
@@ -268,20 +292,24 @@ export const useMusicStore = defineStore('phlix-music', () => {
    * album, this carries a server-minted signed `streamUrl`.
    */
   async function fetchTrack(id: string): Promise<void> {
+    const gen = dataGen;
     loading.value = true;
     error.value = null;
     currentTrack.value = null;
     try {
       // Keyed by the track's media-item id — a double press on a track coalesces
       // to one GET (S530).
-      currentTrack.value = await requests.request({ kind: 'music.track', id }, () =>
+      const track = await requests.request({ kind: 'music.track', id }, () =>
         getClient().getTrack(id),
       );
+      if (gen !== dataGen) return;
+      currentTrack.value = track;
     } catch (e) {
+      if (gen !== dataGen) return;
       error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadTrack');
       currentTrack.value = null;
     } finally {
-      loading.value = false;
+      if (gen === dataGen) loading.value = false;
     }
   }
 
@@ -324,6 +352,32 @@ export const useMusicStore = defineStore('phlix-music', () => {
     error.value = null;
   }
 
+  /**
+   * Forget the whole browse session because the signed-in person changed
+   * (S-tizen-03, phlix-tizen-009): data, totals, filters, navigation — back to
+   * the initial artists view — and bump the generation so any fetch still in
+   * flight (the old person's page) discards itself on arrival instead of
+   * repopulating what this reset just emptied.
+   */
+  function resetForIdentityChange(): void {
+    dataGen += 1;
+    artists.value = [];
+    albums.value = [];
+    currentAlbum.value = null;
+    currentTrack.value = null;
+    artistsTotal.value = 0;
+    albumsTotal.value = 0;
+    albumsArtistFilter.value = null;
+    selectedArtistId.value = null;
+    selectedAlbumId.value = null;
+    currentView.value = 'artists';
+    error.value = null;
+    // The reset owns the busy flags: a stale fetch's guarded `finally` must
+    // not (and cannot) fight this.
+    loading.value = false;
+    loadingMore.value = false;
+  }
+
   return {
     // Data
     artists,
@@ -358,5 +412,6 @@ export const useMusicStore = defineStore('phlix-music', () => {
     selectAlbum,
     goBack,
     clearError,
+    resetForIdentityChange,
   };
 });

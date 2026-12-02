@@ -412,3 +412,83 @@ describe('useTrackPreferenceStore — RT-084 LRU cap + quota fail-soft', () => {
     expect(fake.index()).not.toContain(slotKey('x'));
   });
 });
+
+// ── S-tizen-03 (phlix-tizen-009) ─────────────────────────────────────────────
+// The one-shot `loaded` latch and the remembered per-item slots used to
+// survive account changes: the next person on the device saw the previous
+// person's language preferences. resetForIdentityChange() is the store's
+// side of the boot glue's auth-transition watch.
+
+describe('useTrackPreferenceStore — resetForIdentityChange (S-tizen-03)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    apiCalls.length = 0;
+    getResponse = { settings: {} };
+    getShouldThrow = false;
+    putShouldThrow = false;
+    putGate = null;
+    globalThis.localStorage.clear();
+  });
+
+  afterEach(() => {
+    putGate = null;
+  });
+
+  it('clears the account refs, re-arms the one-shot load, and forgets every per-item slot', async () => {
+    getResponse = {
+      settings: { preferred_audio_language: 'eng', preferred_subtitle_language: 'spa' },
+    };
+    const store = useTrackPreferenceStore();
+    await store.load('http://server.test');
+    store.setPerItem('media-1', 'audio', 'fra');
+    store.setPerItem('media-2', 'subtitle', 'kor');
+    expect(globalThis.localStorage.getItem('phlix.trackPref.index')).not.toBeNull();
+
+    store.resetForIdentityChange();
+
+    expect(store.preferredAudio).toBeNull();
+    expect(store.preferredSubtitle).toBeNull();
+    // The pages' `!loaded` gate must fetch account prefs again for the new person.
+    expect(store.loaded).toBe(false);
+    // The next person on this TV never sees the old person's per-title memory.
+    expect(store.getPerItem('media-1', 'audio')).toBeNull();
+    expect(store.getPerItem('media-2', 'subtitle')).toBeNull();
+    expect(globalThis.localStorage.getItem('phlix.trackPref.index')).toBeNull();
+  });
+
+  it('drops queued account writes — a released in-flight drain never resurrects the old person', async () => {
+    const store = useTrackPreferenceStore();
+    let release!: () => void;
+    putGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const first = store.persist('http://server.test', 'media-7', 'audio', 'eng');
+    void store.persist('http://server.test', 'media-7', 'audio', 'spa'); // queued behind the gate
+
+    store.resetForIdentityChange();
+
+    release();
+    await first;
+    putGate = null;
+
+    // Exactly one PUT (the already-sent 'eng'): the queued 'spa' write died
+    // with the identity, and the reset refs were not repopulated by the drain.
+    expect(apiCalls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+    expect(store.preferredAudio).toBeNull();
+    expect(store.getPerItem('media-7', 'audio')).toBeNull();
+  });
+
+  it('after a reset, load() re-reads and the page gate treats the account as unseen', async () => {
+    const store = useTrackPreferenceStore();
+    await store.load('http://server.test'); // first person
+    store.resetForIdentityChange();
+
+    getResponse = { settings: { preferred_audio_language: 'deu' } };
+    expect(store.loaded).toBe(false);
+    await store.load('http://server.test'); // second person's pages re-fetch
+    expect(store.preferredAudio).toBe('deu');
+    expect(store.loaded).toBe(true);
+    expect(apiCalls.filter((c) => c.method === 'GET')).toHaveLength(2);
+  });
+});

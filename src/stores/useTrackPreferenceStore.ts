@@ -352,6 +352,47 @@ export const useTrackPreferenceStore = defineStore('trackPreference', () => {
     });
   }
 
+  /**
+   * Forget EVERYTHING this store knows because the signed-in person changed
+   * (S-tizen-03, phlix-tizen-009). Before this the one-shot `loaded` latch and
+   * the per-title localStorage slots survived account changes — on a shared TV
+   * the next person resolved track defaults out of the previous person's
+   * memory.
+   *
+   * Law: an identity transition zeroes the account refs and un-arms the load
+   * gate (the pages fetch again for the new person), drops queued account
+   * writes (a stale PUT must never resurrect the old person's choice), and
+   * wipes the per-item slots + the write-order index. An in-flight drain is
+   * left to finish its single already-sent request — the `while
+   * (pendingWrites.has(slot))` tail check stops the loop, and the refs above
+   * are re-zeroed, so nothing lands after the reset.
+   */
+  function resetForIdentityChange(): void {
+    preferredAudio.value = null;
+    preferredSubtitle.value = null;
+    loaded.value = false;
+    pendingWrites.clear();
+    const store = trackStorage();
+    if (!store) return;
+    // The slots live in TWO places: the write-order index and the raw storage
+    // walk. Either can be absent (index corrupted / slots written without
+    // bookkeeping), so the doomed set is the union — anything else leaks the
+    // old person's memory.
+    const doomed = new Set<string>([...currentSlots(store), ...enumerateSlotKeys(store)]);
+    for (const key of doomed) {
+      try {
+        store.removeItem(key);
+      } catch {
+        // best-effort: an unhealthy webview store cannot throw out of a reset
+      }
+    }
+    try {
+      store.removeItem(PER_ITEM_INDEX_KEY);
+    } catch {
+      // ditto
+    }
+  }
+
   return {
     preferredAudio,
     preferredSubtitle,
@@ -361,5 +402,6 @@ export const useTrackPreferenceStore = defineStore('trackPreference', () => {
     setPerItem,
     persist,
     resolveDefault,
+    resetForIdentityChange,
   };
 });

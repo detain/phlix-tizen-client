@@ -39,6 +39,13 @@ const ADMIN_ROUTE = { path: '/app/admin/dashboard', name: 'admin-dashboard' };
 // S515 — src/bootProbe.ts reuses the exported @phlix/ui probeServer; mock it so
 // boot() paths (reachable / unreachable / empty-skip) are pinned without network.
 const probeServerMock = vi.fn(async (..._args: unknown[]) => true);
+// S-tizen-03 — the identity watch reads the sealed bundle's auth store through
+// these seams; fakes keep boot light and let tests drive transitions directly.
+const fakeAuth: { isLoggedIn: boolean; user: { id: string } | null } = {
+  isLoggedIn: false,
+  user: null
+};
+const watchMock = vi.fn(() => () => {});
 vi.mock('@phlix/ui', async () => ({
   // Forward the real pure-string exports the i18n accessor imports: the mock
   // replaces the whole module graph, and these two must stay genuine.
@@ -51,6 +58,7 @@ vi.mock('@phlix/ui', async () => ({
   useSpatialNav: vi.fn(),
   usePreferencesStore: vi.fn(() => ({ tv: true })),
   useToastStore: () => fakeToast,
+  useAuthStore: () => fakeAuth,
   // S500 vitest 3→5: vi.fn() mock is `new`-constructed by src/main.ts, and v4/v5
   // requires a function/class impl (an arrow impl is not a constructor).
   ApiClient: vi.fn(function () {
@@ -84,11 +92,14 @@ vi.mock('@/remote/gamepadBridge', () => ({
 }));
 
 // S298 — the hub-relay consumer boot wiring: resolve → open → dispatch.
+// S-tizen-03 adds the close leg the rewire/identity paths drive.
 const resolveHubRelayConfigMock = vi.fn();
 const openHubRelayConnectionMock = vi.fn();
+const closeHubRelayConnectionMock = vi.fn();
 vi.mock('@/api/hubRelay', () => ({
   resolveHubRelayConfig: (...args: unknown[]) => resolveHubRelayConfigMock(...args),
   openHubRelayConnection: (...args: unknown[]) => openHubRelayConnectionMock(...args),
+  closeHubRelayConnection: () => closeHubRelayConnectionMock(),
   // M-TIZEN-12 r2 — main.ts threads the relay's own hatch read through the
   // resolve-boundary gate; the boot tests run it OFF (the shipped posture).
   insecureRelayHatchEnabled: () => false
@@ -107,6 +118,17 @@ const fakeSyncPlayStore = {
 };
 vi.mock('@/stores/useSyncPlayStore', () => ({
   useSyncPlayStore: () => fakeSyncPlayStore
+}));
+
+// S-tizen-03 — the account-caching stores the identity watch resets; mocking
+// them keeps the boot graph light and makes the resets assertable.
+const trackPrefReset = vi.fn();
+const musicReset = vi.fn();
+vi.mock('@/stores/useTrackPreferenceStore', () => ({
+  useTrackPreferenceStore: () => ({ resetForIdentityChange: trackPrefReset })
+}));
+vi.mock('@/stores/useMusicStore', () => ({
+  useMusicStore: () => ({ resetForIdentityChange: musicReset })
 }));
 
 vi.mock('@/SpatialNavHost.vue', () => ({ default: { name: 'SpatialNavHost' } }));
@@ -135,6 +157,8 @@ vi.mock('vue', () => ({
   ref: vi.fn((val: unknown) => ({ value: val })),
   isRef: vi.fn(() => false),
   nextTick: vi.fn((fn: unknown) => Promise.resolve(fn())),
+  // S-tizen-03 — the identity watch; tests capture the callback and drive it.
+  watch: (...args: unknown[]) => watchMock(...args),
 }));
 
 describe('boot (Tizen renderer entry)', () => {
@@ -148,6 +172,12 @@ describe('boot (Tizen renderer entry)', () => {
     secondUse.mockClear().mockReturnValue(secondApp);
     resolveHubRelayConfigMock.mockClear().mockReturnValue(null);
     openHubRelayConnectionMock.mockClear();
+    closeHubRelayConnectionMock.mockClear();
+    trackPrefReset.mockClear();
+    musicReset.mockClear();
+    watchMock.mockClear().mockReturnValue(() => {});
+    fakeAuth.isLoggedIn = false;
+    fakeAuth.user = null;
     toastWarning.mockClear().mockReturnValue(4242);
     toastDismiss.mockClear();
     wirePendingPlayMediaDispatcherMock.mockClear().mockReturnValue(() => {});
@@ -542,6 +572,128 @@ describe('boot (Tizen renderer entry)', () => {
 
     expect(openHubRelayConnectionMock).not.toHaveBeenCalled();
     expect(wirePendingPlayMediaDispatcherMock).not.toHaveBeenCalled();
+  });
+
+  // S-tizen-03 (phlix-tizen-003): the boot wiring froze the boot-resolved
+  // apiBase into the relay resolver and the pending-media client; a Connect
+  // re-point only mirrored storage + socket hint, so the relay kept serving
+  // the abandoned base until reboot. boot() now owns the teardown handle and
+  // re-wires on any base change (and never flaps on a repeated same choice).
+  it('S-tizen-03: a Connect re-point tears down and rewires the hub-relay consumer; clearing tears down without rewire', async () => {
+    const resolved = {
+      serverId: 'srv-abc123',
+      hubBaseUrl: 'http://hub-tv:8800',
+      tokenProvider: () => 'relay-tok',
+    };
+    resolveHubRelayConfigMock.mockReturnValue(resolved);
+    // The re-point base below is plaintext http; the credential-relay fallback
+    // refuses it (M-TIZEN-12 posture) and logs the honest disclosure.
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const mod = await import('@/main');
+    await mod.boot();
+    errorSpy.mockClear();
+
+    // Identity watch (phlix-tizen-009): installed at boot. QuickConnectPanel
+    // registers its OWN watch during the later overlay mount, so the count is
+    // >=1 — boot() runs the identity watch BEFORE any overlay mounts, making
+    // calls[0] the one under test.
+    expect(watchMock.mock.calls.length).toBeGreaterThanOrEqual(1);
+
+    const cfg = createPhlixApp.mock.calls.at(-1)?.[0] as {
+      onConnectionChange: (url: string | null) => void;
+    };
+
+    // main.ts carries `void boot()` at module scope, so importing '@/main'
+    // auto-boots once and the explicit mod.boot() is a SECOND boot — every
+    // boot-test assertion therefore measures the DELTA from the post-boot
+    // baseline, never an absolute call count.
+    const base = {
+      close: closeHubRelayConnectionMock.mock.calls.length,
+      resolve: resolveHubRelayConfigMock.mock.calls.length,
+      open: openHubRelayConnectionMock.mock.calls.length,
+      dispatch: wirePendingPlayMediaDispatcherMock.mock.calls.length
+    };
+
+    cfg.onConnectionChange('http://chosen-tv:8096');
+    expect(closeHubRelayConnectionMock.mock.calls.length).toBe(base.close + 1);
+    expect(resolveHubRelayConfigMock.mock.calls.length).toBe(base.resolve + 1);
+    expect(openHubRelayConnectionMock.mock.calls.length).toBe(base.open + 1);
+    expect(wirePendingPlayMediaDispatcherMock.mock.calls.length).toBe(base.dispatch + 1);
+    // The rewire reads the NEW base through the credential gate.
+    expect(resolveHubRelayConfigMock.mock.calls.at(-1)?.[0]).toMatchObject({
+      serverUrl: '' // plaintext refused → the relay's own fallback stands off
+    });
+
+    // The same choice again: no flap, no second rewire.
+    cfg.onConnectionChange('http://chosen-tv:8096');
+    expect(resolveHubRelayConfigMock.mock.calls.length).toBe(base.resolve + 1);
+
+    // Clearing the server tears the consumer down and rewires NOTHING.
+    cfg.onConnectionChange(null);
+    expect(closeHubRelayConnectionMock.mock.calls.length).toBe(base.close + 2);
+    expect(resolveHubRelayConfigMock.mock.calls.length).toBe(base.resolve + 1);
+
+    errorSpy.mockRestore();
+  });
+
+  // S-tizen-03 (phlix-tizen-009): logout happens inside the sealed bundle, but
+  // its RESULT is observable through the auth store. Leaving an identity must
+  // retire the relay wiring (its provider caches a minted relay bearer for the
+  // person who left), reconcile the orphaned hub credential row IN-SESSION, and
+  // reset the account-caching stores; arriving re-wires for the fresh person.
+  it('S-tizen-03: identity transitions reset the account stores, tear the relay down on logout, and reconcile the hub credential row', async () => {
+    globalThis.localStorage.setItem('phlix.hubAccessToken', 'stale-hub-jwt');
+    globalThis.localStorage.setItem('access_token', 'ui-session-jwt');
+    const resolved = {
+      serverId: 'srv-abc123',
+      hubBaseUrl: 'http://hub-tv:8800',
+      tokenProvider: () => 'relay-tok',
+    };
+    resolveHubRelayConfigMock.mockReturnValue(resolved);
+
+    const mod = await import('@/main');
+    await mod.boot();
+
+    expect(watchMock.mock.calls.length).toBeGreaterThanOrEqual(1);
+    const identityCb = watchMock.mock.calls[0]?.[1] as (
+      next: string | null,
+      prev: string | null,
+    ) => void;
+    // Baseline over BOTH boots (auto `void boot()` + explicit — see sibling
+    // test). The boot wirings themselves never reset the stores.
+    expect(trackPrefReset).not.toHaveBeenCalled();
+    expect(musicReset).not.toHaveBeenCalled();
+    const base = {
+      close: closeHubRelayConnectionMock.mock.calls.length,
+      resolve: resolveHubRelayConfigMock.mock.calls.length,
+      open: openHubRelayConnectionMock.mock.calls.length
+    };
+
+    // A pairing lands mid-session: the account stores are zeroed for the fresh
+    // person and the consumer is rewired (close of the boot wiring + fresh
+    // resolve — future-correct for the hub-mode bearer writer).
+    fakeAuth.isLoggedIn = true;
+    fakeAuth.user = { id: 'usr-1' };
+    identityCb('usr-1', null);
+    expect(trackPrefReset).toHaveBeenCalledTimes(1);
+    expect(musicReset).toHaveBeenCalledTimes(1);
+    expect(closeHubRelayConnectionMock.mock.calls.length).toBe(base.close + 1);
+    expect(resolveHubRelayConfigMock.mock.calls.length).toBe(base.resolve + 1);
+    expect(openHubRelayConnectionMock.mock.calls.length).toBe(base.open + 1);
+
+    // The sealed bundle logs out (its store clears its own access_token row).
+    globalThis.localStorage.removeItem('access_token');
+    fakeAuth.isLoggedIn = false;
+    fakeAuth.user = null;
+    identityCb(null, 'usr-1');
+    expect(trackPrefReset).toHaveBeenCalledTimes(2);
+    expect(musicReset).toHaveBeenCalledTimes(2);
+    expect(closeHubRelayConnectionMock.mock.calls.length).toBe(base.close + 2);
+    expect(resolveHubRelayConfigMock.mock.calls.length).toBe(base.resolve + 1); // no rewire on departure
+    // M-TIZEN-37's row no longer outlives the session it was minted beside —
+    // WITHOUT a reboot, which used to be the only reconciliation leg.
+    expect(globalThis.localStorage.getItem('phlix.hubAccessToken')).toBeNull();
   });
 });
 
