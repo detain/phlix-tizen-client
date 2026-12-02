@@ -96,6 +96,20 @@ const KEY_MAP: Record<number, ActionName> = {
   57: 'DIGIT_9',
 
   // Tizen specific
+  //
+  // S-tizen-11 (finding phlix-tizen-013) — ADJUDICATED KEEP. Code 66 is also the
+  // desktop 'B' key, and some Samsung hosts deliver it in the KEY_ENTER class;
+  // it was removed-and-reinstated history because real hosts demonstrably deliver
+  // 66 for the physical play/pause toggle (it is one of the M-TIZEN-26 review-M2
+  // alias codes 415/19/66/10252 — dropping it would SILENCE the transport key on
+  // those devices, the opposite of honest). The fixable half of the finding is
+  // therefore not the mapping but the LANE: while a typing target (INPUT/
+  // TEXTAREA/contenteditable) holds focus, 66 is a character the field must
+  // receive, and RemoteManager gates it out of the immediate lane via
+  // isCharacterCollisionCode below — byte-identical passthrough, the same posture
+  // the digits' "1984" law keeps. The 66-as-ENTER class on non-typing focus stays
+  // a documented device-inherent residual (the dedicated tvinputdevice
+  // MediaPlayPause 10252 is the registration-backed path).
   66: 'PLAY_PAUSE',
   // OPTIONS (79) REMOVED (M-TIZEN-09): never classified (never emitted an
   // action, never preventDefaulted) — a mapped name with zero consumers. 79 is
@@ -226,6 +240,20 @@ const HANDLED_ACTIONS: ReadonlySet<ActionName> = new Set([
   ...IMMEDIATE_ACTIONS
 ]);
 
+/**
+ * S-tizen-11 (finding phlix-tizen-013) — the CHARACTER-COLLISION set: mapped key
+ * CODES that are also character keys a focused text field must receive. This is
+ * the ONE vocabulary for the immediate-lane typing-target gate
+ * (RemoteManager.isCharacterCollisionCode consumers): a code in this set, on a
+ * typing target, is treated exactly like a digit under the "1984" law — no
+ * action emit, no preventDefault, no hold arm — while every non-collision
+ * transport/volume code keeps firing (a remote PLAY or VOLUME press during a
+ * search must still work). 66 ('B' → PLAY_PAUSE) is the only member: the
+ * exhaustive pin in tests/unit/KeyMapping.test.ts forces any future character-
+ * bearing mapping to opt in HERE or consciously stay ungated.
+ */
+const CHARACTER_COLLISION_CODES: ReadonlySet<number> = new Set([66]);
+
 const DISPLAY_NAMES: Record<string, string> = {
   LEFT: 'Left Arrow',
   RIGHT: 'Right Arrow',
@@ -306,6 +334,16 @@ const KeyMapping = {
   /** Whether the action is one of the named digit keys (S509 routing groundwork). */
   isDigit(action: ActionName): boolean {
     return DIGIT_ACTIONS.has(action);
+  },
+
+  /**
+   * Whether a key CODE is a character key a focused text field must receive
+   * (S-tizen-11): the immediate lane's typing-target gate consults this — keyed
+   * by CODE, never by action name, so the dedicated tvinputdevice PLAY_PAUSE
+   * (10252, not a character) still fires while typing. See CHARACTER_COLLISION_CODES.
+   */
+  isCharacterCollisionCode(keyCode: number): boolean {
+    return CHARACTER_COLLISION_CODES.has(keyCode);
   },
 
   /** The digit char ('0'..'9') a DIGIT_* action carries, or null (S535 buffer feed). */

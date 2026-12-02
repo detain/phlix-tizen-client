@@ -709,3 +709,127 @@ describe('RemoteManager digit-commit buffer (S535)', () => {
     expect(action).not.toHaveBeenCalled();
   });
 });
+
+// S-tizen-11 (finding phlix-tizen-013) — the typing-target gate on the
+// immediate-action lane. The digit branch has carried this law since S535
+// ("1984"); the immediate lane did not, so keyCode 66 ('B' → PLAY_PAUSE)
+// arriving while a search/server-URL/PIN field held focus TOGGLED PLAYBACK and
+// swallowed the keystroke. The gate is keyed by character-collision CODE
+// (KeyMapping.isCharacterCollisionCode), never by action name: every other
+// immediate key must keep firing while typing — a remote PLAY or VOLUME press
+// during a search is valid TV UX.
+describe('RemoteManager immediate-lane typing-target gate (S-tizen-11)', () => {
+  let rm: RemoteManager;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    rm = new RemoteManager();
+  });
+  afterEach(() => {
+    rm.destroy();
+    vi.useRealTimers();
+  });
+
+  function typingInput(): HTMLInputElement {
+    const input = document.createElement('input');
+    input.type = 'search';
+    return input;
+  }
+
+  it('HARD LAW — typing-target 66 is byte-identical passthrough: no action, no preventDefault', () => {
+    const handler = vi.fn();
+    rm.on('action', handler);
+    const e = fakeKeyEvent(66, typingInput());
+    rm.onKeyDown(e);
+    expect(handler).not.toHaveBeenCalled();
+    expect(e.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('the raw keydown observation still fires for a gated press (screensaver wake intact)', () => {
+    const keydown = vi.fn();
+    rm.on('keydown', keydown);
+    rm.onKeyDown(fakeKeyEvent(66, typingInput()));
+    expect(keydown).toHaveBeenCalledWith({ keyCode: 66, mappedKey: 'PLAY_PAUSE' });
+  });
+
+  it('66 with NO typing target still emits PLAY_PAUSE twice-preventDefaulted (adjudicated keep)', () => {
+    const handler = vi.fn();
+    rm.on('action', handler);
+    const e = fakeKeyEvent(66);
+    rm.onKeyDown(e);
+    expect(handler).toHaveBeenCalledWith({ key: 'PLAY_PAUSE' });
+    expect(e.preventDefault).toHaveBeenCalledTimes(2); // immediate + handled
+  });
+
+  it('a non-editable target does NOT trip the gate', () => {
+    const handler = vi.fn();
+    rm.on('action', handler);
+    rm.onKeyDown(fakeKeyEvent(66, document.createElement('div')));
+    expect(handler).toHaveBeenCalledWith({ key: 'PLAY_PAUSE' });
+  });
+
+  it('READONLY / DISABLED inputs are not typing targets — 66 fires there too', () => {
+    const handler = vi.fn();
+    rm.on('action', handler);
+    for (const attr of ['readonly', 'disabled'] as const) {
+      const input = typingInput();
+      input.setAttribute(attr, '');
+      rm.onKeyDown(fakeKeyEvent(66, input));
+      vi.advanceTimersByTime(300); // clear the M-TIZEN-26 floor for the next press
+    }
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it('the gate is keyed by CODE not NAME: 10252 PLAY_PAUSE fires while typing', () => {
+    const handler = vi.fn();
+    rm.on('action', handler);
+    rm.onKeyDown(fakeKeyEvent(10252, typingInput()));
+    expect(handler).toHaveBeenCalledWith({ key: 'PLAY_PAUSE' });
+  });
+
+  it('non-collision immediate keys keep firing while typing (surgical guard)', () => {
+    const handler = vi.fn();
+    rm.on('action', handler);
+    const input = typingInput();
+    for (const [keyCode, key] of [
+      [415, 'PLAY'],
+      [10009, 'BACK'],
+      [1028, 'VOLUME_UP']
+    ] as const) {
+      const e = fakeKeyEvent(keyCode, input);
+      rm.onKeyDown(e);
+      expect(handler).toHaveBeenLastCalledWith({ key });
+      expect(e.preventDefault).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it('a gated press never opens a floor window: the first ungated press after it emits', () => {
+    // If the skipped 66 stamped lastImmediateAt, the real press 50 ms later
+    // would be floored inside 250 ms — the ledger must only see EMITS.
+    const handler = vi.fn();
+    rm.on('action', handler);
+    rm.onKeyDown(fakeKeyEvent(66, typingInput())); // gated at t=0
+    vi.advanceTimersByTime(50);
+    rm.onKeyDown(fakeKeyEvent(66)); // normal focus — must emit
+    expect(handler.mock.calls.map((c) => c[0])).toEqual([{ key: 'PLAY_PAUSE' }]);
+  });
+
+  it('the host suppressPropagation guard is not consulted for a gated press', () => {
+    const guard = vi.fn(() => true);
+    rm.suppressPropagation = guard;
+    const e = fakeKeyEvent(66, typingInput());
+    rm.onKeyDown(e);
+    expect(guard).not.toHaveBeenCalled();
+    expect(e.stopImmediatePropagation).not.toHaveBeenCalled();
+  });
+
+  it('leaving the typing target resumes toggling on the SAME instance', () => {
+    const handler = vi.fn();
+    rm.on('action', handler);
+    rm.onKeyDown(fakeKeyEvent(66, typingInput())); // typed 'b' — the field's
+    const e = fakeKeyEvent(66); // focus back on the app surface
+    rm.onKeyDown(e);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(e.preventDefault).toHaveBeenCalled();
+  });
+});

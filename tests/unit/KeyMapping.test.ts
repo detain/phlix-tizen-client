@@ -349,4 +349,34 @@ describe('KeyMapping', () => {
       expect(KeyMapping.floorGroup(KeyMapping.floorGroup('PLAY'))).toBe('PLAY_PAUSE');
     });
   });
+
+  // S-tizen-11 (finding phlix-tizen-013) — the character-collision vocabulary
+  // behind the immediate-lane typing-target gate.
+  describe('isCharacterCollisionCode — typing-gate vocabulary (S-tizen-11)', () => {
+    it('66 is adjudicated KEEP as PLAY_PAUSE and is a collision code', () => {
+      // Real Samsung hosts deliver 66 for the physical transport toggle (the
+      // M-TIZEN-26 review-M2 alias burst 415/19/66/10252) — deleting the
+      // mapping would SILENCE those devices. The 'B' collision is closed by
+      // the lane gate, not by removing the key: mapping stays, gate applies.
+      expect(KeyMapping.mapKeyCode(66)).toBe('PLAY_PAUSE');
+      expect(KeyMapping.isCharacterCollisionCode(66)).toBe(true);
+    });
+
+    it('the set is exhaustive: every OTHER mapped code is NOT a collision code', () => {
+      // A future character-bearing mapping must opt into the set consciously —
+      // this pin reddens until it does (or until the omission is reviewed).
+      for (const code of Object.keys(KeyMapping.KEY_MAP).map(Number)) {
+        if (code === 66) continue;
+        expect(KeyMapping.isCharacterCollisionCode(code), `code ${code}`).toBe(false);
+      }
+      expect(KeyMapping.isCharacterCollisionCode(999)).toBe(false);
+    });
+
+    it('the dedicated tvinputdevice PLAY_PAUSE is NOT a collision code', () => {
+      // 10252 is not a character — it must keep firing on any focus. The gate
+      // is keyed by CODE, never by action name (see RemoteManager pins).
+      expect(KeyMapping.mapKeyCode(10252)).toBe('PLAY_PAUSE');
+      expect(KeyMapping.isCharacterCollisionCode(10252)).toBe(false);
+    });
+  });
 });

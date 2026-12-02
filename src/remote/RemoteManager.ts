@@ -173,6 +173,19 @@ export class RemoteManager {
     // PLAY/PAUSE/PLAY_PAUSE are aliases of one physical toggle and Samsung
     // hosts deliver several codes per press, so per-name metering let a
     // single click emit up to three (net-zero / thrashing) actions.
+    // S-tizen-11 (finding phlix-tizen-013): the immediate-lane TYPING-TARGET
+    // GATE. A character-collision code (KeyMapping.isCharacterCollisionCode —
+    // today: 66 'B' → PLAY_PAUSE) arriving while an INPUT/TEXTAREA/
+    // contenteditable holds focus belongs to the field, not to the action
+    // vocabulary: no emit, no preventDefault, no hold arm — the byte-identical
+    // passthrough the digits' "1984" law already guarantees on its own branch.
+    // Non-collision codes (transport/volume/back, incl. the dedicated
+    // tvinputdevice PLAY_PAUSE 10252) are NOT characters and keep firing on any
+    // focus. Gating stays OUT of the M-TIZEN-26 floor ledger: a gated press
+    // never emits, so it must never start a floor window either.
+    const typingGateActive =
+      isTypingTarget(event.target) && KeyMapping.isCharacterCollisionCode(keyCode);
+
     const floorKey = KeyMapping.floorGroup(mappedKey);
     const suppressedImmediate =
       KeyMapping.isImmediate(mappedKey) &&
@@ -189,7 +202,7 @@ export class RemoteManager {
     // every other immediate key already does; on the tvinputdevice path one
     // press is one keydown, which is the shipped doctrine — see
     // remote/registerKeys.ts.)
-    if (KeyMapping.isRepeatable(mappedKey)) {
+    if (KeyMapping.isRepeatable(mappedKey) && !typingGateActive) {
       event.preventDefault();
       if (!suppressedImmediate) {
         this.stopKeyRepeat();
@@ -200,7 +213,7 @@ export class RemoteManager {
     }
 
     // Immediate action keys (PLAY/STOP/PAUSE/BACK/HOME/etc.).
-    if (KeyMapping.isImmediate(mappedKey)) {
+    if (KeyMapping.isImmediate(mappedKey) && !typingGateActive) {
       event.preventDefault();
       if (!suppressedImmediate) {
         // Group representative (M2) — the emit still carries the TRUE name.
@@ -211,7 +224,7 @@ export class RemoteManager {
 
     // preventDefault for handled keys (arrows + ENTER are NOT handled → pass
     // through to spatial-nav / native focus).
-    if (KeyMapping.isHandled(mappedKey)) {
+    if (KeyMapping.isHandled(mappedKey) && !typingGateActive) {
       event.preventDefault();
     }
 
@@ -219,7 +232,9 @@ export class RemoteManager {
     // (the player's own Arrow shortcuts / spatial-nav) from also firing. Runs
     // last so our own subscribers + the focused control's target-phase handler
     // are unaffected. Only stops the onward bubble; never preventDefaults here.
-    if (this.suppressPropagation?.(mappedKey, event)) {
+    // S-tizen-11: a typing-gated press passes through ENTIRELY — propagation
+    // suppression is a side effect too, so the host guard is not consulted.
+    if (!typingGateActive && this.suppressPropagation?.(mappedKey, event)) {
       event.stopImmediatePropagation();
     }
   }
