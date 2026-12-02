@@ -373,6 +373,43 @@ describe('focusCandidates', () => {
       expect(spatialTakeover.value).toBeNull();
     });
 
+    // S-tizen-04 r2 (review M5 survivor): the takeover idle arm above pins the
+    // rise edge via a MOUNT; the trap/rating classes arrive BOTH ways, and the
+    // @phlix/ui bundle stamps `data-focus-trap` via setAttribute on a live node
+    // (dist: e.value?.setAttribute("data-focus-trap", "")). Stripping those two
+    // markers from IDLE_OPTIONS must therefore convict — an in-place flip on an
+    // already-mounted node is an attributes-only wake: ONLY the idle attribute
+    // filter can see it. Pin both new classes, rise AND fall, plus the
+    // takeover-only contract on spatialTakeover.
+    it('the trap and rating-modal mirrors stay honest while idle (in-place attribute flip, no mount wake)', async () => {
+      scaffold('<div id="trapLayer"><button>In</button></div><div id="ratingLayer"><button>Stars</button></div>');
+      startWatcher(false);
+      expect(spatialLayer.value).toBeNull();
+
+      const trap = root.querySelector<HTMLElement>('#trapLayer')!;
+      trap.setAttribute('data-focus-trap', '');
+      await flushMutations();
+      expect(spatialLayer.value).toBe(trap);
+      // A focus trap is NOT a takeover — the consent-card mirror must stay null.
+      expect(spatialTakeover.value).toBeNull();
+      // Idle stays idle: the mirror tracks the layer, the pool does not scan.
+      expect(registry.size).toBe(0);
+
+      trap.removeAttribute('data-focus-trap');
+      await flushMutations();
+      expect(spatialLayer.value).toBeNull();
+
+      const rating = root.querySelector<HTMLElement>('#ratingLayer')!;
+      rating.setAttribute('data-rating-modal', '');
+      await flushMutations();
+      expect(spatialLayer.value).toBe(rating);
+      expect(spatialTakeover.value).toBeNull();
+
+      rating.removeAttribute('data-rating-modal');
+      await flushMutations();
+      expect(spatialLayer.value).toBeNull();
+    });
+
     it('setActive after destroy is inert', async () => {
       scaffold('<button id="a">A</button>');
       const live = startWatcher();
