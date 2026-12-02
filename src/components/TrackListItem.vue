@@ -1,3 +1,4 @@
+<script setup lang="ts">
 /**
  * TrackListItem — displays a single music track with play button.
  *
@@ -27,9 +28,19 @@ const emit = defineEmits<{
 }>();
 
 function formatDuration(seconds: number): string {
+  const secs = (seconds % 60).toString().padStart(2, '0');
+  if (seconds >= 3600) {
+    // h:mm:ss arm (phlix-tizen-073): an audiobook-era track list that
+    // overruns one hour used to render 3600 s as '60:00' with no hour
+    // bucket at all. Hours are left unpadded (1:02:03, not 01:02:03).
+    const hours = Math.floor(seconds / 3600);
+    const mins = Math.floor((seconds % 3600) / 60)
+      .toString()
+      .padStart(2, '0');
+    return `${hours}:${mins}:${secs}`;
+  }
   const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
+  return `${mins}:${secs}`;
 }
 </script>
 
