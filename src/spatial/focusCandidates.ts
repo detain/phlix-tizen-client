@@ -43,6 +43,19 @@ import { ref, type Ref } from 'vue';
 //      `hidden` nodes stayed registered until actual removal; spatial nav
 //      could focus an off-screen control. A computed-style ancestor walk
 //      excludes them at admit AND at every sweep.
+//
+// S-tizen-04 (finding phlix-tizen-004, High) widens (a) from takeovers alone to
+// the three LAYER CLASSES the TV shell recognizes: the full-bleed takeover
+// (TAKEOVER_ATTRIBUTE), a @phlix/ui focus-trap modal (FOCUS_TRAP_ATTRIBUTE) and
+// the rating-modal overlay (RATING_MODAL_ATTRIBUTE). While the topmost layer of
+// ANY class is up, its own subtree is the WHOLE candidate pool — background
+// controls under an open modal are unreachable by D-pad, so the ring can never
+// land (and ENTER never fire) on a surface the viewer cannot see through the
+// scrim. Dismissal restores the full pool. Layer ranking mirrors the tizenBridge
+// BACK ladder — takeover (z-12000) > rating modal (z-9999) > generic ui focus
+// trap — so the layer BACK closes first is always the layer the pool is scoped
+// to. The spatial engine itself stays ENABLED under a layer: navigation must
+// keep working INSIDE it, only the background is cut off.
 
 /** The attribute marking a subtree as a SPATIAL TAKEOVER. While any element
  * carrying it is mounted, the candidate pool admits ONLY nodes inside it
@@ -52,11 +65,44 @@ import { ref, type Ref } from 'vue';
  * (e.g. the telemetry consent card, M6) yield while a takeover is up. */
 export const TAKEOVER_ATTRIBUTE = 'data-spatial-takeover';
 
-/** Reactive mirror of the watcher's active takeover — maintained SOLELY by
- * createFocusCandidateWatcher (single-writer in production: one watcher per
- * app boot, owned by SpatialNavHost). null = no takeover in effect. Mirrors
- * the established cross-app `qualityMenuActive` pattern from tizenBridge.ts:
- * a module-level ref shared by the sibling root apps through import identity. */
+/** Attribute @phlix/ui's `useFocusTrap` puts on every modal surface it guards.
+ * A trap is a confining LAYER for spatial nav (S-tizen-04): while one is up the
+ * pool scopes to its subtree. Single source of the shape — tizenBridge.ts's
+ * BACK-ladder probe re-exports this constant, so ladder and pool cannot drift
+ * apart on the vocabulary. */
+export const FOCUS_TRAP_ATTRIBUTE = 'data-focus-trap';
+
+/** CSS selector form of {@link FOCUS_TRAP_ATTRIBUTE}. */
+export const FOCUS_TRAP_SELECTOR = `[${FOCUS_TRAP_ATTRIBUTE}]`;
+
+/** Attribute a rating-modal overlay root carries WHILE visible (M-TIZEN-18).
+ * The client `RatingModal.vue` that produced it was deleted as an orphan
+ * (W-min173) so no surface emits it today — but the BACK ladder keeps the rung
+ * deliberately and the pool honours the class the moment a rating modal (here
+ * or from a future ui bundle carrying the attribute) renders. Provenance
+ * narrative lives with the tizenBridge re-export. */
+export const RATING_MODAL_ATTRIBUTE = 'data-rating-modal';
+
+/** CSS selector form of {@link RATING_MODAL_ATTRIBUTE}. */
+export const RATING_MODAL_SELECTOR = `[${RATING_MODAL_ATTRIBUTE}]`;
+
+/** Reactive mirror of the watcher's TOPMOST CONFINING LAYER of any class
+ * (takeover / rating modal / focus trap) — the element the candidate pool is
+ * currently scoped to, or null when the full pool is live. This is the
+ * layer-state source of truth for host surfaces and future bridge work
+ * (S-46 / S-62): "is spatial nav under a layer right now, and which one".
+ * Maintained SOLELY by createFocusCandidateWatcher (single-writer in
+ * production: one watcher per app boot, owned by SpatialNavHost), live AND
+ * idle, like `spatialTakeover` below. */
+export const spatialLayer: Ref<HTMLElement | null> = ref(null);
+
+/** Reactive mirror of the watcher's active TAKEOVER-CLASS layer ONLY — the
+ * consent card's yield-gate (M6) reads this and deliberately does NOT yield to
+ * ordinary modals. Derived from the same scan as `spatialLayer`: it is the
+ * active layer when, and only when, that layer carries TAKEOVER_ATTRIBUTE.
+ * Mirrors the established cross-app `qualityMenuActive` pattern from
+ * tizenBridge.ts: a module-level ref shared by the sibling root apps through
+ * import identity. */
 export const spatialTakeover: Ref<HTMLElement | null> = ref(null);
 
 /** The focusable shape @phlix/ui's focus trap itself accepts (useFocusTrap.ts) —
@@ -75,10 +121,10 @@ const FOCUSABLE_ATTR = 'data-focusable';
 
 export interface FocusCandidateWatcher {
   /** Synchronous re-sync of `root`: the full candidate re-scan while live,
-   * the takeover mirror only while idle. */
+   * the layer mirrors only while idle. */
   refresh(): void;
   /** TIZ-2: follow the spatial engine's enabled predicate. Idle releases every
-   * shell-owned entry and narrows observation to takeover tracking (no
+   * shell-owned entry and narrows observation to layer-marker tracking (no
    * `style` churn, no computed-style walks); live re-scans synchronously and
    * resumes full observation. No-op for an unchanged state or after destroy. */
   setActive(active: boolean): void;
@@ -108,8 +154,8 @@ function releaseShellEntry(element: HTMLElement, registry: Set<HTMLElement>): vo
  * candidate, re-run on every coalesced mutation burst incl. `style` flips) is
  * gated on `active` — the host feeds it the engine's own enabled predicate
  * (tv mode / non-player route / no quality flyout). Idle, the pool is empty
- * and only takeover markers are observed, so the `spatialTakeover` mirror the
- * consent card reads app-wide (M6) stays honest without the scan's cost on
+ * and only the layer markers are observed, so the `spatialLayer` / `spatialTakeover`
+ * mirrors the consent card reads app-wide (M6) stay honest without the scan's cost on
  * the player route, where the chrome churns `style` continuously.
  */
 export function createFocusCandidateWatcher(options: {
@@ -122,12 +168,22 @@ export function createFocusCandidateWatcher(options: {
   let active = options.active ?? true;
   let destroyed = false;
 
-  /** C2(a): the topmost active takeover, or null. Document order is the
-   * stacking order for the fixed overlays here, so the LAST marked element
-   * in the tree is the one on top. */
-  function activeTakeover(): HTMLElement | null {
-    const marks = root.querySelectorAll<HTMLElement>(`[${TAKEOVER_ATTRIBUTE}]`);
-    return marks.length > 0 ? marks[marks.length - 1] : null;
+  /** C2(a) / S-tizen-04: the topmost CONFINING LAYER, or null when the whole
+   * surface is navigable. Ranks the layer CLASSES by stacking reality —
+   * full-bleed takeover (z-12000) > rating modal (z-9999) > generic ui focus
+   * trap — which mirrors the tizenBridge BACK-ladder order. Within a class the
+   * LAST match in document order wins: document order is the stacking order
+   * for the fixed overlays here, so the last marked element is the one on top. */
+  function activeLayer(): HTMLElement | null {
+    for (const selector of [
+      `[${TAKEOVER_ATTRIBUTE}]`,
+      RATING_MODAL_SELECTOR,
+      FOCUS_TRAP_SELECTOR
+    ]) {
+      const marks = root.querySelectorAll<HTMLElement>(selector);
+      if (marks.length > 0) return marks[marks.length - 1];
+    }
+    return null;
   }
 
   /** C2(b): on-screen check for a candidate — walks the ancestor chain to
@@ -148,56 +204,61 @@ export function createFocusCandidateWatcher(options: {
     return true;
   }
 
-  /** C2(a): when a NEW takeover mounts over a live focus, the D-pad's ENTER
-   * target must not stay parked on a control the user cannot see. Blur the
-   * stale focus (lands on body) — the watcher REMOVES focus and never moves
-   * or claims it; taking focus into the panel would violate the S512
-   * containment doctrine the panel itself honors. */
-  function releaseForeignFocus(takeover: HTMLElement | null, previous: HTMLElement | null): void {
-    if (!takeover || takeover === previous) return;
+  /** C2(a) / S-tizen-04: when a NEW layer rises over a live focus, the D-pad's
+   * ENTER target must not stay parked on a control the user cannot see. Blur
+   * the stale focus (lands on body) — the watcher REMOVES focus and never
+   * moves or claims it; taking focus into the layer would violate the S512
+   * containment doctrine the surfaces themselves honor. */
+  function releaseForeignFocus(layer: HTMLElement | null, previous: HTMLElement | null): void {
+    if (!layer || layer === previous) return;
     const doc = root.ownerDocument;
     const active = doc?.activeElement;
-    if (active && active !== doc?.body && !takeover.contains(active)) {
+    if (active && active !== doc?.body && !layer.contains(active)) {
       (active as HTMLElement).blur();
     }
   }
 
-  /** The takeover observed at the last refresh — drives the rise-edge blur
-   * and kept in sync with the `spatialTakeover` mirror. */
-  let lastTakeover: HTMLElement | null = null;
+  /** The layer observed at the last refresh — drives the rise-edge blur and
+   * kept in sync with the `spatialLayer` mirror. */
+  let lastLayer: HTMLElement | null = null;
 
   /** Register `element` if the directive has not already claimed it. */
-  function admit(element: HTMLElement, takeover: HTMLElement | null): void {
+  function admit(element: HTMLElement, layer: HTMLElement | null): void {
     if (registry.has(element) || element.hasAttribute(FOCUSABLE_ATTR)) return;
-    if (takeover && !takeover.contains(element)) return;
+    // C2(a) / S-tizen-04: under an active layer the pool is that layer's
+    // subtree ONLY — background candidates cannot hold focus under a modal.
+    if (layer && !layer.contains(element)) return;
     if (!isSpatiallyVisible(element)) return;
     registry.add(element);
     element.setAttribute(FOCUSABLE_ATTR, AUTO_FOCUS_MARKER);
   }
 
   /** Forget shell entries that left the interactive set (detached, disabled,
-   * hidden, or simply outside a risen takeover…). */
-  function sweep(takeover: HTMLElement | null): void {
+   * hidden, or simply outside a risen layer…). */
+  function sweep(layer: HTMLElement | null): void {
     for (const element of Array.from(registry)) {
       if (!isShellOwnedEntry(element)) continue;
       const onScreen =
         root.contains(element) &&
         element.matches(FOCUSABLE_SELECTOR) &&
         isSpatiallyVisible(element) &&
-        (!takeover || takeover.contains(element));
+        (!layer || layer.contains(element));
       if (onScreen) continue;
       releaseShellEntry(element, registry);
     }
   }
 
-  /** Track the topmost takeover: rise-edge blur + the reactive mirror. Runs
-   * in BOTH modes — the mirror is read app-wide, not only by the engine. */
-  function trackTakeover(): HTMLElement | null {
-    const takeover = activeTakeover();
-    releaseForeignFocus(takeover, lastTakeover);
-    lastTakeover = takeover;
-    spatialTakeover.value = takeover;
-    return takeover;
+  /** Track the topmost confining layer: rise-edge blur + BOTH reactive mirrors
+   * (the general `spatialLayer` and the takeover-class-only `spatialTakeover`
+   * the consent card gates on). Runs in BOTH modes — the mirrors are read
+   * app-wide, not only by the engine. */
+  function trackLayer(): HTMLElement | null {
+    const layer = activeLayer();
+    releaseForeignFocus(layer, lastLayer);
+    lastLayer = layer;
+    spatialLayer.value = layer;
+    spatialTakeover.value = layer && layer.hasAttribute(TAKEOVER_ATTRIBUTE) ? layer : null;
+    return layer;
   }
 
   /** Deregister every shell-owned entry (directive entries are untouched). */
@@ -210,34 +271,42 @@ export function createFocusCandidateWatcher(options: {
 
   function refresh(): void {
     if (destroyed) return;
-    const takeover = trackTakeover();
+    const layer = trackLayer();
     if (!active) return;
     for (const element of Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))) {
-      admit(element, takeover);
+      admit(element, layer);
     }
-    sweep(takeover);
+    sweep(layer);
   }
 
   // childList catches router-view swaps and modal mounts; the attribute set
   // catches every in-place flip that changes interactive-ness or on-screen-ness
   // without node movement: `disabled` (Vue assigns the reflected IDL
   // attribute), `hidden` / `style` (v-show flips display in place, C2(b)) and
-  // `data-spatial-takeover` (a takeover appearing by attribute on a live
-  // node, not only by mount, C2(a)). Attribute churn coalesces with node
-  // churn on the same burst. TIZ-2: while idle only takeover markers are
-  // observed (childList for a mounting panel, the marker attribute for an
+  // the three LAYER markers — `data-spatial-takeover`, `data-focus-trap`,
+  // `data-rating-modal` (a layer appearing by attribute on a live node, not
+  // only by mount, C2(a) / S-tizen-04). Attribute churn coalesces with node
+  // churn on the same burst. TIZ-2: while idle only layer markers are
+  // observed (childList for a mounting surface, the marker attributes for an
   // in-place flip) — `style`/`disabled`/`hidden` churn never wakes it.
   const LIVE_OPTIONS: MutationObserverInit = {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['disabled', 'hidden', 'style', TAKEOVER_ATTRIBUTE],
+    attributeFilter: [
+      'disabled',
+      'hidden',
+      'style',
+      TAKEOVER_ATTRIBUTE,
+      FOCUS_TRAP_ATTRIBUTE,
+      RATING_MODAL_ATTRIBUTE
+    ],
   };
   const IDLE_OPTIONS: MutationObserverInit = {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: [TAKEOVER_ATTRIBUTE],
+    attributeFilter: [TAKEOVER_ATTRIBUTE, FOCUS_TRAP_ATTRIBUTE, RATING_MODAL_ATTRIBUTE],
   };
   let queued = false;
   const observer = new MutationObserver(() => {
@@ -266,10 +335,12 @@ export function createFocusCandidateWatcher(options: {
     destroy(): void {
       destroyed = true;
       observer.disconnect();
-      // The production boot has exactly one watcher; releasing the mirror on
-      // its teardown keeps "no takeover" the honest default for late readers.
+      // The production boot has exactly one watcher; releasing the mirrors on
+      // its teardown keeps "no confining layer" the honest default for late
+      // readers (consent card, future bridge rungs).
+      spatialLayer.value = null;
       spatialTakeover.value = null;
-      lastTakeover = null;
+      lastLayer = null;
       releaseAll();
     }
   };

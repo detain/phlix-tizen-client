@@ -12,6 +12,7 @@ import {
   AUTO_FOCUS_MARKER,
   FOCUSABLE_SELECTOR,
   TAKEOVER_ATTRIBUTE,
+  spatialLayer,
   spatialTakeover,
   createFocusCandidateWatcher,
   type FocusCandidateWatcher
@@ -381,6 +382,126 @@ describe('focusCandidates', () => {
       root.append(makeElement('button'));
       await flushMutations();
       expect(registry.size).toBe(0);
+    });
+  });
+
+  // S-tizen-04 (finding phlix-tizen-004, High): C2(a) confined the pool only to
+  // TAKEOVER roots, so a @phlix/ui focus-trap modal — or the rating-modal layer
+  // the BACK ladder already closes — left every background candidate registered:
+  // arrow presses landed invisible focus rings UNDERNEATH the modal and ENTER
+  // fired unseen actions, the exact defect (a) was written to prevent. The
+  // trap/rating classes now gate the pool the same way; `spatialLayer` is the
+  // general topmost-confining-layer mirror, while `spatialTakeover` stays
+  // takeover-ONLY (the M6 consent card gates on it — a modal surface must not
+  // suppress the consent prompt, only a full-bleed takeover may).
+  describe('S-tizen-04 — focus-trap / rating-modal layer confinement', () => {
+    it('an active focus trap hides background candidates and admits only in-layer focusables', async () => {
+      scaffold('<button id="background">B</button>');
+      startWatcher();
+      const background = root.querySelector<HTMLButtonElement>('#background')!;
+      expect(registry.has(background)).toBe(true);
+
+      const trap = makeElement('div', { 'data-focus-trap': '' });
+      const inside = makeElement('button', { id: 'in-trap' });
+      trap.append(inside);
+      root.appendChild(trap);
+      await flushMutations();
+
+      expect(registry.has(background)).toBe(false);
+      expect(registry.has(inside)).toBe(true);
+      expect(spatialLayer.value).toBe(trap);
+      expect(spatialTakeover.value).toBeNull();
+    });
+
+    it('the rating-modal layer scopes the pool to its own subtree', async () => {
+      scaffold('<a id="background" href="#x">B</a>');
+      startWatcher();
+      const background = root.querySelector<HTMLElement>('#background')!;
+      expect(registry.has(background)).toBe(true);
+
+      const overlay = makeElement('div', { 'data-rating-modal': '' });
+      const star = makeElement('button', { id: 'star' });
+      overlay.append(star);
+      root.appendChild(overlay);
+      await flushMutations();
+
+      expect(registry.has(background)).toBe(false);
+      expect(registry.has(star)).toBe(true);
+      expect(spatialLayer.value).toBe(overlay);
+    });
+
+    it('a takeover still outranks the modal layers (z-12000 full-bleed card wins)', async () => {
+      scaffold('<button id="under-trap">T</button>');
+      startWatcher();
+      const trap = makeElement('div', { 'data-focus-trap': '' });
+      const inTrap = makeElement('button');
+      trap.append(inTrap);
+      root.append(trap);
+      await flushMutations();
+      expect(spatialLayer.value).toBe(trap);
+
+      const takeover = makeElement('div', { [TAKEOVER_ATTRIBUTE]: '' });
+      const inTakeover = makeElement('button');
+      takeover.append(inTakeover);
+      root.append(takeover);
+      await flushMutations();
+
+      expect(spatialLayer.value).toBe(takeover);
+      expect(spatialTakeover.value).toBe(takeover);
+      expect(registry.has(inTrap)).toBe(false);
+      expect(registry.has(inTakeover)).toBe(true);
+    });
+
+    it('dismissing a layer restores the full pool', async () => {
+      scaffold('<button id="background">B</button><div data-focus-trap><button id="in">I</button></div>');
+      startWatcher();
+      const background = root.querySelector<HTMLButtonElement>('#background')!;
+      const trap = root.querySelector<HTMLElement>('[data-focus-trap]')!;
+      expect(registry.has(background)).toBe(false);
+      expect(registry.has(trap.querySelector('button')!)).toBe(true);
+
+      trap.remove();
+      await flushMutations();
+      expect(registry.has(background)).toBe(true);
+      expect(spatialLayer.value).toBeNull();
+    });
+
+    it('a trap appearing by attribute flip (no mount) gates the pool, and unsetting restores it', async () => {
+      scaffold('<div id="layer"><button>In</button></div><button id="out">Out</button>');
+      startWatcher();
+      const layer = root.querySelector<HTMLElement>('#layer')!;
+      const out = root.querySelector<HTMLButtonElement>('#out')!;
+      const inBtn = layer.querySelector('button')!;
+      expect(registry.has(out)).toBe(true);
+      expect(registry.has(inBtn)).toBe(true);
+
+      layer.setAttribute('data-focus-trap', '');
+      await flushMutations();
+      expect(registry.has(out)).toBe(false);
+      expect(registry.has(inBtn)).toBe(true);
+      expect(spatialLayer.value).toBe(layer);
+
+      layer.removeAttribute('data-focus-trap');
+      await flushMutations();
+      expect(registry.has(out)).toBe(true);
+      expect(spatialLayer.value).toBeNull();
+    });
+
+    it('focus parked outside a rising trap is released, never re-aimed', async () => {
+      scaffold('<button id="parked">Has focus</button>');
+      startWatcher();
+      const parked = root.querySelector<HTMLButtonElement>('#parked')!;
+      parked.focus();
+      expect(document.activeElement).toBe(parked);
+
+      const trap = makeElement('div', { 'data-focus-trap': '' });
+      trap.append(makeElement('button'));
+      root.appendChild(trap);
+      await flushMutations();
+
+      // Same S512 law as the takeover rise-edge: blur to body, no claim.
+      expect(document.activeElement).toBe(document.body);
+      expect(trap.contains(document.activeElement)).toBe(false);
     });
   });
 });

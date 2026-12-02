@@ -22,6 +22,7 @@ import remoteManager from '@/remote/RemoteManager';
 import type { ActionEvent } from '@/remote/RemoteManager';
 import type { BackLayer, RowNode } from '@/remote/backPolicy';
 import { REMOTE_KEYS } from '@/remote/registerKeys';
+import { createFocusCandidateWatcher, spatialLayer } from '@/spatial/focusCandidates';
 import type { App as VueApp } from 'vue';
 
 // usePlayerStore is only touched by installTizenBridge, not the pure helper;
@@ -1177,5 +1178,40 @@ describe('M-TIZEN-18 createRatingModalLayer — the rating modal as a closable B
     });
     remote.fire({ key: 'BACK' });
     expect(exit).toHaveBeenCalledTimes(1);
+  });
+});
+
+// S-tizen-04 (finding phlix-tizen-004, High) — the head-of-chain pin for the
+// tizenBridge lanes that follow (S-46 / S-62): the BACK ladder's closable-layer
+// selectors and the spatial candidate pool's confinement selectors are ONE
+// vocabulary (single source: spatial/focusCandidates.ts, re-exported through
+// tizenBridge). Whichever layer a BACK press is allowed to close is exactly the
+// layer the D-pad pool is scoped to while it is up — no second source of truth
+// may be derived for the pool side of the same surface.
+describe('S-tizen-04 — ladder and pool confine on the same layer vocabulary', () => {
+  const attributeOf = (selector: string): string => selector.replace(/^\[|\]$/g, '');
+
+  it('the BACK-ladder selectors carry the documented attribute shape', () => {
+    expect(FOCUS_TRAP_SELECTOR).toBe('[data-focus-trap]');
+    expect(RATING_MODAL_SELECTOR).toBe('[data-rating-modal]');
+  });
+
+  it('a focus-trap layer opens the ladder rung AND narrows the candidate pool', async () => {
+    document.body.innerHTML =
+      '<button id="out">Background</button>' +
+      `<div ${attributeOf(FOCUS_TRAP_SELECTOR)}><button id="in">In-modal</button></div>`;
+    const registry = new Set<HTMLElement>();
+    const watcher = createFocusCandidateWatcher({ root: document.body, registry, active: true });
+
+    // The ladder sees it as a closable layer…
+    expect(createFocusTrapLayer().isOpen()).toBe(true);
+    // …and the pool the D-pad walks is scoped to exactly that same subtree.
+    expect(registry.has(document.querySelector<HTMLElement>('#in')!)).toBe(true);
+    expect(registry.has(document.querySelector<HTMLElement>('#out')!)).toBe(false);
+    expect(spatialLayer.value).toBe(document.querySelector(FOCUS_TRAP_SELECTOR));
+
+    watcher.destroy();
+    document.body.innerHTML = '';
+    expect(spatialLayer.value).toBeNull();
   });
 });

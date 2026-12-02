@@ -37,8 +37,17 @@
 // TIZ-2: the watcher follows the SAME `enabled` predicate the engine reads, so
 // surface-off really is pool-idle — on the player route (style churn every
 // progress tick), under the quality flyout and with tv mode off the full
-// candidate scan is not observing at all; only the takeover mirror the consent
-// card reads stays tracked. The resume edge re-scans synchronously.
+// candidate scan is not observing at all; only the layer mirrors stay
+// tracked. The resume edge re-scans synchronously.
+//
+// S-tizen-04 (finding phlix-tizen-004): the watcher also SCOPES the pool to
+// the topmost confining LAYER — a @phlix/ui focus trap ([data-focus-trap]),
+// the rating-modal overlay ([data-rating-modal]) or a full-bleed takeover
+// ([data-spatial-takeover]). The engine deliberately stays ENABLED under a
+// layer so the D-pad can navigate the modal's own controls, while everything
+// outside the layer's subtree drops out of the candidate pool; dismissing the
+// layer restores the full pool. `spatialLayer` is the reactive source of
+// truth for which layer (if any) owns navigation right now.
 import { onBeforeUnmount, onMounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useSpatialNav, usePreferencesStore, focusableRegistry } from '@phlix/ui';

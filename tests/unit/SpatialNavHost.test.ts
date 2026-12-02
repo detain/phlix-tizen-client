@@ -196,4 +196,33 @@ describe('SpatialNavHost', () => {
     await nextTick();
     expect(focusableRegistry.has(button)).toBe(false);
   });
+
+  // S-tizen-04 (finding phlix-tizen-004): the host owns the ONLY production
+  // watcher, so layer confinement must be observable end-to-end on the shared
+  // ui registry — while a @phlix/ui focus-trap modal is mounted, the engine's
+  // pool holds exactly the modal's own focusables; dismissal restores the
+  // whole surface. (The engine stays ENABLED under a layer on purpose: the
+  // D-pad must drive the controls INSIDE the modal, never the ones behind it.)
+  it('narrows the shared pool under a focus-trap layer and restores it on dismissal', async () => {
+    const background = document.createElement('button');
+    document.body.appendChild(background);
+    const wrapper = mountHost();
+    expect(focusableRegistry.has(background)).toBe(true);
+
+    const trap = document.createElement('div');
+    trap.setAttribute('data-focus-trap', '');
+    const inside = document.createElement('button');
+    trap.append(inside);
+    document.body.appendChild(trap);
+    await flushMutations();
+
+    expect(focusableRegistry.has(inside)).toBe(true);
+    expect(focusableRegistry.has(background)).toBe(false);
+
+    trap.remove();
+    await flushMutations();
+    expect(focusableRegistry.has(background)).toBe(true);
+    // The host's own hidden spacer must never masquerade as a candidate.
+    expect(wrapper.html()).toContain('display: none');
+  });
 });

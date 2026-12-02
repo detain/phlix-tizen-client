@@ -22,7 +22,28 @@ import {
   type LayerFocusStack,
   type RowNode
 } from './remote/backPolicy';
-import { FOCUSABLE_SELECTOR } from './spatial/focusCandidates';
+import { FOCUSABLE_SELECTOR, FOCUS_TRAP_SELECTOR, RATING_MODAL_SELECTOR } from './spatial/focusCandidates';
+
+/**
+ * The BACK ladder's layer probes and the spatial candidate pool's confinement
+ * selectors are ONE vocabulary (S-tizen-04 / finding phlix-tizen-004): both
+ * attributes live as single-source constants in `spatial/focusCandidates.ts`
+ * — `data-focus-trap`, which @phlix/ui's `useFocusTrap` stamps on every modal
+ * surface it guards, and `data-rating-modal`, the M-TIZEN-18 overlay root.
+ * A mounted layer therefore both closes under BACK (the rungs below) and
+ * owns the D-pad pool (the watcher scopes candidates to its subtree), so a
+ * press can never navigate what the ladder can dismiss.
+ * W-min173 truth-note (M-TIZEN-04): the client-owned `RatingModal.vue` that
+ * produced `[data-rating-modal]` was deleted as an orphan — no code path ever
+ * mounted it, and the live rating surface ships inside the sealed ui
+ * MediaDetailPage chunk. The probe is therefore INERT today and kept
+ * deliberately: if a rating modal ever renders again (client-side or from a
+ * future ui bundle carrying the attribute), the closable-layer semantics must
+ * already be in the ladder AND in the pool confinement, not re-derived.
+ * Re-exported here so bridge consumers keep importing the layer vocabulary
+ * from the bridge entry point (the S-46/S-62 chain builds on these names).
+ */
+export { FOCUS_TRAP_SELECTOR, RATING_MODAL_SELECTOR };
 
 // Minimal structural types for the pieces of the RemoteManager singleton, the
 // phlix-ui player store, the vue-router instance, and the current route that
@@ -228,9 +249,6 @@ const VOLUME_STEP = 0.05;
  * Single source now lives in `spatial/focusCandidates.ts` (C27), shared with
  * the spatial candidate watcher so both consume the identical interactive set. */
 
-/** Attribute @phlix/ui's `useFocusTrap` puts on every modal surface it guards. */
-export const FOCUS_TRAP_SELECTOR = '[data-focus-trap]';
-
 /**
  * Attribute the S520 QuickConnectPanel puts on its full-bleed takeover root
  * WHILE visible (C16 / tizen__casualgamer). The BACK ladder probes it so the
@@ -319,23 +337,9 @@ export function createQuickConnectLayer(): BackLayer {
 }
 
 /**
- * Attribute the RatingModal overlay root carries WHILE visible (M-TIZEN-18).
- * The BACK ladder probes it so the rating dialog is a closable layer — the
- * hint on its footer names the Back key, and this is what makes that true.
- * W-min173 truth-note (M-TIZEN-04): the client-owned `RatingModal.vue` that
- * produced this attribute was deleted as an orphan — no code path ever
- * mounted it, and the live rating surface ships inside the sealed ui
- * MediaDetailPage chunk. The probe is therefore INERT today and kept
- * deliberately: if a rating modal ever renders again (client-side or from a
- * future ui bundle carrying the attribute), the closable-layer semantics
- * must already be in the ladder, not re-derived.
- */
-export const RATING_MODAL_SELECTOR = '[data-rating-modal]';
-
-/**
  * The rating modal (historically the client-owned RatingModal.vue at z-9999;
- * INERT since W-min173 — see the RATING_MODAL_SELECTOR note above for why the
- * layer is kept) as a closable BACK layer
+ * INERT since W-min173 — see the layer-vocabulary block at the top of this
+ * module for why the selector is kept) as a closable BACK layer
  * (M-TIZEN-18, tizen__writer MAJOR #6). Same ring-the-bell contract as the
  * quick-connect layer: BACK dispatches an Escape keydown ON the overlay root
  * and the modal's own document-level Escape handler decides what closing
@@ -388,6 +392,11 @@ export interface BridgeBack {
  *
  * Arrow keys and ENTER are intentionally NOT handled here — @phlix/ui's
  * useSpatialNav owns D-pad navigation and ENTER is native focus activation.
+ * S-tizen-04 (finding phlix-tizen-004): while a takeover / focus-trap /
+ * rating-modal layer is up, the candidate pool that engine walks is narrowed
+ * to the layer's own subtree by `spatial/focusCandidates` — the SAME attribute
+ * vocabulary this module re-exports above — so the D-pad can never reach the
+ * background a modal layer covers, and dismissal restores the full pool.
  * The exception is quality-selection mode (see `quality`): the YELLOW color
  * button opens the on-screen QualityMenu on the player route, and while it is
  * active BACK dismisses it instead of leaving the player.
