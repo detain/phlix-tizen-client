@@ -994,6 +994,65 @@ describe('useSyncPlayStore', () => {
     });
   });
 
+  // ── S-tizen-13 (phlix-tizen-015, r2 INFO-3) — the localized wsError arms ──
+  describe('localized wsError arms render through the tizen catalog (S-tizen-13)', () => {
+    // The en default render stays byte-identical to the retired literals;
+    // these belts drive the store arms themselves (the catalog suites pin the
+    // table, this pins the behavior reaching the surface).
+    function dialedStore() {
+      const store = useSyncPlayStore();
+      store.connectWs('https://api.example.com', 'room-1', 'token-abc');
+      store.wsError = null; // clean surface, then fire exactly one arm
+      return store;
+    }
+
+    it('a malformed inbound frame sets the localized parse failure', () => {
+      const store = dialedStore();
+      lastSocket().onmessage?.({ data: '{not json' });
+      expect(store.wsError).toBe('Failed to parse WebSocket message');
+      store.disconnectWs();
+    });
+
+    it('a frame handler that throws sets the localized frame abort; console stays developer-facing', () => {
+      const store = dialedStore();
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const probe = vi.spyOn(SyncPlayClient.prototype, 'handleIncoming').mockImplementation(() => {
+        throw new Error('poisoned frame');
+      });
+      lastSocket().onmessage?.({ data: '{"type":"syncplay_playback_state"}' });
+      expect(store.wsError).toBe('Failed to apply WebSocket frame');
+      expect(String(errorSpy.mock.calls[0][0])).toContain('Frame handler aborted');
+      probe.mockRestore();
+      store.disconnectWs();
+    });
+
+    it('the socket onerror notice is localized and drops the connected flag', () => {
+      const store = dialedStore();
+      lastSocket().onerror?.({});
+      expect(store.wsError).toBe('WebSocket connection error');
+      expect(store.wsConnected).toBe(false);
+      store.disconnectWs();
+    });
+
+    it('a non-Error dial failure lands the localized connect fallback (Error arm keeps e.message)', () => {
+      const store = useSyncPlayStore();
+      const original = globalThis.WebSocket;
+      class ThrowsNonError extends MockWebSocket {
+        constructor() {
+          super();
+          throw 'plain string dial failure'; // the fallback arm exists for non-Error throws
+        }
+      }
+      globalThis.WebSocket = ThrowsNonError as any;
+      try {
+        expect(() => store.connectWs('https://api.example.com', 'room-1', 'token-abc')).not.toThrow();
+      } finally {
+        globalThis.WebSocket = original;
+      }
+      expect(store.wsError).toBe('Failed to connect WebSocket');
+    });
+  });
+
   // ── M-TIZEN-06 (W-min171) — spent ladder waits for the visible window ─────
   describe('M-TIZEN-06 — budget exhaustion re-asks on one hidden→visible edge', () => {
     // The S510 port from src/api/hubRelay.ts: fake timers walk the capped

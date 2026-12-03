@@ -286,6 +286,7 @@ const syncplay = {
   parseFailed: 'Falha ao analisar a mensagem do WebSocket',
   frameAborted: 'Falha ao aplicar o frame do WebSocket',
   connectionError: 'Erro de conexão do WebSocket',
+  connectFailed: 'Falha ao conectar via WebSocket',
 };
 
 /**

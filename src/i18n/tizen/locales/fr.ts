@@ -285,6 +285,7 @@ const syncplay = {
   parseFailed: 'Échec de l’analyse du message WebSocket',
   frameAborted: 'Échec de l’application de la trame WebSocket',
   connectionError: 'Erreur de connexion WebSocket',
+  connectFailed: 'Échec de la connexion WebSocket',
 };
 
 /**

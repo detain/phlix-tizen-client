@@ -925,7 +925,7 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
 
       wsConnection.value = ws;
     } catch (e) {
-      wsError.value = e instanceof Error ? e.message : 'Failed to connect WebSocket';
+      wsError.value = e instanceof Error ? e.message : tTizen('syncplay.connectFailed');
       wsConnected.value = false;
     }
   }

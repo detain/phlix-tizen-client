@@ -253,6 +253,7 @@ const EXPECTED: Record<string, string> = {
   "syncplay.parseFailed": "Failed to parse WebSocket message",
   "syncplay.frameAborted": "Failed to apply WebSocket frame",
   "syncplay.connectionError": "WebSocket connection error",
+  "syncplay.connectFailed": "Failed to connect WebSocket",
 };
 
 describe('tizen-own catalog — byte identity', () => {

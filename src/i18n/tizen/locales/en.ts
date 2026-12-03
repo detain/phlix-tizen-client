@@ -326,14 +326,19 @@ const parentalControls = {
 } satisfies Record<string, string>;
 
 /**
- * SyncPlay WebSocket errors (S-tizen-13, phlix-tizen-015): the four strings the
- * dormant direct-socket lane assigned to wsError — connectWs's insecure-transport
- * and invalid-URL refusals, the client's send failure, and the terminal give-up in
- * armVisibleWindowRetry's no-visibility-source fallback — lifted out of the store
+ * SyncPlay WebSocket errors (S-tizen-13, phlix-tizen-015): every English
+ * literal the dormant direct-socket lane assigned to wsError — connectWs's
+ * insecure-transport and invalid-URL refusals, the dial catch's non-Error
+ * connect fallback, the client's send failure, the inbound parse failure,
+ * the frame-handler abort, the socket onerror notice, and the terminal
+ * give-up in armVisibleWindowRetry's no-visibility-source fallback (four in
+ * the r0 landing, three in the r1 cure, one in r2) — lifted out of the store
  * verbatim. The en values are byte-identical to the literals they replace
- * (byte-identity contract; the fallback test pins the give-up bytes). The lane's
- * dormancy posture is unchanged: these render through the same translator that
- * already serves `common.unknown` in that store.
+ * (byte-identity contract; the fallback test pins the give-up bytes). The
+ * lane's dormancy posture is unchanged: these render through the same
+ * translator that already serves `common.unknown` in that store. The only
+ * wsError writer left outside this group is the server's `${code}: ${message}`
+ * echo, which carries no catalog literal by construction.
  */
 const syncplay = {
   secureConnectionRequired: 'Secure connection required — SyncPlay needs an https:// server URL',
@@ -343,6 +348,7 @@ const syncplay = {
   parseFailed: 'Failed to parse WebSocket message',
   frameAborted: 'Failed to apply WebSocket frame',
   connectionError: 'WebSocket connection error',
+  connectFailed: 'Failed to connect WebSocket',
 } satisfies Record<string, string>;
 
 /**
