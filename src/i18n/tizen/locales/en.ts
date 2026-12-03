@@ -39,7 +39,7 @@ const common = {
   goBack: 'Go back',
   loading: 'Loading…',
   loadMore: 'Load more',
-  noMediaId: 'Nothing to show — open this from a title.',
+  noMediaId: 'Nothing to show — open this from a video.',
   unknown: 'Unknown',
   edit: 'Edit',
   delete: 'Delete',
@@ -81,7 +81,7 @@ const boot = {
 } satisfies Record<string, string>;
 
 const hub = {
-  pausedNotice: 'Hub connection paused — resumes when you open the app again.',
+  pausedNotice: 'Hub connection paused — it resumes when you open the app again.',
 } satisfies Record<string, string>;
 
 const chapters = {
@@ -186,7 +186,7 @@ const recommendations = {
   cardAria: '{title} ({year}) — {percent}% match',
   cardAriaNoYear: '{title} — {percent}% match',
   posterAlt: 'Poster for {title}',
-  matchSuffix: '% match',
+  matchSuffix: '{percent}% match',
   becauseYouWatched: 'Because You Watched',
   failed: 'Failed to load recommendations',
   heading: 'For You',

@@ -88,7 +88,7 @@ const chapters = {
 };
 
 const screensaver = {
-  wakeHint: 'Pulsa cualquier tecla para activar',
+  wakeHint: 'Pulsa cualquier tecla para activar.',
 };
 
 const tvSettings = {
@@ -157,7 +157,7 @@ const recommendations = {
   cardAria: '{title} ({year}) — {percent}% de coincidencia',
   cardAriaNoYear: '{title} — {percent}% de coincidencia',
   posterAlt: 'Póster de {title}',
-  matchSuffix: '% de coincidencia',
+  matchSuffix: '{percent}% de coincidencia',
   becauseYouWatched: 'Porque viste',
   failed: 'No se pudieron cargar las recomendaciones',
   heading: 'Para ti',
@@ -171,7 +171,7 @@ const recommendations = {
 
 const music = {
   artistsTitle: 'Artistas',
-  albumsTitle: 'Álbums',
+  albumsTitle: 'Álbumes',
   tracksTitle: 'Pistas',
   musicTitle: 'Música',
   loadingAria: 'Cargando música',
@@ -194,7 +194,7 @@ const music = {
   albumCountOther: '{count} álbumes',
   failedToLoadArtists: 'No se pudieron cargar los artistas',
   failedToLoadMoreArtists: 'No se pudieron cargar más artistas',
-  failedToLoadAlbums: 'no se pudieron cargar los álbumes',
+  failedToLoadAlbums: 'No se pudieron cargar los álbumes',
   failedToLoadMoreAlbums: 'No se pudieron cargar más álbumes',
   failedToLoadAlbum: 'No se pudo cargar el álbum',
   failedToLoadTrack: 'No se pudo cargar la pista',
@@ -255,7 +255,7 @@ const parentalControls = {
   noSchedules: 'No hay horarios de acceso configurados.',
   editScheduleTitle: 'Editar horario',
   newScheduleTitle: 'Nuevo horario',
-  namePlaceholder: 'P. ej., hora de deberes',
+  namePlaceholder: 'P. ej., hora de tareas',
   startTime: 'Hora de inicio',
   endTime: 'Hora de fin',
   daysOfWeek: 'Días de la semana',

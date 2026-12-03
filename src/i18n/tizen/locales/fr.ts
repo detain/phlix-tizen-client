@@ -34,7 +34,7 @@ const common = {
   goBack: 'Retour',
   loading: 'Chargement…',
   loadMore: 'Charger plus',
-  noMediaId: 'Rien à afficher — ouvrez cela depuis un titre.',
+  noMediaId: 'Rien à afficher — ouvrez-le depuis un titre.',
   unknown: 'Inconnu',
   edit: 'Modifier',
   delete: 'Supprimer',
@@ -85,7 +85,7 @@ const chapters = {
 };
 
 const screensaver = {
-  wakeHint: 'Appuyez sur une touche pour réveiller',
+  wakeHint: 'Appuyez sur une touche pour réveiller.',
 };
 
 const tvSettings = {
@@ -154,7 +154,7 @@ const recommendations = {
   cardAria: '{title} ({year}) — correspondance à {percent} %',
   cardAriaNoYear: '{title} — correspondance à {percent} %',
   posterAlt: 'Affiche de {title}',
-  matchSuffix: '% de correspondance',
+  matchSuffix: '{percent} % de correspondance',
   becauseYouWatched: 'Parce que vous avez regardé',
   failed: 'Échec du chargement des recommandations',
   heading: 'Pour vous',

@@ -86,7 +86,7 @@ const chapters = {
 };
 
 const screensaver = {
-  wakeHint: 'いずれかのキーを押すと復帰します',
+  wakeHint: 'いずれかのキーを押すと復帰します。',
 };
 
 const tvSettings = {
@@ -155,7 +155,7 @@ const recommendations = {
   cardAria: '{title}（{year}年）— 一致度{percent}%',
   cardAriaNoYear: '{title} — 一致度{percent}%',
   posterAlt: '{title}のポスター',
-  matchSuffix: '%一致',
+  matchSuffix: '{percent}%一致',
   becauseYouWatched: '視聴履歴より',
   failed: 'おすすめを読み込めませんでした',
   heading: 'おすすめ',

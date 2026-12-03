@@ -32,6 +32,14 @@ import { resolveLocale } from '@/i18n';
 // The English ANCHOR the module-scope export carries (kept literal by design so
 // boundary tests can import it); the catalog entry must stay byte-identical to it.
 import { AUDIO_TRACK_APPLY_UNSUPPORTED_UI_STORE } from '@/pages/AudioTracksPage.vue';
+// The six translated tables — imported directly (not through the runtime locale
+// switch) so the punctuation law below checks every catalog statically.
+import { ES_TIZEN_MESSAGES } from '@/i18n/tizen/locales/es';
+import { FR_TIZEN_MESSAGES } from '@/i18n/tizen/locales/fr';
+import { DE_TIZEN_MESSAGES } from '@/i18n/tizen/locales/de';
+import { IT_TIZEN_MESSAGES } from '@/i18n/tizen/locales/it';
+import { PT_BR_TIZEN_MESSAGES } from '@/i18n/tizen/locales/pt_BR';
+import { JA_TIZEN_MESSAGES } from '@/i18n/tizen/locales/ja';
 
 /** Flatten the catalog to `group.key` → value. */
 function flatten(catalog: TizenCatalog): Record<string, string> {
@@ -53,7 +61,7 @@ const EXPECTED: Record<string, string> = {
   "common.goBack": "Go back",
   "common.loading": "Loading…",
   "common.loadMore": "Load more",
-  "common.noMediaId": "Nothing to show — open this from a title.",
+  "common.noMediaId": "Nothing to show — open this from a video.",
   "common.unknown": "Unknown",
   "common.edit": "Edit",
   "common.delete": "Delete",
@@ -76,7 +84,7 @@ const EXPECTED: Record<string, string> = {
   "boot.retryHint": "Try closing Phlix and opening it again.",
   "boot.recentFailures": "Recent failures:",
   "boot.splashHint": "Booting",
-  "hub.pausedNotice": "Hub connection paused — resumes when you open the app again.",
+  "hub.pausedNotice": "Hub connection paused — it resumes when you open the app again.",
   "chapters.loadFailed": "Failed to load chapters",
   "chapters.fallbackTitle": "Chapter {index}",
   "chapters.listAria": "Chapter list",
@@ -139,7 +147,7 @@ const EXPECTED: Record<string, string> = {
   "recommendations.cardAria": "{title} ({year}) — {percent}% match",
   "recommendations.cardAriaNoYear": "{title} — {percent}% match",
   "recommendations.posterAlt": "Poster for {title}",
-  "recommendations.matchSuffix": "% match",
+  "recommendations.matchSuffix": "{percent}% match",
   "recommendations.becauseYouWatched": "Because You Watched",
   "recommendations.failed": "Failed to load recommendations",
   "recommendations.heading": "For You",
@@ -457,5 +465,52 @@ describe('tTizen accessor semantics', () => {
   it('un-pinned locale lazily matches the ui-seam resolver', () => {
     clearTizenLocale();
     expect(tizenLocale()).toBe(resolveLocale());
+  });
+});
+
+describe('tizen-own catalog — copy-style laws (S-tizen-28)', () => {
+  it('wakeHint ends with sentence-terminal punctuation in ALL seven catalogs', () => {
+    // docs/i18n.md Copy style: "A value that reads as a full sentence ends
+    // with a period … Translations mirror the English clause (ja uses 。)".
+    // English always complied; the six translated catalogs shipped without it
+    // (phlix-tizen-074). Pinned across all seven so the law cannot drift back.
+    const wakeHints: Record<string, string> = {
+      en: TIZEN_EN.screensaver.wakeHint,
+      es: ES_TIZEN_MESSAGES.screensaver.wakeHint,
+      fr: FR_TIZEN_MESSAGES.screensaver.wakeHint,
+      de: DE_TIZEN_MESSAGES.screensaver.wakeHint,
+      it: IT_TIZEN_MESSAGES.screensaver.wakeHint,
+      pt_BR: PT_BR_TIZEN_MESSAGES.screensaver.wakeHint,
+      ja: JA_TIZEN_MESSAGES.screensaver.wakeHint,
+    };
+    for (const [locale, value] of Object.entries(wakeHints)) {
+      expect(
+        value,
+        `screensaver.wakeHint (${locale}) must end with sentence-terminal punctuation`,
+      ).toMatch(locale === 'ja' ? /[。]$/ : /\.$/);
+    }
+  });
+
+  it('matchSuffix is a full {percent} template in ALL seven catalogs', () => {
+    // phlix-tizen-075: the card rendered `{{ Math.round(score*100) }}{{ suffix }}`
+    // — glued digits cannot satisfy fr/de spaced-percent typography, and a
+    // leading-space suffix would break the trim-integrity law above. Each
+    // catalog now carries the whole rendered phrase with a {percent} token;
+    // RecommendationCard.vue interpolates it (same idiom as recommendations.cardAria).
+    const suffixes: Record<string, string> = {
+      en: TIZEN_EN.recommendations.matchSuffix,
+      es: ES_TIZEN_MESSAGES.recommendations.matchSuffix,
+      fr: FR_TIZEN_MESSAGES.recommendations.matchSuffix,
+      de: DE_TIZEN_MESSAGES.recommendations.matchSuffix,
+      it: IT_TIZEN_MESSAGES.recommendations.matchSuffix,
+      pt_BR: PT_BR_TIZEN_MESSAGES.recommendations.matchSuffix,
+      ja: JA_TIZEN_MESSAGES.recommendations.matchSuffix,
+    };
+    for (const [locale, value] of Object.entries(suffixes)) {
+      expect(
+        value,
+        `recommendations.matchSuffix (${locale}) must carry the {percent} token`,
+      ).toContain('{percent}');
+    }
   });
 });

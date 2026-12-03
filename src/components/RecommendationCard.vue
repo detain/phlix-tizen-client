@@ -93,7 +93,7 @@ const emit = defineEmits<{
           v-if="item.year"
           class="recommendation-card__year"
         >{{ item.year }}</span>
-        <span class="recommendation-card__score">{{ Math.round(item.score * 100) }}{{ tTizen('recommendations.matchSuffix') }}</span>
+        <span class="recommendation-card__score">{{ tTizen('recommendations.matchSuffix', { percent: Math.round(item.score * 100) }) }}</span>
       </div>
       <span class="recommendation-card__reason">{{ tTizen('recommendations.becauseYouWatched') }}</span>
     </div>

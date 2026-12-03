@@ -85,7 +85,7 @@ const chapters = {
 };
 
 const screensaver = {
-  wakeHint: 'Premi un tasto qualsiasi per riattivare',
+  wakeHint: 'Premi un tasto qualsiasi per riattivare.',
 };
 
 const tvSettings = {
@@ -154,7 +154,7 @@ const recommendations = {
   cardAria: '{title} ({year}) — {percent}% di corrispondenza',
   cardAriaNoYear: '{title} — {percent}% di corrispondenza',
   posterAlt: 'Poster di {title}',
-  matchSuffix: '% di corrispondenza',
+  matchSuffix: '{percent}% di corrispondenza',
   becauseYouWatched: 'Perché hai guardato',
   failed: 'Impossibile caricare i consigli',
   heading: 'Per te',

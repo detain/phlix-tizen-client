@@ -84,7 +84,7 @@ const chapters = {
 };
 
 const screensaver = {
-  wakeHint: 'Taste drücken zum Aktivieren',
+  wakeHint: 'Taste drücken zum Aktivieren.',
 };
 
 const tvSettings = {
@@ -153,7 +153,7 @@ const recommendations = {
   cardAria: '{title} ({year}) — {percent} % Übereinstimmung',
   cardAriaNoYear: '{title} — {percent} % Übereinstimmung',
   posterAlt: 'Poster für {title}',
-  matchSuffix: '% Übereinstimmung',
+  matchSuffix: '{percent} % Übereinstimmung',
   becauseYouWatched: 'Weil du das geschaut hast',
   failed: 'Empfehlungen konnten nicht geladen werden',
   heading: 'Für dich',
