@@ -250,6 +250,9 @@ const EXPECTED: Record<string, string> = {
   "syncplay.invalidServerUrl": "Invalid server URL — cannot open SyncPlay WebSocket",
   "syncplay.sendFailed": "Failed to send WebSocket message",
   "syncplay.reconnectFailed": "Failed to reconnect after multiple attempts",
+  "syncplay.parseFailed": "Failed to parse WebSocket message",
+  "syncplay.frameAborted": "Failed to apply WebSocket frame",
+  "syncplay.connectionError": "WebSocket connection error",
 };
 
 describe('tizen-own catalog — byte identity', () => {

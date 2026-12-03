@@ -283,6 +283,9 @@ const syncplay = {
   invalidServerUrl: 'サーバー URL が無効です — SyncPlay の WebSocket を開けません',
   sendFailed: 'WebSocket メッセージの送信に失敗しました',
   reconnectFailed: '複数回の再接続に失敗しました',
+  parseFailed: 'WebSocket メッセージの解析に失敗しました',
+  frameAborted: 'WebSocket フレームの適用に失敗しました',
+  connectionError: 'WebSocket 接続エラー',
 };
 
 /**

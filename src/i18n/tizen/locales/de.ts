@@ -281,6 +281,9 @@ const syncplay = {
   invalidServerUrl: 'Ungültige Server-URL — SyncPlay-WebSocket kann nicht geöffnet werden',
   sendFailed: 'WebSocket-Nachricht konnte nicht gesendet werden',
   reconnectFailed: 'Erneute Verbindung nach mehreren Versuchen fehlgeschlagen',
+  parseFailed: 'WebSocket-Nachricht konnte nicht analysiert werden',
+  frameAborted: 'WebSocket-Frame konnte nicht übernommen werden',
+  connectionError: 'WebSocket-Verbindungsfehler',
 };
 
 /**

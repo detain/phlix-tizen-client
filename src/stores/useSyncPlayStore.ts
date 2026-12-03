@@ -865,19 +865,19 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
           frame = JSON.parse(event.data as string);
         } catch {
           // Fail fast on parse errors - don't silently ignore malformed data
-          wsError.value = 'Failed to parse WebSocket message';
+          wsError.value = tTizen('syncplay.parseFailed');
           return;
         }
         try {
           client.handleIncoming(frame);
         } catch (e) {
-          wsError.value = 'Failed to apply WebSocket frame';
+          wsError.value = tTizen('syncplay.frameAborted');
           console.error('[SyncPlay] Frame handler aborted:', e);
         }
       };
 
       ws.onerror = () => {
-        wsError.value = 'WebSocket connection error';
+        wsError.value = tTizen('syncplay.connectionError');
         wsConnected.value = false;
       };
 

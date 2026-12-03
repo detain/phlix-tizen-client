@@ -340,6 +340,9 @@ const syncplay = {
   invalidServerUrl: 'Invalid server URL — cannot open SyncPlay WebSocket',
   sendFailed: 'Failed to send WebSocket message',
   reconnectFailed: 'Failed to reconnect after multiple attempts',
+  parseFailed: 'Failed to parse WebSocket message',
+  frameAborted: 'Failed to apply WebSocket frame',
+  connectionError: 'WebSocket connection error',
 } satisfies Record<string, string>;
 
 /**
