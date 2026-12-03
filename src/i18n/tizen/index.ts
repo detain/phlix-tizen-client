@@ -117,6 +117,23 @@ function selectPlural(template: string, params?: TizenTranslateParams): string {
   return selectPluralTemplate(template, count);
 }
 
+/** A catalog group viewed as a plain string table (merge/lookup shape). */
+type TizenGroupTable = Record<string, string>;
+
+/**
+ * THE single typing boundary of this module (phlix-tizen-100): the catalog
+ * seen as string-keyed tables. Because every `locales/en.ts` group is authored
+ * `satisfies Record<string, string>`, each group value is an object-literal
+ * type of string values and widens into `TizenGroupTable` by STRUCTURE — a
+ * checked assignment, never a cast. The merge loop and the translator work
+ * entirely in this view, and the exact key-set type (`TizenCatalog`) is
+ * restored at the public return by one DIRECT assertion (legal because the
+ * view and the catalog are mutually comparable through this boundary). The
+ * former triple `as unknown as` — base indexing, merged return, translator
+ * view — collapses into it.
+ */
+type TizenCatalogView = { [G in TizenMessageGroup]: TizenGroupTable };
+
 /**
  * Overlay a (deep-partial) locale table on the English base, group by group.
  * Only groups present in `TIZEN_EN` survive — mirroring ui's `mergeMessages`
@@ -125,13 +142,16 @@ function selectPlural(template: string, params?: TizenTranslateParams): string {
  */
 export function mergeTizenMessages(overrides?: TizenMessagesConfig): TizenCatalog {
   if (!overrides) return TIZEN_EN;
-  const merged = {} as Record<string, Record<string, string>>;
+  const merged: Partial<TizenCatalogView> = {};
   for (const group of Object.keys(TIZEN_EN) as TizenMessageGroup[]) {
-    const base = TIZEN_EN[group] as unknown as Record<string, string>;
-    const override = (overrides as Record<string, Record<string, string> | undefined>)[group];
+    const base: TizenGroupTable = TIZEN_EN[group];
+    const override = overrides[group];
     merged[group] = override ? { ...base, ...override } : { ...base };
   }
-  return merged as unknown as TizenCatalog;
+  // The loop rebuilds EVERY group of the checked base view, so the widened
+  // shape is structurally the catalog again: one direct assertion at the
+  // boundary, never an `unknown` bridge.
+  return merged as TizenCatalog;
 }
 
 /**
@@ -139,10 +159,9 @@ export function mergeTizenMessages(overrides?: TizenMessagesConfig): TizenCatalo
  * `overrides`. Pure: same overrides → equivalent resolver, zero shared state.
  */
 export function createTizenTranslator(overrides?: TizenMessagesConfig): TizenTranslate {
-  const messages = mergeTizenMessages(overrides) as unknown as Record<
-    string,
-    Record<string, string>
-  >;
+  // Checked widening to the lookup shape (implicit index signature on the
+  // base's literal types) — the old `as unknown as` bridge, now an assignment.
+  const messages: Record<string, TizenGroupTable | undefined> = mergeTizenMessages(overrides);
   return (key, params) => {
     const dot = key.indexOf('.');
     const group = dot === -1 ? '' : key.slice(0, dot);

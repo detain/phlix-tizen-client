@@ -408,7 +408,7 @@ describe('tTizen accessor semantics', () => {
     expect(t('common.retry', { count: 3 })).toBe('3 retries');
     expect(t('common.retry', { count: 0 })).toBe('0 retries');
     expect(t('common.retry')).toBe('{count} retries');
-    expect(t('common.retry', { count: 'x' as unknown as number })).toBe('x retries'); // NaN count picks the other form; the string param still interpolates
+    expect(t('common.retry', { count: 'x' })).toBe('x retries'); // NaN count picks the other form; the string param still interpolates
   });
 
   it('mergeTizenMessages: undefined is the base, partial groups fall back per key', () => {
