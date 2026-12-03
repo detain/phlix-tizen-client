@@ -17,14 +17,14 @@ This repo is a thin Vue 3 consumer of `@phlix/ui` — browse/library/player/auth
 - **This repo writes no media/library/auth UI.** If `@phlix/ui` already ships the surface, fix it upstream — mounting a local copy here is the deleted-overlay-twins mistake (S501/RT-100/RT-101).
 - **D-pad only.** No pointer/mouse affordances: interactive elements must match the focus-trap selector (real `<button>`/`<a>`/`[tabindex]`), which is what `src/spatial/focusCandidates.ts` registers into the spatial pool. Plain `<div @click>` is invisible to the remote (the connectScan rows are plain `<button>`s specifically for this law).
 - **All data goes through the API seams** in api-conventions — `@phlix/ui`'s `ApiClient` (via `useApiBase()`), the Pinia stores in `src/stores/`, request sites pinned into the route manifest. Never `fetch` from a page except the two sanctioned exceptions.
-- TypeScript + SFCs, flat `src/` tree, ESLint flat config CI-enforced.
+- TypeScript + SFCs; `src/` is modular (module directories: `api/`, `components/`, `discovery/`, `i18n/`, `pages/`, `quickconnect/`, `remote/`, `screens/`, `spatial/`, `stores/`, `tracks/`, `utils/`), ESLint flat config CI-enforced — only `tests/unit/` is flat.
 
 ## A. Routed page (URL-addressable surface)
 
 1. Create `src/pages/<Name>Page.vue` (PascalCase, `Page` suffix — see `ParentalControlsPage.vue`, `TvSettingsPage.vue`).
 2. Register the route in `buildExtraRoutes()` in `src/main.ts` (spread into `createPhlixApp({ extraRoutes })`); add a `buildMenu()` entry only if it belongs in the top bar. Remember admin surfaces sit behind the default-off `VITE_PHLIX_TV_ADMIN` flag.
 3. Load data through a store or an `ApiClient` per api-conventions; if the same rail is read from more than one drill path, dedup through `src/api/useRequestsStore.ts`.
-4. Test as a wire-shape or mount suite with `@phlix/ui` + `vue-router` stubbed via `vi.hoisted` + `vi.mock` (pattern: `tests/unit/ParentalControlsWireShape.test.ts`).
+4. Test as a wire-shape or mount suite with `@phlix/ui` + `vue-router` stubbed via `vi.hoisted` + `vi.mock` (patterns: `tests/unit/TvSettingsPage.test.ts`, `tests/unit/RouteWireShape.test.ts`; `vi.mock`-only: `tests/unit/ParentalControlsWireShape.test.ts`).
 
 ## B. Root-mounted overlay app (ephemeral surface, never a route)
 

@@ -30,7 +30,7 @@ metadata:
 2. **Design architecture** — Plan modules, async flows, and error handling strategies
 3. **Implement** — Write ES2023+ code with proper patterns and optimisations
 4. **Validate** — Run linter (`eslint --fix`); if linter fails, fix all reported issues and re-run before proceeding. Check for memory leaks with DevTools or `--inspect`, verify bundle size; if leaks are found, resolve them before continuing
-5. **Test** — Write comprehensive tests with Jest achieving 85%+ coverage; if coverage falls short, add missing cases and re-run. Confirm no unhandled Promise rejections
+5. **Test** — Write comprehensive tests with vitest achieving 85%+ coverage; if coverage falls short, add missing cases and re-run. Confirm no unhandled Promise rejections
 
 ## Reference Guide
 

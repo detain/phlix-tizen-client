@@ -6,7 +6,7 @@ paths:
 # Test Conventions
 
 - Vitest + jsdom + `@vue/test-utils` (`vitest.config.ts`, `npm test`). There is no Jest and no Babel in this repo.
-- Tests live flat in `tests/unit/*.test.ts`, co-located by module name (the `src/` tree is flat): `tests/unit/tizenBridge.test.ts` covers `src/tizenBridge.ts`, `tests/unit/hubRelay.test.ts` covers `src/api/hubRelay.ts`.
+- Tests live flat in `tests/unit/*.test.ts`, co-located by module name (only `tests/unit/` is flat — `src/` is modular): `tests/unit/tizenBridge.test.ts` covers `src/tizenBridge.ts`, `tests/unit/hubRelay.test.ts` covers `src/api/hubRelay.ts`.
 - Import the module under test via the `@` alias (`import { resolveAppConfig } from '@/resolveConfig';`) — `vitest.config.ts` maps `@` → `src/`.
 - `tests/test-setup.ts` installs an in-memory `localStorage` mock and is loaded through `setupFiles` for every suite.
 - Structure: outer `describe(<module>)` → nested `describe(<feature>)` → `it('…')`. See `tests/unit/tizenBridge.test.ts` for the canonical layout.
