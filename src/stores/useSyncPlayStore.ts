@@ -4,6 +4,33 @@
  * Manages the current SyncPlay group session, member list, playback
  * synchronization state, and real-time WebSocket communication for the local user.
  *
+ * ── DORMANT EXCEPT ITS LIVE SUBSET ──────────────────────────────────────────
+ * Adjudication phlix-tizen-016, 2026-12-03 (S-tizen-12). Production consumes
+ * exactly TWO seams of this store:
+ *
+ *   1. applyPendingPlayMedia() — src/main.ts `wireHubRelayConsumer` (the
+ *      hub-relay `pending_command` consumer, S298 era);
+ *   2. pendingPlayMedia / consumePendingPlayMedia — src/syncplayDispatch.ts
+ *      (the structural `PendingPlayMediaStore` seam the dispatcher polls).
+ *
+ * Everything else — the five REST room routes (createAndJoinRoom/joinRoom/
+ * leaveRoom/refreshState/refreshMembers/fetchPublicRooms), the DIRECT
+ * room-socket lane (connectWs/disconnectWs/sendCommand/onRemoteCommand) and
+ * the room/member listing state — has ZERO callers anywhere in src/. The
+ * grep census is pinned by tests/unit/useSyncPlayStore.test.ts (describe
+ * 'dormant-store adjudication (phlix-tizen-016)'). The SHIPPED watch-party
+ * surface is the vendored @phlix/ui SyncPlayModal; this store's own
+ * wsError/wsReconnecting state never reaches the user.
+ *
+ * The dormant half is KEPT IN REPO by the adjudication: it is the tested,
+ * contract-shaped reference for the direct :8097 lane (the S293 unit law,
+ * the bearer-carrier flip, the M-TIZEN-06/07/12 transport and visibility
+ * hardening all live here). But it is NOT a live code path. REACTIVATING
+ * any dormant seam requires re-adjudication plus the
+ * docs/ui-port-divergence.md re-pin duty — do not read "the store has it"
+ * as "the widget does it".
+ * ────────────────────────────────────────────────────────────────────────────
+ *
  * This store re-implements the @phlix/ui v0.99.0 SyncPlay surface locally:
  * `@phlix/ui` does not export its player-side SyncPlay API (`getSyncPlayApi`,
  * `openSyncPlayConnection`, `sendSyncPlayCommand` are internal to the package),
@@ -703,13 +730,24 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
 
   /**
    * Connect to the SyncPlay WebSocket for a group.
-   * Returns early if already connected to this group.
+   * Returns early only when an OPEN socket already serves this exact group.
    */
   function connectWs(apiBase: string, roomId: string, token: string): void {
-    // Early exit if already connected to this group
-    if (wsConnection.value && wsConnection.value.readyState === WebSocket.OPEN) {
-      if (currentRoom.value?.group_id === roomId) return;
-      // Different group — close the existing connection first
+    if (wsConnection.value) {
+      // Early exit ONLY for an OPEN socket already on this very group.
+      if (
+        wsConnection.value.readyState === WebSocket.OPEN &&
+        currentRoom.value?.group_id === roomId
+      ) {
+        return;
+      }
+      // phlix-tizen-014 (S-tizen-12): retire ANY pre-existing handle before
+      // dialing — CONNECTING, CLOSING, or a different group's OPEN socket.
+      // The old guard matched only OPEN, so a join() racing a still-
+      // CONNECTING socket overwrote wsConnection and ORPHANED the first
+      // handle: its late `joined` then fired against the retired member
+      // slot. Retired handles also stay identity-guarded in onclose (the
+      // toRaw check below), so they can never arm the reconnect ladder.
       disconnectWs();
     }
 
@@ -1357,7 +1395,16 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
         break;
       case 'seek':
         if (command.position !== undefined) {
-          syncPlayClient.sendSeek(0, command.position);
+          // phlix-tizen-098 (S-tizen-12): SPEC's from_position tells the
+          // server WHERE THE SEEKER WAS; the old literal 0 fabricated a
+          // start-of-group origin on every mid-playback seek. The honest
+          // source is the store's group position view — ms wire unit, fed
+          // verbatim (S293) by applyGroupState()/onRemoteCommand(). A
+          // session without a usable view (absent/non-finite/negative)
+          // degrades to 0 honestly: unknown origin, not a fake claim.
+          const from = currentSession.value?.playbackPosition;
+          const origin = from !== undefined && Number.isFinite(from) && from >= 0 ? from : 0;
+          syncPlayClient.sendSeek(origin, command.position);
         }
         break;
       case 'sync':

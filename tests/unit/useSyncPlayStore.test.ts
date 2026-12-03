@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
 import { setActivePinia, createPinia } from 'pinia';
 import { SyncPlayClient } from '@phlix/syncplay';
 import {
@@ -522,11 +522,41 @@ describe('useSyncPlayStore', () => {
       expect(sendPauseSpy).toHaveBeenCalledWith(337_000);
     });
 
-    it('dispatches seek as from-position -> to-position in ms', async () => {
+    it('dispatches seek with the no-view fallback from 0 (phlix-tizen-098)', async () => {
       const store = useSyncPlayStore();
       store.connectWs('https://api.example.com', 'room-1', 'token');
       // @ts-expect-error - setting directly for test
       store.currentSession = { id: 'session-1', createdBy: 'user-123' };
+      const sendSeekSpy = vi.spyOn(SyncPlayClient.prototype, 'sendSeek');
+
+      await store.sendCommand('https://api.example.com', 'token', 'seek', { position: 337 });
+
+      // The bare direct-set session carries NO playbackPosition — this is the
+      // honest no-view fallback (S-tizen-12 redefines the 0 as 'origin
+      // unknown', never a fabricated start-of-group claim — see the
+      // phlix-tizen-098 pair below for the view-present shapes).
+      expect(sendSeekSpy).toHaveBeenCalledWith(0, 337_000);
+    });
+
+    it('phlix-tizen-098: seek sends the honest from_position from the group view', async () => {
+      const store = useSyncPlayStore();
+      store.connectWs('https://api.example.com', 'room-1', 'token');
+      // @ts-expect-error - setting directly for test
+      store.currentSession = { id: 'session-1', createdBy: 'user-123', playbackPosition: 12_000 };
+      const sendSeekSpy = vi.spyOn(SyncPlayClient.prototype, 'sendSeek');
+
+      await store.sendCommand('https://api.example.com', 'token', 'seek', { position: 337 });
+
+      // from = the live 12 s group view (ALREADY ms — wire unit, S293);
+      // to = 337 s → 337_000 ms at the send boundary. Not the old literal 0.
+      expect(sendSeekSpy).toHaveBeenCalledWith(12_000, 337_000);
+    });
+
+    it('phlix-tizen-098 belt: a non-finite position view degrades to an honest 0', async () => {
+      const store = useSyncPlayStore();
+      store.connectWs('https://api.example.com', 'room-1', 'token');
+      // @ts-expect-error - setting directly for test
+      store.currentSession = { id: 'session-1', createdBy: 'user-123', playbackPosition: Number.NaN };
       const sendSeekSpy = vi.spyOn(SyncPlayClient.prototype, 'sendSeek');
 
       await store.sendCommand('https://api.example.com', 'token', 'seek', { position: 337 });
@@ -624,6 +654,64 @@ describe('useSyncPlayStore', () => {
 
       // This should return early without error
       expect(() => store.connectWs('https://api.example.com', 'room-123', 'token-abc')).not.toThrow();
+    });
+
+    // phlix-tizen-014 (S-tizen-12): the old guard retired a pre-existing
+    // socket ONLY when it was OPEN — a join() racing a still-CONNECTING dial
+    // overwrote wsConnection and orphaned the first handle, whose late
+    // `joined` fired against the retired member slot. The fix retires ANY
+    // pre-existing handle before dialing. wsConnection is closure state
+    // (NOT on the store surface), so the race is driven by flipping the
+    // readyState of the raw instance the first dial left in
+    // MockWebSocket.instances — the store holds vue's proxy of exactly it.
+    it('phlix-tizen-014: retires a still-CONNECTING socket instead of orphaning it', () => {
+      const store = useSyncPlayStore();
+      store.connectWs('https://api.example.com', 'room-1', 'token-abc');
+      const ghost = MockWebSocket.instances[0];
+      ghost.readyState = 0; // CONNECTING — the mid-handshake race
+      store.connectWs('https://api.example.com', 'room-2', 'token-abc');
+      expect(ghost.close).toHaveBeenCalledWith(1000, 'User left room');
+      expect(MockWebSocket.instances).toHaveLength(2);
+      expect(lastSocket()).not.toBe(ghost);
+      expect(lastSocket().url).toBe('wss://api.example.com:8097?room=room-2');
+      // The orphan's late death must NOT arm the reconnect ladder — the
+      // onclose identity guard (toRaw) discards frames from retired handles.
+      ghost.onclose?.({ code: 1006 });
+      expect(store.wsReconnecting).toBe(false);
+    });
+
+    it('phlix-tizen-014: a CLOSING socket is retired too, never left orphaned', () => {
+      const store = useSyncPlayStore();
+      store.connectWs('https://api.example.com', 'room-1', 'token-abc');
+      const dying = MockWebSocket.instances[0];
+      dying.readyState = 2; // CLOSING
+      store.connectWs('https://api.example.com', 'room-2', 'token-abc');
+      expect(dying.close).toHaveBeenCalledWith(1000, 'User left room');
+      expect(MockWebSocket.instances).toHaveLength(2);
+      expect(lastSocket().url).toBe('wss://api.example.com:8097?room=room-2');
+    });
+
+    it('phlix-tizen-014: an OPEN socket on the SAME group still early-exits (no redundant retire+dial)', () => {
+      const store = useSyncPlayStore();
+      store.connectWs('https://api.example.com', 'room-1', 'token-abc');
+      // @ts-expect-error - setting directly for test
+      store.currentRoom = { group_id: 'room-1' };
+      const first = MockWebSocket.instances[0];
+      store.connectWs('https://api.example.com', 'room-1', 'token-abc');
+      expect(MockWebSocket.instances).toHaveLength(1); // no second dial
+      expect(first.close).not.toHaveBeenCalled(); // no needless retirement
+    });
+
+    it('phlix-tizen-014: an OPEN socket on a DIFFERENT group is retired and re-dialed', () => {
+      const store = useSyncPlayStore();
+      store.connectWs('https://api.example.com', 'room-1', 'token-abc');
+      // @ts-expect-error - setting directly for test
+      store.currentRoom = { group_id: 'room-1' };
+      const first = MockWebSocket.instances[0];
+      store.connectWs('https://api.example.com', 'room-2', 'token-abc');
+      expect(first.close).toHaveBeenCalledWith(1000, 'User left room');
+      expect(MockWebSocket.instances).toHaveLength(2);
+      expect(lastSocket().url).toBe('wss://api.example.com:8097?room=room-2');
     });
 
     // Carrier flip (estate policy WEBSOCKET_URL_QUERY_REFUSED): the bearer JWT
@@ -1259,5 +1347,78 @@ describe('useSyncPlayStore', () => {
       store.disconnectWs();
       expect(src.handlers).toHaveLength(0);
     });
+  });
+});
+
+/**
+ * S-tizen-12 / phlix-tizen-016 — the dormant-store census.
+ *
+ * The store's module header adjudicates that production consumes exactly the
+ * pending-play-media seams (applyPendingPlayMedia via src/main.ts; the
+ * pendingPlayMedia/consumePendingPlayMedia pair via src/syncplayDispatch.ts)
+ * and NOTHING else. These pins hold that claim mechanically: re-activating a
+ * dormant seam without re-adjudicating the header (plus the
+ * docs/ui-port-divergence.md re-pin duty) reddens the walk here.
+ */
+describe('dormant-store adjudication (phlix-tizen-016)', () => {
+  const SRC = resolve(__dirname, '..', '..', 'src');
+
+  function walk(dir: string): string[] {
+    const found: string[] = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        found.push(...walk(full));
+      } else if (/\.(ts|vue|js)$/.test(entry.name)) {
+        found.push(full);
+      }
+    }
+    return found;
+  }
+
+  function relPosix(file: string): string {
+    return relative(resolve(SRC, '..'), file).split(sep).join('/');
+  }
+
+  it('the module header carries the loud dormancy adjudication', () => {
+    const source = readFileSync(join(SRC, 'stores', 'useSyncPlayStore.ts'), 'utf8');
+    expect(source).toContain('phlix-tizen-016');
+    expect(source).toContain('DORMANT EXCEPT ITS LIVE SUBSET');
+    // The two live seams are named in the annotation itself — the census
+    // below and the prose cannot silently drift apart.
+    expect(source).toContain('applyPendingPlayMedia');
+    expect(source).toContain('consumePendingPlayMedia');
+  });
+
+  it('no src file outside the store itself calls a dormant seam', () => {
+    const dormant =
+      /\.(connectWs|disconnectWs|sendCommand|joinRoom|createAndJoinRoom|leaveRoom|onRemoteCommand|refreshState|refreshMembers|fetchPublicRooms)\s*\(/;
+    const files = walk(SRC).filter((f) => relPosix(f) !== 'src/stores/useSyncPlayStore.ts');
+    // Sanity: the walk actually found the production tree (a path blunder
+    // would make the census vacuously green).
+    expect(files.length).toBeGreaterThan(20);
+    for (const file of files) {
+      expect(
+        dormant.test(readFileSync(file, 'utf8')),
+        `${relPosix(file)} calls a dormant store seam without re-adjudicating the header`,
+      ).toBe(false);
+    }
+  });
+
+  it('only src/main.ts imports the store, and the live seams match the annotation', () => {
+    const importers = walk(SRC)
+      .filter(
+        (f) =>
+          relPosix(f) !== 'src/stores/useSyncPlayStore.ts' &&
+          /from\s+['"][^'"]*stores\/useSyncPlayStore['"]/.test(readFileSync(f, 'utf8')),
+      )
+      .map(relPosix);
+    expect(importers).toEqual(['src/main.ts']);
+    const main = readFileSync(join(SRC, 'main.ts'), 'utf8');
+    expect(main).toContain('applyPendingPlayMedia(');
+    expect(main).toContain('wirePendingPlayMediaDispatcher(');
+    const dispatch = readFileSync(join(SRC, 'syncplayDispatch.ts'), 'utf8');
+    expect(dispatch).toContain('pendingPlayMedia');
+    expect(dispatch).toContain('consumePendingPlayMedia');
   });
 });
