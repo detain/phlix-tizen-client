@@ -245,7 +245,12 @@ const EXPECTED: Record<string, string> = {
   "parentalControls.scheduleDeleteFailed": "That schedule could not be deleted — try again.",
   "parentalControls.scheduleSaveFailed": "That schedule could not be saved — try again.",
   "parentalControls.limitSaveFailed": "The stream limit could not be saved — try again.",
-  "audioTracks.saveFailedNote": "Could not save {language} to your account — this device still remembers your choice.",};
+  "audioTracks.saveFailedNote": "Could not save {language} to your account — this device still remembers your choice.",
+  "syncplay.secureConnectionRequired": "Secure connection required — SyncPlay needs an https:// server URL",
+  "syncplay.invalidServerUrl": "Invalid server URL — cannot open SyncPlay WebSocket",
+  "syncplay.sendFailed": "Failed to send WebSocket message",
+  "syncplay.reconnectFailed": "Failed to reconnect after multiple attempts",
+};
 
 describe('tizen-own catalog — byte identity', () => {
   const actual = flatten(TIZEN_EN);

@@ -326,6 +326,23 @@ const parentalControls = {
 } satisfies Record<string, string>;
 
 /**
+ * SyncPlay WebSocket errors (S-tizen-13, phlix-tizen-015): the four strings the
+ * dormant direct-socket lane assigned to wsError — connectWs's insecure-transport
+ * and invalid-URL refusals, the client's send failure, and the terminal give-up in
+ * armVisibleWindowRetry's no-visibility-source fallback — lifted out of the store
+ * verbatim. The en values are byte-identical to the literals they replace
+ * (byte-identity contract; the fallback test pins the give-up bytes). The lane's
+ * dormancy posture is unchanged: these render through the same translator that
+ * already serves `common.unknown` in that store.
+ */
+const syncplay = {
+  secureConnectionRequired: 'Secure connection required — SyncPlay needs an https:// server URL',
+  invalidServerUrl: 'Invalid server URL — cannot open SyncPlay WebSocket',
+  sendFailed: 'Failed to send WebSocket message',
+  reconnectFailed: 'Failed to reconnect after multiple attempts',
+} satisfies Record<string, string>;
+
+/**
  * The full Tizen-own English catalog. `TIZEN_EN` is BOTH the shipped `en` table
  * and the fallback default every other locale partially overrides (mirroring how
  * ui treats `DEFAULT_MESSAGES`) — so a locale file may translate one string or
@@ -348,6 +365,7 @@ export const TIZEN_EN = {
   quickConnect,
   days,
   parentalControls,
+  syncplay,
 };
 
 /** The full catalog type (keys narrowed by inference, values widened to string). */

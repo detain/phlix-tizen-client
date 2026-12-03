@@ -766,13 +766,13 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
     } catch (e) {
       if (e instanceof SyncPlayInsecureTransportError) {
         console.error(`[phlix-syncplay] ${e.message}`);
-        wsError.value = 'Secure connection required — SyncPlay needs an https:// server URL';
+        wsError.value = tTizen('syncplay.secureConnectionRequired');
         return;
       }
       throw e; // no other throw path exists in buildWsUrl; fail loud if one appears
     }
     if (!url) {
-      wsError.value = 'Invalid server URL — cannot open SyncPlay WebSocket';
+      wsError.value = tTizen('syncplay.invalidServerUrl');
       return;
     }
     if (!url.startsWith('wss:')) {
@@ -794,7 +794,7 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
           } catch (e) {
             // Fail loud: a dying socket must not throw into SyncPlayClient
             // callers (joinGroup during onopen, sendCommand dispatch).
-            wsError.value = 'Failed to send WebSocket message';
+            wsError.value = tTizen('syncplay.sendFailed');
             console.error('[SyncPlay] Failed to send WebSocket message:', e);
           }
         },
@@ -1012,8 +1012,10 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
   // scenario: router reboot past the ladder while the panel was off). Now the
   // budget resets and the store waits for ONE hidden→visible edge to re-ask
   // under a fresh capped ladder. Same shapes as the relay half: injectable
-  // source (null = opted out → the classic terminal message byte-identically),
-  // never double-listens, and every reset point disarms (listener-paired law).
+  // source (null = opted out → the classic terminal message, rendered since
+  // S-tizen-13 through `syncplay.reconnectFailed` and byte-identical in the en
+  // catalog), never double-listens, and every reset point disarms
+  // (listener-paired law).
   const reconnectVisibilityReset = ref(false);
 
   let reconnectVisibilityCleanup: (() => void) | null = null;
@@ -1090,9 +1092,10 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
   function armVisibleWindowRetry(apiBase: string, roomId: string, token: string): void {    if (reconnectVisibilityCleanup !== null) return; // already waiting — never double-listen
     const source = resolveSyncPlayVisibilitySource();
     if (!source) {
-      // No visibility signal in this context: the pre-cure terminal give-up,
-      // byte-identical (pinned by the fallback test).
-      wsError.value = 'Failed to reconnect after multiple attempts';
+      // No visibility signal in this context: the pre-cure terminal give-up
+      // (pinned by the fallback test). S-tizen-13 localized the message; the
+      // en catalog keeps the original bytes so the pin still renders identical.
+      wsError.value = tTizen('syncplay.reconnectFailed');
       wsReconnecting.value = false;
       return;
     }
@@ -1126,7 +1129,9 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
     // M-TIZEN-06: budget spent is no longer terminal — replenish the ladder
     // and wait for ONE hidden→visible edge to re-ask (S510 port; with no
     // visibility source in reach, armVisibleWindowRetry falls back to the
-    // pre-cure give-up message byte-identically — pin-tested both ways).
+    // pre-cure give-up message — localized since S-tizen-13 via
+    // `syncplay.reconnectFailed`, en catalog keeping the original bytes —
+    // pin-tested both ways).
     if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
       reconnectAttempts = 0;
       wsReconnecting.value = false;

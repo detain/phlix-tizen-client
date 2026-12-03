@@ -278,6 +278,13 @@ const parentalControls = {
   stepUpAria: '増やす',
 };
 
+const syncplay = {
+  secureConnectionRequired: '安全な接続が必要です — SyncPlay には https:// のサーバー URL が必要です',
+  invalidServerUrl: 'サーバー URL が無効です — SyncPlay の WebSocket を開けません',
+  sendFailed: 'WebSocket メッセージの送信に失敗しました',
+  reconnectFailed: '複数回の再接続に失敗しました',
+};
+
 /**
  * Complete Japanese override for the Tizen-own catalog — see `es.ts` for why
  * `satisfies TizenCatalog` is the full-translation key-set law. This file
@@ -300,4 +307,5 @@ export const JA_TIZEN_MESSAGES = {
   quickConnect,
   days,
   parentalControls,
+  syncplay,
 } satisfies TizenCatalog;

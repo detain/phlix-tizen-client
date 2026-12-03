@@ -278,6 +278,13 @@ const parentalControls = {
   stepUpAria: 'Aumentar',
 };
 
+const syncplay = {
+  secureConnectionRequired: 'Conexão segura obrigatória — o SyncPlay precisa de uma URL de servidor https://',
+  invalidServerUrl: 'URL do servidor inválida — não é possível abrir o WebSocket do SyncPlay',
+  sendFailed: 'Falha ao enviar a mensagem do WebSocket',
+  reconnectFailed: 'Falha ao reconectar após várias tentativas',
+};
+
 /**
  * Complete Brazilian-Portuguese override for the Tizen-own catalog — see
  * `es.ts` for why `satisfies TizenCatalog` is the full-translation key-set law.
@@ -299,4 +306,5 @@ export const PT_BR_TIZEN_MESSAGES = {
   quickConnect,
   days,
   parentalControls,
+  syncplay,
 } satisfies TizenCatalog;
