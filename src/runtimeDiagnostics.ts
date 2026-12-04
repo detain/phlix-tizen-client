@@ -203,6 +203,49 @@ export function recordRuntimeFailure(deps: RuntimeFailureDeps, failure: { kind: 
   }
 }
 
+/**
+ * Resolve the webview's own `localStorage` for store-side capture. `main.ts`
+ * boots with a storage it resolved via `probeStorage()`, but stores must not
+ * import the boot module (a cycle) and must not silently skip capture either,
+ * so this resolves the SAME global slot defensively. A privacy-mode webview
+ * whose getter throws, or a non-DOM host with no `localStorage` at all
+ * (node tooling, future headless import), yields `null` and capture degrades
+ * to an honest no-op — the visible headline is already the translated
+ * message; the ring is best-effort by design.
+ */
+export function resolveDiagnosticsStorage(): DiagnosticStorage | null {
+  try {
+    const candidate = (globalThis as { localStorage?: Partial<Storage> }).localStorage;
+    if (
+      candidate &&
+      typeof candidate.getItem === 'function' &&
+      typeof candidate.setItem === 'function' &&
+      typeof candidate.removeItem === 'function'
+    ) {
+      return candidate as DiagnosticStorage;
+    }
+    return null;
+  } catch {
+    // A throwing getter is the privacy-mode webview itself — never crash it.
+    return null;
+  }
+}
+
+/**
+ * Passthrough for app code (since S-tizen-51: the music store) that has
+ * ALREADY handled a failure and surfaced a translated headline, and wants the
+ * raw thrown value kept on-device in the same bounded ring the window
+ * listeners feed. Identical posture to the installed capture: never throws,
+ * ring-bounded, burst-suppressed — all inherited from `recordRuntimeFailure`.
+ * Callers pass the SAME `RuntimeFailureKind` union; a store-side observed
+ * failure is a plain `'error'`.
+ */
+export function recordDiagnosticsFailure(failure: { kind: RuntimeFailureKind; message: string }): void {
+  const storage = resolveDiagnosticsStorage();
+  if (!storage) return; // no storage → write nothing, honestly
+  recordRuntimeFailure({ storage }, failure);
+}
+
 export interface RuntimeDiagnosticsHandle {
   /** Record one failure (the Vue bridge in boot() and any future seam). */
   record(failure: { kind: RuntimeFailureKind; message: string }): void;

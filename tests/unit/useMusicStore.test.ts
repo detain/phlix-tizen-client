@@ -29,7 +29,12 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { useMusicStore } from '@/stores/useMusicStore';
+import { readRuntimeFailures, type RuntimeFailure } from '@/runtimeDiagnostics';
+
+const REPO = path.resolve(__dirname, '..', '..');
 
 const API_BASE = 'https://tv.example';
 
@@ -757,5 +762,141 @@ describe('useMusicStore — lane supersede (S-tizen-09)', () => {
       `${API_BASE}/api/v1/music/tracks/uuid-a`,
       `${API_BASE}/api/v1/music/tracks/uuid-b`,
     ]);
+  });
+});
+
+// ── S-tizen-51 (phlix-tizen-063) ─────────────────────────────────────────────
+// A music fetch failure headlines the user with the TRANSLATED catalog leaf —
+// a raw wire Error never becomes the role=alert text (pre-fix it inverted the
+// preference: `e.message` first, translation only as the non-Error fallback).
+// The raw thrown value survives where it is actually useful: the on-device
+// diagnostics ring, with the failing lane as context. A superseded request
+// (S-tizen-09 guard) stays silent in BOTH — the losing arm neither headlines
+// nor records.
+
+describe('useMusicStore — translated headline + diagnostics ring (S-tizen-51)', () => {
+  beforeEach(() => {
+    // The jsdom storage mock is file-global; ring assertions count only the
+    // writes this test made.
+    localStorage.clear();
+  });
+
+  function ring(): RuntimeFailure[] {
+    return readRuntimeFailures(localStorage);
+  }
+
+  /** Deferred fetch lane (same shape as the S-tizen-09 section's helper). */
+  type Deferred = {
+    resolve: (payload: unknown) => void;
+    reject: (e: Error) => void;
+    promise: Promise<unknown>;
+  };
+
+  function deferred(): Deferred {
+    let resolve!: (v: unknown) => void;
+    let reject!: (e: Error) => void;
+    const promise = new Promise<unknown>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return {
+      resolve: (payload: unknown) => resolve(jsonResponse(payload)),
+      reject,
+      promise,
+    };
+  }
+
+  function stubDeferredFetch(...calls: Deferred[]): void {
+    let n = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        requested.push(String(url));
+        const next = calls[n++];
+        if (!next) throw new Error(`unexpected request: ${String(url)}`);
+        return next.promise;
+      }),
+    );
+  }
+
+  it('an artist failure headlines the translated leaf, never the raw message', async () => {
+    const store = useMusicStore();
+    // No queued response → the shared stub throws a raw wire Error.
+    await store.fetchArtists();
+
+    expect(store.error).toBe('Failed to load artists');
+    expect(store.error).not.toContain('unexpected request');
+  });
+
+  it('the raw wire error lands in the ring with its lane context', async () => {
+    const store = useMusicStore();
+    await store.fetchArtists();
+
+    const failures = ring();
+    expect(failures).toHaveLength(1);
+    expect(failures[0].kind).toBe('error');
+    expect(failures[0].message).toBe(
+      `Error: unexpected request: ${API_BASE}/api/v1/music/artists?limit=100&offset=0 (music.fetchArtists)`,
+    );
+  });
+
+  it('a failed artist append headlines and labels its OWN lane', async () => {
+    serve(artistPage(0, 100, 2197));
+    const store = useMusicStore();
+
+    await store.fetchArtists(); // healthy — records nothing
+    expect(ring()).toHaveLength(0);
+
+    await store.loadMoreArtists(); // no queued response → fails
+
+    expect(store.error).toBe('Failed to load more artists');
+    const failures = ring();
+    expect(failures).toHaveLength(1);
+    expect(failures[0].message).toContain('(music.loadMoreArtists)');
+    expect(failures[0].message).toContain('unexpected request');
+  });
+
+  it('the track lane headlines translated and records its own label', async () => {
+    const store = useMusicStore();
+    await store.fetchTrack('uuid-x'); // no queued response → fails
+
+    expect(store.error).toBe('Failed to load track');
+    const failures = ring();
+    expect(failures).toHaveLength(1);
+    expect(failures[0].message).toBe(
+      `Error: unexpected request: ${API_BASE}/api/v1/music/tracks/uuid-x (music.fetchTrack)`,
+    );
+  });
+
+  it('a superseded rejection neither headlines nor records', async () => {
+    const slowA = deferred();
+    const fastB = deferred();
+    stubDeferredFetch(slowA, fastB);
+    const store = useMusicStore();
+
+    const stale = store.fetchArtists();
+    const newer = store.fetchArtists();
+    fastB.resolve(artistPage(0, 2, 2));
+    await newer;
+
+    slowA.reject(new Error('stale artist fetch failed'));
+    await stale;
+
+    // The S-tizen-09 guard precedes BOTH writes: the loser surfaces nothing
+    // on screen and pollutes the ring with nothing either.
+    expect(store.error).toBeNull();
+    expect(ring()).toHaveLength(0);
+  });
+
+  it('all six failure lanes carry the inversion — pinned in source, comments stripped', () => {
+    // Same family as this file's S240 token pin: assert against CODE, so a
+    // docblock that merely mentions the shape cannot pass vacuously. Six
+    // lanes fail, six record; the raw-Error-as-headline form is gone.
+    const code = readFileSync(path.join(REPO, 'src', 'stores', 'useMusicStore.ts'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '');
+    expect(code.match(/recordDiagnosticsFailure\(\{ kind: 'error'/g) ?? []).toHaveLength(6);
+    expect(code).not.toMatch(/error\.value = e instanceof Error/);
+    expect(code).not.toMatch(/e instanceof Error \? e\.message/);
   });
 });

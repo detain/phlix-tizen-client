@@ -22,6 +22,19 @@
  * `artistsTotal`/`albumsTotal` so the UI can display the TRUE library size
  * rather than the size of page 1.
  *
+ * ## Failure headlines are translated; the raw cause goes to the ring (S-tizen-51)
+ *
+ * Every caught fetch failure shows the user a TRANSLATED headline — one of
+ * the six `music.failedToLoad*` keys via `tTizen` — on every path. A raw wire
+ * `Error.message` is never an on-screen headline (pre-fix this inverted the
+ * preference and rendered engine/server English — or garbage — inside a
+ * `role=alert`). The raw thrown value is not lost: it is recorded into the
+ * on-device diagnostics ring (`src/runtimeDiagnostics.ts`) with its lane
+ * context, where the boot-failure screen and post-relaunch inspection can
+ * still read it. Superseded requests (generation guards below) stay silent
+ * entirely — their failure is real but invisible-by-design, and recording
+ * happens only on the surviving arms, after the guard.
+ *
  * ## Request dedup (S530 / AD-15)
  *
  * `fetchAlbum` and `fetchTrack` are keyed reads (album by `title`+`artist`,
@@ -67,6 +80,7 @@ import { useApiBase } from '@phlix/ui';
 import type { MusicArtistsResult, MusicAlbumsResult } from '@phlix/ui';
 import { useRequestsStore } from '../api/useRequestsStore';
 import { tTizen } from '../i18n/tizen';
+import { describeThrown, recordDiagnosticsFailure } from '../runtimeDiagnostics';
 
 /**
  * The normalized music row shapes, derived from `@phlix/ui`'s PUBLIC result
@@ -185,7 +199,8 @@ export const useMusicStore = defineStore('phlix-music', () => {
       artistsTotal.value = page.total;
     } catch (e) {
       if (gen !== artistsListGen || dataAt !== dataGen) return;
-      error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadArtists');
+      error.value = tTizen('music.failedToLoadArtists');
+      recordDiagnosticsFailure({ kind: 'error', message: `${describeThrown(e)} (music.fetchArtists)` });
       artists.value = [];
       artistsTotal.value = 0;
     } finally {
@@ -216,7 +231,8 @@ export const useMusicStore = defineStore('phlix-music', () => {
       artistsTotal.value = page.total;
     } catch (e) {
       if (gen !== artistsListGen || dataAt !== dataGen) return;
-      error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadMoreArtists');
+      error.value = tTizen('music.failedToLoadMoreArtists');
+      recordDiagnosticsFailure({ kind: 'error', message: `${describeThrown(e)} (music.loadMoreArtists)` });
     } finally {
       if (dataAt === dataGen) loadingMore.value = false;
     }
@@ -243,7 +259,8 @@ export const useMusicStore = defineStore('phlix-music', () => {
       albumsArtistFilter.value = artist ?? null;
     } catch (e) {
       if (gen !== albumsListGen || dataAt !== dataGen) return;
-      error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadAlbums');
+      error.value = tTizen('music.failedToLoadAlbums');
+      recordDiagnosticsFailure({ kind: 'error', message: `${describeThrown(e)} (music.fetchAlbums)` });
       albums.value = [];
       albumsTotal.value = 0;
       albumsArtistFilter.value = artist ?? null;
@@ -271,7 +288,8 @@ export const useMusicStore = defineStore('phlix-music', () => {
       albumsTotal.value = page.total;
     } catch (e) {
       if (gen !== albumsListGen || dataAt !== dataGen) return;
-      error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadMoreAlbums');
+      error.value = tTizen('music.failedToLoadMoreAlbums');
+      recordDiagnosticsFailure({ kind: 'error', message: `${describeThrown(e)} (music.loadMoreAlbums)` });
     } finally {
       if (dataAt === dataGen) loadingMore.value = false;
     }
@@ -303,7 +321,8 @@ export const useMusicStore = defineStore('phlix-music', () => {
       currentAlbum.value = album;
     } catch (e) {
       if (gen !== dataGen) return;
-      error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadAlbum');
+      error.value = tTizen('music.failedToLoadAlbum');
+      recordDiagnosticsFailure({ kind: 'error', message: `${describeThrown(e)} (music.fetchAlbum)` });
       currentAlbum.value = null;
     } finally {
       if (gen === dataGen) loading.value = false;
@@ -330,7 +349,8 @@ export const useMusicStore = defineStore('phlix-music', () => {
       currentTrack.value = track;
     } catch (e) {
       if (gen !== trackGen || dataAt !== dataGen) return;
-      error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadTrack');
+      error.value = tTizen('music.failedToLoadTrack');
+      recordDiagnosticsFailure({ kind: 'error', message: `${describeThrown(e)} (music.fetchTrack)` });
       currentTrack.value = null;
     } finally {
       if (dataAt === dataGen) loading.value = false;
