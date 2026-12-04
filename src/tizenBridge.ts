@@ -7,6 +7,8 @@
 
 import { usePlayerStore } from '@phlix/ui';
 import { ref, type App as VueApp, type Ref } from 'vue';
+import type { Pinia } from 'pinia';
+import type { Router } from 'vue-router';
 import remoteManager from './remote/RemoteManager';
 import type { ActionEvent } from './remote/RemoteManager';
 import KeyMapping, { type ActionName } from './remote/KeyMapping';
@@ -96,6 +98,37 @@ export interface BridgeRoute {
   /** vue-router's path+query+hash — the inert-walk key prefers it so a genuine
    *  query-step back is observed as movement (w12: RT-098). */
   fullPath?: string;
+}
+
+/**
+ * S-tizen-62 (finding phlix-tizen-093) — THE typed one-boundary choke for the
+ * pinia/router hand-off @phlix/ui exposes as untyped global properties.
+ *
+ * The root cause is upstream and stays there: `createPhlixApp` returns a plain
+ * Vue app whose `config.globalProperties` is vue's untyped record — ui offers
+ * no typed accessor for the active pinia/router (finding's Upstream note:
+ * Outside TS#2). Every consumer that reached through that escape hatch was a
+ * silent `any`: renames or signature drift compiled green and failed at
+ * runtime, and each site hand-rolled its own `as unknown as {…}` wish-shape.
+ * While ui carries no seam, the ONLY sanctioned reads of the two properties
+ * are here — one boundary, two single-hop asserted conversions (`as Pinia`,
+ * `as Router`), and every downstream site types against the real classes.
+ * When ui eventually exports typed accessors, this function's body is the
+ * single point of change (pin test in tests/unit/tizenBridge.test.ts enforces
+ * the choke stays the only read site in src).
+ */
+export interface PhlixAppContext {
+  /** The app's active pinia, installed by createPhlixApp. */
+  pinia: Pinia;
+  /** The app's active vue-router instance, installed alongside it. */
+  router: Router;
+}
+
+export function readPhlixAppContext(app: VueApp): PhlixAppContext {
+  return {
+    pinia: app.config.globalProperties.$pinia as Pinia,
+    router: app.config.globalProperties.$router as Router,
+  };
 }
 
 /**
@@ -704,10 +737,11 @@ export function wireTizenBridge(
 }
 
 /**
- * Installs the Tizen remote bridge against a mounted phlix-ui Vue app. Pulls
- * the active pinia + router off the app's global properties, resolves the
- * player store, and delegates to the pure wiring helper. No-op safe if the
- * RemoteManager singleton is unavailable.
+ * Installs the Tizen remote bridge against a mounted phlix-ui Vue app. Takes
+ * the active pinia + router through the S-tizen-62 typed choke
+ * (`readPhlixAppContext` — the one sanctioned boundary for ui's untyped
+ * globalProperties hand-off), resolves the player store, and delegates to the
+ * pure wiring helper. No-op safe if the RemoteManager singleton is unavailable.
  *
  * S509 (AD-1): registers the 2020+ `tvinputdevice` media / channel / colour keys
  * once here — at app-ready, alongside the rest of the bridge — and releases
@@ -727,13 +761,7 @@ export function installTizenBridge(
   tizenLike?: TizenLike | null,
   options: { exit?: () => void } = {}
 ): () => void {
-  const pinia = app.config.globalProperties.$pinia;
-  const router = app.config.globalProperties.$router as unknown as {
-    push: (to: string) => unknown;
-    back: () => void;
-    currentRoute: { value: BridgeRoute };
-    afterEach?: (_guard: (to: BridgeRoute) => void) => () => void;
-  };
+  const { pinia, router } = readPhlixAppContext(app);
   const player = usePlayerStore(pinia) as unknown as BridgePlayer;
   const getRoute = (): BridgeRoute => router.currentRoute.value;
   const quality = createDomQualityMenu();
@@ -760,9 +788,11 @@ export function installTizenBridge(
   // memory it drains: leaving the player now closes the layer through the
   // single choke instead of bare-deactivating and orphaning the opener entry
   // the YELLOW press pushed. Its removal rides `unwire()` with the rest of the
-  // subscriptions. The `router` local keeps its `afterEach` slice for that
-  // seam (voice below registers a SECOND guard through the same hook — the
-  // quality guard must stay the first, see the install tests' guard census).
+  // subscriptions. The `router` local — now the real `Router` from the
+  // S-tizen-62 choke, structurally covering this `afterEach` seam — stays the
+  // registration hook for it (voice below registers a SECOND guard through the
+  // same hook — the quality guard must stay the first, see the install tests'
+  // guard census).
 
   // S509 — declare the 2020+ media / channel / colour keys to the platform now
   // (app-ready; M-TIZEN-09 pruned MediaPrevious + Info from the set — dead

@@ -86,6 +86,18 @@ vi.mock('@phlix/contracts', () => ({
 const installTizenBridge = vi.fn(() => () => {});
 vi.mock('@/tizenBridge', () => ({
   installTizenBridge: (...args: unknown[]) => installTizenBridge(...args),
+  // S-tizen-62 (phlix-tizen-093) — boot now takes pinia/router through the
+  // choke, so the mock must answer for it too. It mirrors the real contract
+  // exactly: an identity read of the two global properties. The existing
+  // `secondUse`-with-fakePinia/fakeRouter pins below therefore double as
+  // choke-through identity pins — a choke that copied or wrapped instead of
+  // handing back the mounted app's own instances reddens them.
+  readPhlixAppContext: (app: unknown) => {
+    const gp = (
+      app as { config: { globalProperties: Record<string, unknown> } }
+    ).config.globalProperties;
+    return { pinia: gp.$pinia, router: gp.$router };
+  },
   // Review M5 — the real ActionToastOverlay module still loads in this graph
   // and imports the YELLOW echo gate; a plain ref stand-in keeps the mock
   // surface complete (nothing in boot tests toggles it).
@@ -361,7 +373,11 @@ describe('boot (Tizen renderer entry)', () => {
     await mod.boot();
 
     expect(createApp).toHaveBeenCalled();
-    // shares the SAME pinia + router instances from the main app
+    // shares the SAME pinia + router instances from the main app — and since
+    // S-tizen-62 (phlix-tizen-093) they arrive through readPhlixAppContext, so
+    // these are identity pins on the ONE typed boundary too: the boot-side
+    // consumers (overlay .use(), relay wiring, tail steer) must all observe
+    // the mounted app's own instances, never a copy or re-wrapped stand-in.
     expect(secondUse).toHaveBeenCalledWith(fakePinia);
     expect(secondUse).toHaveBeenCalledWith(fakeRouter);
     expect(secondMount).toHaveBeenCalledWith('#phlix-spatial-host');

@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { usePlayerStore } from '@phlix/ui';
 import {
   wireTizenBridge,
   createDomQualityMenu,
   installTizenBridge,
+  readPhlixAppContext,
   qualityMenuActive,
   lastYellowWasLive,
   defaultExitApplication,
@@ -1375,5 +1379,64 @@ describe('S-tizen-46 — quality route guard rides the close() choke; declared a
     // The bridge still answers its declared vocabulary after the drop.
     remote.fire({ key: 'MUTE' });
     expect(player.toggleMute).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('readPhlixAppContext (S-tizen-62 / phlix-tizen-093 — the ONE typed choke)', () => {
+  // The mounted-app stand-in the four old sites used to reach into with bare
+  // `any` reads (main.ts x3 + the inline wish-shape cast here). The choke's
+  // whole contract is: hand those two instances back, TYPED, unchanged.
+  function makeFakeApp() {
+    const pinia = { __pinia: 'choke-identity' };
+    const router = {
+      push: vi.fn(),
+      back: vi.fn(),
+      currentRoute: { value: { name: 'home' } },
+      afterEach: vi.fn(() => vi.fn())
+    };
+    const app = {
+      config: { globalProperties: { $pinia: pinia, $router: router } }
+    } as unknown as VueApp;
+    return { app, pinia, router };
+  }
+
+  it('hands back the mounted app’s own pinia + router instances — identity, not copies', () => {
+    const { app, pinia, router } = makeFakeApp();
+
+    const context = readPhlixAppContext(app);
+
+    expect(context.pinia).toBe(pinia);
+    expect(context.router).toBe(router);
+  });
+
+  it('installTizenBridge consumes the boundary: the player store resolves against the SAME pinia the app published', () => {
+    const { app, pinia } = makeFakeApp();
+
+    const teardown = installTizenBridge(app);
+    try {
+      expect(vi.mocked(usePlayerStore)).toHaveBeenLastCalledWith(pinia);
+    } finally {
+      teardown();
+    }
+  });
+
+  it('the choke stays the ONLY read site of the two global properties in src (census)', () => {
+    const readSite = /config\.globalProperties\.\$pinia|config\.globalProperties\.\$router/g;
+    const main = readFileSync(resolve(__dirname, '../../src/main.ts'), 'utf8');
+    const bridge = readFileSync(resolve(__dirname, '../../src/tizenBridge.ts'), 'utf8');
+
+    // main.ts consumes exclusively through the boundary: zero raw reads.
+    expect(main.match(readSite) ?? []).toEqual([]);
+
+    // tizenBridge.ts carries exactly the two sanctioned chains, both inside
+    // the choke's body — a re-addition anywhere else reddens here first.
+    const bridgeReads = bridge.match(readSite) ?? [];
+    expect(bridgeReads).toHaveLength(2);
+    const start = bridge.indexOf('export function readPhlixAppContext');
+    expect(start).toBeGreaterThan(-1);
+    const end = bridge.indexOf('\n}', start);
+    expect(end).toBeGreaterThan(start);
+    const body = bridge.slice(start, end + 2);
+    expect(body.match(readSite) ?? []).toHaveLength(2);
   });
 });

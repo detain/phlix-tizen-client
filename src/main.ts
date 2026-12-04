@@ -34,7 +34,7 @@ import { resolveLocale, messagesForLocale } from './i18n';
 import { setTizenLocale, tTizen } from './i18n/tizen';
 import { probeBootBase } from './bootProbe';
 import { resolveDeviceId } from './deviceId';
-import { installTizenBridge } from './tizenBridge';
+import { installTizenBridge, readPhlixAppContext } from './tizenBridge';
 import { installGamepadBridge } from './remote/gamepadBridge';
 import { resolveHubRelayConfig, openHubRelayConnection, closeHubRelayConnection, insecureRelayHatchEnabled } from './api/hubRelay';
 import { RELAY_PATH_KEY, RELAY_PORT_KEY } from './endpointOverrides';
@@ -883,9 +883,11 @@ async function bootInto(
   // burning frames forever if an abort strands the bridge un-released.
   bootTeardowns.push(installGamepadBridge());
 
-  // The main app's pinia/router, shared with the overlay apps below.
-  const pinia = application.config.globalProperties.$pinia;
-  const router = application.config.globalProperties.$router;
+  // The main app's pinia/router, shared with the overlay apps below and the
+  // bridge. Read through the S-tizen-62 typed choke (phlix-tizen-093): the one
+  // sanctioned boundary for ui's untyped globalProperties hand-off — boot's
+  // steer at the tail reuses this single typed read, never a fresh raw one.
+  const { pinia, router } = readPhlixAppContext(application);
 
   // S298 — the hub-relay pending_command consumer, open whenever the app is
   // open (never room-join-only). No-op when no hub context is configured.
@@ -941,7 +943,8 @@ async function bootInto(
 
   // Mount the spatial-nav host as a SECOND app sharing the main app's pinia +
   // router, so it observes the same preferences + route state. createPhlixApp
-  // exposes the active pinia/router on globalProperties.
+  // publishes them as untyped global properties; the S-tizen-62 choke typed
+  // them ONCE above — both apps ride that single boundary.
   createApp(SpatialNavHost).use(pinia).use(router).mount('#phlix-spatial-host');
 
   // RT-100 + RT-101 (w13-L4): a chapter rail, a skip-intro control and a PiP
@@ -1008,8 +1011,9 @@ async function bootInto(
   // drain runs untouched around it.
   const bootProbeVerdict = await probePromise;
   if (bootProbeVerdict === 'unreachable' && !userSettledConnection) {
-    const steerRouter = application.config.globalProperties.$router;
-    void steerRouter.replace({ name: 'connect' }).catch(() => {
+    // S-tizen-62: reuses the ONE typed boundary read above (same object the
+    // raw re-read returned — globalProperties are installed once per app).
+    void router.replace({ name: 'connect' }).catch(() => {
       // advisory only — Connect stays one D-pad press away either way
     });
   }
