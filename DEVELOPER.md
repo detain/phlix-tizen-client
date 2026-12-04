@@ -533,6 +533,71 @@ surfaces in the same commit.**
 > so 1.0.0 is honest — the pipeline exists to make the FIRST real bump a
 > one-line change instead of the silent drift this section replaced.
 
+### Re-pinning `@phlix/ui` (the wave ritual)
+
+A `@phlix/ui` bump is not one line: it is a fixed loop whose gates each redden
+on exactly one forgotten surface. Run it in this order. The enum-pin eras
+(0.99.x through the current `v1.0.3` as of this writing — this sentence's
+stamp is itself a rotate-site, see step 6) showed lanes forgetting surfaces
+that no typecheck can see; the checklist below is what each of those burns
+taught.
+
+1. **The tag exists upstream first.** The reference is the exact-tag form
+   `github:detain/phlix-ui#vX.Y.Z` — never a branch, never a loose range, never
+   a sha. Confirm it resolves, then read what moved between the old and new
+   tag: exports this client consumes, i18n source changes, route-manifest
+   additions.
+2. **`package.json` + lock peel.** Edit the dep pin, then regenerate the lock
+   with the authoring toolchain (Prerequisites: npm 11.x on Node 24,
+   `npm_config_userconfig=/dev/null`, `--allow-git=all`). A legitimate pin bump
+   moves only that pin's `version`/`resolved`/`integrity` — the 3+/3− shape; an
+   `devOptional`→`dev` rewrite anywhere is npm 12 churn, not resolution, so
+   re-cut the regeneration minimally instead of committing it. Then
+   `npm ci --allow-git=all`. `tests/unit/lockwalkHoistEquality.test.ts` pins
+   the lock's hoist shape to the package.json pins and reddens on a drifted
+   lock.
+3. **Rebuild and re-vendor the widget.** `npm run package` under the shared
+   build lock (version-sync → Vite build → `scripts/package.js`), and commit
+   the regenerated `package/` tree in the same branch of the wave. The CI
+   freshness leg ("Assert committed package/ is fresh") reddens on any drift
+   between the committed bundle and `src/` (phlix-tizen-065).
+   `scripts/package.js` still refuses insecure-hatch builds — pinned by
+   `tests/unit/insecureHatchGate.test.ts`.
+4. **Rotate the five doc surfaces in the same commit** — README.md (badge +
+   Tech-Stack list), this file's `Pinned dependencies` header line,
+   `docs/i18n.md`'s Installed-pin line, and the pin lines in AGENTS.md and
+   CLAUDE.md. `tests/unit/docsPinConsistency.test.ts` compares every copy
+   against `package.json` and reddens per-arm, so the forgotten surface names
+   itself.
+5. **Re-vendor locale bundles when the ui i18n SOURCE moved.** Run
+   `node scripts/sync-ui-locale-bundles.mjs`: it refreshes
+   `src/i18n/ui-locale-bundles/` and rotates the `PIN` manifest (the per-file
+   double-sha256 record of the vendored seven). Then perform the `docs/i18n.md`
+   wave ritual — advance the "What is pinned right now" ref anchor, add the new
+   top per-wave bullet, re-check the key/group census. `tests/unit/i18nLocales.test.ts`
+   (PIN ↔ disk hashes, locale matrix) and the lineage arms of
+   `tests/unit/docsPinConsistency.test.ts` redden on drift here.
+6. **Era-cite sweep.** Grep for version literals that narrate CURRENT behavior
+   against an older pin — `grep -rn 'v0\.99\.\|v1\.0\.' src/ DEVELOPER.md`
+   covers the fossil-prone sites (`src/main.ts`, `src/pages/*.vue`,
+   `src/stores/useSyncPlayStore.ts`) plus this ritual's own "as of this
+   writing" stamp. Re-stamp current claims to the new pin; dated history (e.g.
+   "the 2026-11-09 #v0.99.25 re-vendor leg") stays verbatim — history is never
+   re-spelled.
+7. **Targeted battery, serially, then the build-side gates.**
+
+```bash
+npx vitest run tests/unit/docsPinConsistency.test.ts tests/unit/docsTestListings.test.ts tests/unit/versionStamping.test.ts tests/unit/i18nLocales.test.ts tests/unit/tizenI18n.test.ts tests/unit/main.test.ts tests/unit/routeManifest.gate.test.ts tests/unit/RouteWireShape.test.ts tests/unit/distApiFloor.test.ts --no-file-parallelism
+npm run typecheck && npm run build
+```
+
+   Never file-parallel (vitest races on shared jsdom state in this repo).
+   `routeManifest.gate.test.ts` guards the vendored contracts route manifest
+   (a new ui tag can add surfaces the manifest must carry); `main.test.ts`
+   pins the boot wiring and the extra-route table; `distApiFloor.test.ts`
+   floors the vendored bundle's public API against the pins this client
+   imports.
+
 ### Writing tests
 
 Vitest + jsdom + `@vue/test-utils`. Tests live in `tests/unit/*.test.ts`,
@@ -571,11 +636,39 @@ entries stay verbatim — history is never re-spelled.
 
 ### Add a new screen / route
 
-Screens live in `@phlix/ui`. Add the route + view there. If the Tizen client
-needs to inject a Tizen-only route, pass it through `createPhlixApp`'s config in
-`main.ts` (e.g. an `extraRoutes` / `extraRoute` option if the `@phlix/ui`
-version exposes one) rather than building UI in this repo. There is no local
-router or view layer to edit here.
+Default law: screens live in `@phlix/ui` — add the route + view there and the
+thin consumer picks it up on the next pin. But this repo DOES have a local
+router lane for TV-only surfaces: `buildExtraRoutes()` in `src/main.ts`, whose
+result is passed into `createPhlixApp` as `extraRoutes` at boot. It is the
+sanctioned place for Tizen-only pages — not an "if the ui exposes one" maybe.
+
+What the table ships today (rotate this list when routes move):
+
+- `/app/admin/*` — the vendored admin graph, mounted only when
+  `tvAdminEnabled()` (the default-off `VITE_PHLIX_TV_ADMIN` flag; off also
+  drops the nav entry and keeps the admin-layout chunk out of boot).
+- `/app/library/scan` (`library-scan`) — ui `LibraryScanPage`, lazy,
+  `meta.requiresAdmin` (S-tizen-19); pinned by
+  `tests/unit/library-scan-route.test.ts`.
+- `/app/tv-settings` (`tv-settings`) — `src/pages/TvSettingsPage.vue`, the
+  TV-own settings surface (TIZ-S16; the shared `/app/settings` stays
+  ui-owned).
+- `/app/parental-controls` — `src/pages/ParentalControlsPage.vue`.
+- `/app/recommendations` — `src/screens/RecommendationsScreen.vue`.
+- `/app/chapters/:id`, `/app/audio-tracks/:id`, `/app/subtitle-tracks/:id` —
+  TV picker pages under the TIZ-S19 ruling: registered but deliberately with
+  NO in-app entry point, because the sealed ui player panels expose no seam to
+  one; they are deep-link/consumer-ready and pinned by
+  `tests/unit/RouteWireShape.test.ts` and the `main.test.ts` route table.
+  (`MusicPage` is a self-recorded unrouted orphan in `src/main.ts`.)
+
+To add a local route: register it in `buildExtraRoutes()`; lazy-import the
+component (`() => import('./pages/…')` — the TIZ-S21 boot-chunk slimming law);
+decide menu visibility explicitly (`buildMenu()` carries the top-bar nav —
+anything admin-gated follows the flag pattern); and pin the new table shape in
+`tests/unit/main.test.ts`. If the route is reachable beyond deep-links, check
+the `SpatialNavHost` D-pad predicate — it keys off the route. Screens that
+belong to every platform still go to `@phlix/ui`, not here.
 
 ### Map a new remote key to an action
 
