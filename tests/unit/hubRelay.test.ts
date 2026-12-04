@@ -407,17 +407,49 @@ describe('parsePendingCommandFrame — the parse boundary', () => {
     ).toBeNull();
   });
 
-  it('falls back issued_at to now when absent and source to unknown', () => {
-    const before = Math.floor(Date.now() / 1000);
+  it('REJECTS a frame whose issued_at is absent — phlix-tizen-046, fail CLOSED', () => {
+    // The old boundary defaulted an absent stamp to "now", handing any relay
+    // that stripped the field permanent freshness past the TIZ-17 gate. An
+    // un-stamped frame now proves nothing and is refused like malformed ink.
+    expect(
+      parsePendingCommandFrame({
+        type: 'pending_command',
+        command: 'play_media',
+        server_id: SERVER_ID,
+        media_id: 'm',
+        title: 'T',
+      }),
+    ).toBeNull();
+  });
+
+  it('REJECTS a non-number / non-finite issued_at — the same fail-CLOSED door', () => {
+    // Strings were the other silent hole of the old default (typeof check
+    // failed → stamped "now" → passed). NaN/±Infinity are non-finite numbers.
+    for (const issued_at of ['1700000000', NaN, Infinity, -Infinity, null, undefined, {}]) {
+      expect(
+        parsePendingCommandFrame({
+          type: 'pending_command',
+          command: 'play_media',
+          server_id: SERVER_ID,
+          media_id: 'm',
+          title: 'T',
+          issued_at,
+        }),
+      ).toBeNull();
+    }
+  });
+
+  it('still accepts a finite stamped frame and falls back source to unknown', () => {
     const command = parsePendingCommandFrame({
       type: 'pending_command',
       command: 'play_media',
       server_id: SERVER_ID,
       media_id: 'm',
       title: 'T',
+      issued_at: 1_700_000_000,
     });
     expect(command).not.toBeNull();
-    expect(command!.issuedAt).toBeGreaterThanOrEqual(before);
+    expect(command!.issuedAt).toBe(1_700_000_000);
     expect(command!.source).toBe('unknown');
   });
 });
@@ -717,6 +749,37 @@ describe('openHubRelayConnection — the open-whenever lifecycle', () => {
     expect(onPendingCommand).not.toHaveBeenCalled();
 
     // The handler survives the drop: a matching frame still delivers.
+    socket().deliver({
+      type: 'pending_command',
+      command: 'play_media',
+      server_id: SERVER_ID,
+      media_id: 'media-9',
+      title: 'Inception',
+      issued_at: 1_700_000_000,
+      source: 'alexa',
+    });
+    expect(onPendingCommand).toHaveBeenCalledTimes(1);
+    expect(onPendingCommand).toHaveBeenCalledWith(pendingCommand());
+  });
+
+  it('drops an un-stamped play_media frame at the socket (phlix-tizen-046 gate)', () => {
+    const onPendingCommand = vi.fn();
+    openHubRelayConnection(config({ onPendingCommand }));
+    socket().connect();
+    // A relay omitting issued_at entirely must NOT reach the consumer: the
+    // parse boundary refuses it, so the TIZ-17 gate can never be skipped by
+    // an absent stamp dressed up as "now".
+    socket().deliver({
+      type: 'pending_command',
+      command: 'play_media',
+      server_id: SERVER_ID,
+      media_id: 'media-9',
+      title: 'Inception',
+      source: 'alexa',
+    });
+    expect(onPendingCommand).not.toHaveBeenCalled();
+
+    // The handler survives the drop: a properly stamped frame still delivers.
     socket().deliver({
       type: 'pending_command',
       command: 'play_media',

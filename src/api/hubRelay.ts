@@ -128,7 +128,10 @@ export interface PendingPlayMediaCommand {
   mediaId: string;
   /** Human-readable title ("Alexa, play X" → X). */
   title: string;
-  /** Unix seconds — when the hub dispatched the frame. */
+  /** Unix seconds — when the hub dispatched the frame. phlix-tizen-046: the
+   *  parser REJECTS a frame whose `issued_at` is absent or non-finite, so a
+   *  command reaching any consumer always carries a real stamp for the TIZ-17
+   *  staleness gate to judge. */
   issuedAt: number;
   /** Frame origin, e.g. `alexa`. */
   source: string;
@@ -246,8 +249,14 @@ export function jitteredReconnectDelayMs(
  * `{type:'pending_command', command:'play_media', server_id, media_id, title,
  * issued_at, source}` — this validates that shape and coerces numbers at the
  * edge; anything else (unknown frame types, malformed bodies) returns `null`
- * and is dropped. Exported for tests and for consumers that want to parse a
- * frame without opening a socket.
+ * and is dropped. phlix-tizen-046: `issued_at` is REQUIRED finite — a frame
+ * omitting the stamp (or carrying a non-number / non-finite one) is refused
+ * here like any other malformed body. The old default stamped an absent
+ * `issued_at` with "now", which handed any relay that stripped the field
+ * permanent freshness and silently disarmed the TIZ-17 staleness gate that
+ * reads the stamp downstream (`syncplayDispatch.isPendingCommandStale`);
+ * fail-closed on the omission is the gate's whole point. Exported for tests
+ * and for consumers that want to parse a frame without opening a socket.
  */
 export function parsePendingCommandFrame(raw: unknown): PendingPlayMediaCommand | null {
   if (typeof raw !== 'object' || raw === null) return null;
@@ -256,10 +265,12 @@ export function parsePendingCommandFrame(raw: unknown): PendingPlayMediaCommand 
   if (typeof frame.server_id !== 'string' || frame.server_id === '') return null;
   if (typeof frame.media_id !== 'string' || frame.media_id === '') return null;
   if (typeof frame.title !== 'string' || frame.title === '') return null;
-  const issuedAt =
-    typeof frame.issued_at === 'number' && Number.isFinite(frame.issued_at)
-      ? frame.issued_at
-      : Math.floor(Date.now() / 1000);
+  // phlix-tizen-046 — fail CLOSED: an un-stamped frame proves nothing about
+  // its own freshness, exactly like an old one. Absent / non-number /
+  // non-finite `issued_at` is refused at this boundary instead of being
+  // defaulted to "now" (which walked it straight past the TIZ-17 gate).
+  const issuedAt = frame.issued_at;
+  if (typeof issuedAt !== 'number' || !Number.isFinite(issuedAt)) return null;
   return {
     type: 'pending_command',
     command: 'play_media',

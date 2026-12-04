@@ -22,7 +22,7 @@ import {
   type PendingPlayMediaStore,
   type PendingPlayMediaPlayer,
 } from '@/syncplayDispatch';
-import type { PendingPlayMediaCommand } from '@/api/hubRelay';
+import { parsePendingCommandFrame, type PendingPlayMediaCommand } from '@/api/hubRelay';
 import type { MediaItem } from '@phlix/ui';
 
 function command(over: Partial<PendingPlayMediaCommand> = {}): PendingPlayMediaCommand {
@@ -367,5 +367,36 @@ describe('wirePendingPlayMediaDispatcher — stale-frame rejection (TIZ-17)', ()
     } finally {
       unwatch();
     }
+  });
+});
+
+// ── phlix-tizen-046 consumer gate — every dispatched command carries a REAL stamp ──
+
+/** The hub's SNAKE_CASE wire frame (PendingCommandDispatcher shape) without
+ *  `issued_at` — the exact omission the parse boundary used to default to "now". */
+const WIRE_FRAME = {
+  type: 'pending_command',
+  command: 'play_media',
+  server_id: 'srv-abc123',
+  media_id: 'media-9',
+  title: 'Inception',
+  source: 'alexa',
+};
+
+describe('phlix-tizen-046 — the parse boundary never forwards an un-stamped command', () => {
+  // The TIZ-17 staleness gate above only has teeth if every command reaching
+  // the dispatcher carries a real stamp. These run the REAL
+  // `parsePendingCommandFrame` over the wire shape to pin that premise HERE,
+  // at the consumer file: under phlix-tizen-046 the omitted stamp is refused
+  // at the parse boundary, so no command object is ever produced for the
+  // dispatcher to (falsely) see as fresh.
+  it('an issued_at-less wire frame parses to null — nothing reaches the dispatcher', () => {
+    expect(parsePendingCommandFrame(WIRE_FRAME)).toBeNull();
+  });
+
+  it('the same frame WITH the stamp parses to exactly the command the gate judges fresh', () => {
+    const parsed = parsePendingCommandFrame({ ...WIRE_FRAME, issued_at: ISSUED_AT_S });
+    expect(parsed).toEqual(command());
+    expect(isPendingCommandStale(parsed!.issuedAt, ISSUED_AT_S * 1000)).toBe(false);
   });
 });
