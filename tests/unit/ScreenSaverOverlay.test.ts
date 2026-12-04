@@ -212,10 +212,31 @@ describe('ScreenSaverOverlay — AC-1 privilege honesty: the manifests stay a tw
     expect(manifest).not.toContain('privilege/power');
   });
 
-  it('the package/ mirror is identical (T-02): the shipped widget keeps the same verdict', () => {
-    const shipped = readFileSync(path.join(REPO, 'package', 'config.xml'), 'utf8');
-    const app = readFileSync(path.join(REPO, 'app', 'config.xml'), 'utf8');
-    expect(shipped).toBe(app);
+  it('the package/ mirror is byte-equal except the single T-02 stamp line (T-02/S-tizen-60): the shipped widget keeps the same verdict', () => {
+    const shipped = readFileSync(path.join(REPO, 'package', 'config.xml'), 'utf8').split('\n');
+    const app = readFileSync(path.join(REPO, 'app', 'config.xml'), 'utf8').split('\n');
+    expect(shipped.length).toBe(app.length);
+    const differing = shipped
+      .map((line, i) => (line === app[i] ? -1 : i))
+      .filter((i) => i >= 0);
+    // The S-tizen-60 rule: the mirror is byte-equal EXCEPT the per-side stamp
+    // sentence — exactly one line may differ, and only inside the stamp pair.
+    expect(differing).toHaveLength(1);
+    const [stampLine] = differing;
+    // Byte-exact arms, not substring presence: a drift INSIDE the stamp line
+    // (wording, spacing, trailing token) must redden this law too.
+    expect(app[stampLine]).toBe(
+      '         T-02 mirror stamp: SOURCE — canonical copy; scripts/package.js ' +
+        'generates package/config.xml from this file, byte-equal except this stamp line. -->'
+    );
+    expect(shipped[stampLine]).toBe(
+      '         T-02 mirror stamp: GENERATED — this copy was produced from app/config.xml by ' +
+        'scripts/package.js, byte-equal except this stamp line. -->'
+    );
+    // The swap is the script's job: package.js must carry both arms verbatim.
+    const script = readFileSync(path.join(REPO, 'scripts', 'package.js'), 'utf8');
+    expect(script).toContain('T-02 mirror stamp: SOURCE');
+    expect(script).toContain('T-02 mirror stamp: GENERATED');
   });
 });
 

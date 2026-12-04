@@ -38,6 +38,18 @@ const root = path.join(__dirname, '..');
 const distDir = path.join(root, 'dist');
 const pkgDir = path.join(root, 'package');
 
+// T-02 per-side mirror stamp sentences (S-tizen-60). app/config.xml carries the
+// SOURCE arm verbatim inside its comment block; this script rewrites exactly
+// that sentence in the shipped copy to the GENERATED arm — the single allowed
+// byte delta between the two carriers (tests/unit/ScreenSaverOverlay.test.ts
+// mirror law asserts the diff-of-one-line). Static swap: deterministic, no env,
+// no clock, so the committed package/config.xml always equals a fresh run
+// (build.yml 'package/ is fresh' gate stays green).
+const MIRROR_STAMP_SOURCE =
+  'T-02 mirror stamp: SOURCE — canonical copy; scripts/package.js generates package/config.xml from this file, byte-equal except this stamp line.';
+const MIRROR_STAMP_GENERATED =
+  'T-02 mirror stamp: GENERATED — this copy was produced from app/config.xml by scripts/package.js, byte-equal except this stamp line.';
+
 /**
  * TIZ-S9 release gate: the insecure-dial dev hatches
  * (VITE_PHLIX_DEV_ALLOW_INSECURE_RELAY / _SYNCPLAY) must be compiled OFF in
@@ -96,6 +108,24 @@ function packageApp() {
   // beside config.xml or Tizen Studio drops a broken-icon tile (audit W105 T-03).
   execSync(`cp ${path.join(root, 'app/config.xml')} ${pkgDir}/`, { stdio: 'inherit' });
   execSync(`cp ${path.join(root, 'app/icon.png')} ${pkgDir}/`, { stdio: 'inherit' });
+
+  // T-02 mirror stamp (S-tizen-60): flip the shipped config.xml from the SOURCE
+  // arm to the GENERATED arm. The SOURCE sentence must appear exactly once in
+  // the copied manifest — a missing or duplicated arm means the app-side stamp
+  // drifted, so fail loud rather than ship an unstamped (or double-stamped) mirror.
+  {
+    const mirrorPath = path.join(pkgDir, 'config.xml');
+    const mirrorBytes = fs.readFileSync(mirrorPath, 'utf8');
+    const stampCount = mirrorBytes.split(MIRROR_STAMP_SOURCE).length - 1;
+    if (stampCount !== 1) {
+      console.error(
+        `T-02 mirror stamp: expected exactly 1 SOURCE arm in the copied manifest, found ${stampCount}. ` +
+          'Restore the stamp sentence in app/config.xml verbatim; hand-editing package/config.xml is not the fix.'
+      );
+      process.exit(1);
+    }
+    fs.writeFileSync(mirrorPath, mirrorBytes.replace(MIRROR_STAMP_SOURCE, MIRROR_STAMP_GENERATED));
+  }
 
   // Sanity-check: the widget entry, manifest and declared icon must exist at the
   // package root. Fail loud rather than emit a .wgt the SDK will reject.
