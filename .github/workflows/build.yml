@@ -45,6 +45,20 @@ jobs:
       - name: Install dependencies
         run: npm ci --allow-git=all
 
+      - name: 'Release-env gate: no admin build variant baked in'
+        # phlix-tizen-049: VITE_PHLIX_TV_ADMIN compiles the whole admin route
+        # surface into the widget (src/main.ts) and is read by Vite DOT access,
+        # folded to a bare literal the bundle-key leg of
+        # scripts/insecure-hatch-gate.mjs structurally cannot see — the resolved
+        # env leg is its only hook. push/PR runs feed the published rolling
+        # 'latest' asset and must ship default-off; workflow_dispatch never
+        # publishes (release-latest is push-gated), so it is the sole
+        # allow-listed dev path — exactly what PHLIX_ALLOW_TV_ADMIN encodes.
+        # The same CLI re-checks the insecure-dial hatch env leg.
+        env:
+          PHLIX_ALLOW_TV_ADMIN: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+        run: node scripts/insecure-hatch-gate.mjs release-env
+
       - name: Build + assemble package/
         # S-tizen-16: the CI commit is the only authority on the SHA that
         # identifies this build — thread it into the packaging stamp (else
