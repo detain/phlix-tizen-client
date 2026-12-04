@@ -801,16 +801,21 @@ describe('useSyncPlayStore', () => {
       store.currentRoom = { group_id: 'room-1' };
       // @ts-expect-error - setting directly for test
       store.currentSession = { id: 'session-1', state: 'playing' };
-      const pending = globalThis.setTimeout;
+      // phlix-tizen-071 (S-tizen-57): fake timers drive the first rung — the
+      // store's only setTimeout in this window is scheduleReconnect's; 1001 ms
+      // clears the whole [0.85×1000, 1000] jitter band deterministically and
+      // drops the 1100 ms wall-clock wait (CI-flake surface) from the run.
+      vi.useFakeTimers();
       try {
         lastSocket().onclose?.({ code: 1006 }); // unexpected close → ladder arms
         expect(store.wsReconnecting).toBe(true);
-        await new Promise<void>((resolve) => pending(resolve, 1100)); // real 1 s first rung
+        await vi.advanceTimersByTimeAsync(1000 * 2 ** 0 + 1); // fake first rung
         const reconnectSocket = MockWebSocket.instances.at(-1)!;
         expect(reconnectSocket.url).toBe('wss://api.example.com:8097?room=room-1');
         expect(reconnectSocket.protocols).toBeUndefined(); // anonymous — store readable, empty
       } finally {
-        store.disconnectWs(); // clear any armed reconnect timer
+        store.disconnectWs(); // clear any armed reconnect timer (fake handle)
+        vi.useRealTimers();
       }
     });
 
@@ -833,17 +838,22 @@ describe('useSyncPlayStore', () => {
           throw new Error('SecurityError: localStorage unavailable');
         },
       });
-      const pending = globalThis.setTimeout;
+      // phlix-tizen-071 (S-tizen-57): fake timers drive the first rung — the
+      // store's only setTimeout in this window is scheduleReconnect's; 1001 ms
+      // clears the whole [0.85×1000, 1000] jitter band deterministically and
+      // drops the 1100 ms wall-clock wait (CI-flake surface) from the run.
+      vi.useFakeTimers();
       try {
         lastSocket().onclose?.({ code: 1006 }); // unexpected close → ladder arms
         expect(store.wsReconnecting).toBe(true);
-        await new Promise<void>((resolve) => pending(resolve, 1100)); // real 1 s first rung
+        await vi.advanceTimersByTimeAsync(1000 * 2 ** 0 + 1); // fake first rung
         const reconnectSocket = MockWebSocket.instances.at(-1)!;
         expect(reconnectSocket.protocols).toEqual(['bearer', 'token-abc']);
       } finally {
         if (original) Object.defineProperty(window, 'localStorage', original);
         else delete (window as unknown as Record<string, unknown>).localStorage;
-        store.disconnectWs(); // clear any armed reconnect timer
+        store.disconnectWs(); // clear any armed reconnect timer (fake handle)
+        vi.useRealTimers();
       }
     });
 
@@ -860,17 +870,22 @@ describe('useSyncPlayStore', () => {
       // The ui auth-refresh flow rotated the JWT mid-session (same storage
       // seam LocalStorageTokenStore reads — single source, no key literal here).
       localStorage.setItem('access_token', 'rotated-token');
-      const pending = globalThis.setTimeout;
+      // phlix-tizen-071 (S-tizen-57): fake timers drive the first rung — the
+      // store's only setTimeout in this window is scheduleReconnect's; 1001 ms
+      // clears the whole [0.85×1000, 1000] jitter band deterministically and
+      // drops the 1100 ms wall-clock wait (CI-flake surface) from the run.
+      vi.useFakeTimers();
       try {
         lastSocket().onclose?.({ code: 1006 }); // unexpected close → ladder arms
         expect(store.wsReconnecting).toBe(true);
-        await new Promise<void>((resolve) => pending(resolve, 1100)); // real 1 s first rung
+        await vi.advanceTimersByTimeAsync(1000 * 2 ** 0 + 1); // fake first rung
         const reconnectSocket = MockWebSocket.instances.at(-1)!;
         expect(reconnectSocket.protocols).toEqual(['bearer', 'rotated-token']);
         expect(reconnectSocket.url).toBe('wss://api.example.com:8097?room=room-1'); // credential-free
       } finally {
         localStorage.removeItem('access_token');
-        store.disconnectWs(); // clear any armed reconnect timer
+        store.disconnectWs(); // clear any armed reconnect timer (fake handle)
+        vi.useRealTimers();
       }
     });
   });
