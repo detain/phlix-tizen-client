@@ -75,6 +75,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ApiClient, useApiBase, useAuthStore } from '@phlix/ui';
 import { createPairingSession, type PairingPhase, type PairingSession } from './quickConnectSession';
 import { sanitizeServerAddress, pushAddressHistory } from '../resolveConfig';
+import { createGuardedStorage, SERVER_URL_KEY } from '../guardedStorage';
 import { tTizen } from '../i18n/tizen';
 
 const apiBase = useApiBase();
@@ -160,13 +161,20 @@ function beginSession(): void {
       // stays unconditional; only the ADDRESS mirror is gated, through the
       // same sanitizeServerAddress + pushAddressHistory edge the Connect
       // writers use, so the paired base also becomes a re-seed candidate.
+      // S-tizen-22 (phlix-tizen-052/094): the write now rides the SAME
+      // guarded storage as every other writer — the shared SERVER_URL_KEY
+      // constant instead of a forked literal, and createGuardedStorage
+      // instead of raw `globalThis.localStorage`, so a hostile webview
+      // relocates the mirror to the session shim rather than losing it to
+      // the catch below.
       try {
         const address = sanitizeServerAddress(apiBase.value);
         if (address === null) {
           console.warn('[phlix] quick-connect: refusing to mirror an unsafe base to storage', apiBase.value);
         } else {
-          globalThis.localStorage.setItem('phlix.serverUrl', address);
-          pushAddressHistory(globalThis.localStorage, address);
+          const storage = createGuardedStorage();
+          storage.setItem(SERVER_URL_KEY, address);
+          pushAddressHistory(storage, address);
         }
       } catch {
         // Persistence is best-effort — setTokens already landed the session.

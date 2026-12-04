@@ -35,6 +35,7 @@ import { installGamepadBridge } from './remote/gamepadBridge';
 import { resolveHubRelayConfig, openHubRelayConnection, closeHubRelayConnection, insecureRelayHatchEnabled } from './api/hubRelay';
 import { RELAY_PATH_KEY, RELAY_PORT_KEY } from './endpointOverrides';
 import { installRuntimeFailureCapture, recordRuntimeFailure, readRuntimeFailures, describeThrown, formatRuntimeFailureLine } from './runtimeDiagnostics';
+import { createGuardedStorage, inMemoryStorage as inMemoryStorageShared, SERVER_URL_KEY } from './guardedStorage';
 import { installMediaActivityProbe } from './mediaActivity';
 import { applyTvMotionClass } from './tvMotion';
 import { useSyncPlayStore } from './stores/useSyncPlayStore';
@@ -175,17 +176,17 @@ const TIZEN_HLS_CONFIG = {
   enableSoftwareAES: true
 };
 
-const SERVER_URL_KEY = 'phlix.serverUrl';
+// SERVER_URL_KEY is imported from './guardedStorage' (phlix-tizen-052): one home
+// for the key literal, shared with the quick-connect pairing mirror writer.
 const HUB_URL_KEY = 'phlix.hubUrl';
 const HUB_SERVER_ID_KEY = 'phlix.hubServerId';
 const HUB_ACCESS_TOKEN_KEY = 'phlix.hubAccessToken';
 
 /**
- * The minimal storage surface boot() actually depends on. Declaring it here
- * (rather than the DOM `Storage`) lets the in-memory fallback below satisfy the
- * exact same contract, so every consumer sees a trusted, always-present object
- * instead of a nullable one it must re-guard at each call (Law 2: parse at the
- * boundary, trust internally).
+ * The minimal storage surface boot()'s row helpers depend on. The guarded
+ * module returns a full DOM `Storage` (a superset of this contract), so every
+ * consumer sees a trusted, always-present object instead of a nullable one it
+ * must re-guard at each call (Law 2: parse at the boundary, trust internally).
  */
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -194,42 +195,21 @@ export interface StorageLike {
 }
 
 /**
- * A Map-backed `StorageLike` used when `globalThis.localStorage` is unavailable
- * (a privacy-mode Tizen webview throws `SecurityError` on the mere property
- * getter) or unwritable (quota). Session-scoped: reads/writes work for the
- * lifetime of the boot, persistence across launches is honestly lost — which
- * beats the alternative, a white screen.
- */
-export function inMemoryStorage(): StorageLike {
-  const map = new Map<string, string>();
-  return {
-    getItem: (key) => map.get(key) ?? null,
-    setItem: (key, value) => {
-      map.set(key, value);
-    },
-    removeItem: (key) => {
-      map.delete(key);
-    },
-  };
-}
-
-/**
+ * S-tizen-22 (phlix-tizen-094): storage guarding lives in ONE module —
+ * './guardedStorage'. These two names remain exported here as thin delegates
+ * so boot's callers and the established pins keep resolving through the same
+ * single implementation.
+ *
  * T-09: resolve the boot storage exactly once, never throwing. A `SecurityError`
  * from the `localStorage` getter or a quota failure on the write probe degrades
  * to the in-memory fallback instead of rejecting `boot()` into a blank screen.
  */
-export function probeStorage(): StorageLike {
-  try {
-    const real = globalThis.localStorage;
-    if (!real) return inMemoryStorage();
-    const probeKey = '__phlix_storage_probe__';
-    real.setItem(probeKey, '1');
-    real.removeItem(probeKey);
-    return real;
-  } catch {
-    // Getter threw / quota exceeded → in-memory fallback keeps the app alive.
-    return inMemoryStorage();
-  }
+export function inMemoryStorage(): Storage {
+  return inMemoryStorageShared();
+}
+
+export function probeStorage(): Storage {
+  return createGuardedStorage();
 }
 
 /**
@@ -381,7 +361,7 @@ function credentialRelayFallback(apiBase: string): string {
 function wireHubRelayConsumer(
   pinia: Pinia,
   apiBase: string,
-  storage: StorageLike,
+  storage: Storage,
   deviceHeaders: Record<string, string>,
 ): () => void {
   const hubRelay = resolveHubRelayConfig({
@@ -438,10 +418,18 @@ function wireHubRelayConsumer(
    * the stored bearer plus the `Authorization` header is the permanent carrier
    * for every device-class client, `phlix.hubAccessToken` included. README
    * "Token custody" states the same law for docs readers.
+   *
+   * S-tizen-22 (phlix-tizen-025): the store is BACKED by the boot-probed
+   * storage — the same guarded surface every host row, server-url, and
+   * history read/write already uses. A webview that fails the probe (privacy
+   * mode, quota) therefore relocates token custody to the session shim too,
+   * instead of the store independently touching a hostile `localStorage`.
+   * The store's own CU-078 never-throw self-degrade stays as defense-in-depth;
+   * the point of threading the probe is ONE storage identity per boot.
    */
   const client = new ApiClient({
     baseUrl: apiBase,
-    tokenStore: new LocalStorageTokenStore(),
+    tokenStore: new LocalStorageTokenStore(storage),
     headers: deviceHeaders,
   });
   const dispatcherUnwire = wirePendingPlayMediaDispatcher(syncPlay, {

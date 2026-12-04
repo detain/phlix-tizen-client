@@ -222,6 +222,41 @@ describe('QuickConnectPanel — placement + token-store seam', () => {
     expect(globalThis.localStorage.getItem('phlix.serverHistory')).toBeNull();
   });
 
+  // ── S-tizen-22 (phlix-tizen-052/094) — the mirror rides the guarded store ──
+  it('S-tizen-22: a hostile localStorage cannot sink the pairing — the mirror relocates, the session lands', async () => {
+    // Pre-step this writer touched raw `globalThis.localStorage` inside the
+    // try/catch: on a privacy-mode webview every mirror silently died in the
+    // catch. Post-step it obtains the guarded storage (write-probed, session
+    // shim on failure) through the SAME module boot uses, with the key from
+    // the shared SERVER_URL_KEY constant. The session contract is unchanged:
+    // the server-minted pair always lands via setTokens, and a hostile webview
+    // cannot throw the pairing out of the seam or poison the real slots.
+    const real = globalThis.localStorage; // capture BEFORE the swap (a read during hostility would throw)
+    apiBaseRef.value = 'http://tv:8096';
+    const wrapper = mkPanel();
+    await nextTick();
+    await chooseCode(wrapper);
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('SecurityError: storage disabled');
+      },
+    });
+    try {
+      expect(() =>
+        (captured.deps!.applyTokens as (t: unknown) => void)({ accessToken: 'ACC', refreshToken: 'REF' }),
+      ).not.toThrow();
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    }
+    expect(auth.setTokens).toHaveBeenCalledWith('ACC', 'REF');
+    // The hostile round never reached the real slots (no partial mirror, no
+    // history row written through a throwing global).
+    expect(real.getItem('phlix.serverUrl')).toBeNull();
+    expect(real.getItem('phlix.serverHistory')).toBeNull();
+  });
+
   it('surfaces the short code (no QR) once the orchestrator offers one', async () => {
     apiBaseRef.value = 'http://tv:8096';
     const wrapper = mkPanel();
