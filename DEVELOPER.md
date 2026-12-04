@@ -556,11 +556,16 @@ taught.
    `npm ci --allow-git=all`. `tests/unit/lockwalkHoistEquality.test.ts` pins
    the lock's hoist shape to the package.json pins and reddens on a drifted
    lock.
-3. **Rebuild and re-vendor the widget.** `npm run package` under the shared
-   build lock (version-sync → Vite build → `scripts/package.js`), and commit
-   the regenerated `package/` tree in the same branch of the wave. The CI
-   freshness leg ("Assert committed package/ is fresh") reddens on any drift
-   between the committed bundle and `src/` (phlix-tizen-065).
+3. **Rebuild and re-vendor the widget.** `npm run package` (version-sync →
+   Vite build → `scripts/package.js`), serialized per repo behind a
+   `flock`-style build lock (e.g.
+   `flock <locks-dir>/build-phlix-tizen-client.lock npm run package`) —
+   `package/` is committed output and two concurrent Vite builds in one tree
+   corrupt it — and commit the regenerated `package/` tree in the SAME commit
+   as the pin change. The CI freshness leg
+   ("Assert committed package/ and version carriers are fresh") reddens on
+   any drift between the committed bundle and `src/`, and on stale version
+   carriers (phlix-tizen-065).
    `scripts/package.js` still refuses insecure-hatch builds — pinned by
    `tests/unit/insecureHatchGate.test.ts`.
 4. **Rotate the five doc surfaces in the same commit** — README.md (badge +
@@ -592,11 +597,17 @@ npm run typecheck && npm run build
 ```
 
    Never file-parallel (vitest races on shared jsdom state in this repo).
-   `routeManifest.gate.test.ts` guards the vendored contracts route manifest
-   (a new ui tag can add surfaces the manifest must carry); `main.test.ts`
-   pins the boot wiring and the extra-route table; `distApiFloor.test.ts`
-   floors the vendored bundle's public API against the pins this client
-   imports.
+   `routeManifest.gate.test.ts` checks every URL this client's request-issuing
+   sites can put on the wire against the vendored `server-route-manifest.json`
+   — a byte-copy of `@phlix/contracts` — so manifest currency rotates on a
+   CONTRACTS re-pin, not on a ui tag; the ui-relevant leg is the scanner side
+   (a new `src/` request site introduced with local-route work must be
+   tuple-exact in the manifest — URLs literalled inside the `@phlix/ui`
+   package are out of scan scope here). `main.test.ts` pins the boot wiring
+   and the extra-route table. `distApiFloor.test.ts` floors the committed
+   `package/` bundle against the runtime engine contract — Chromium ≥ 85,
+   canonical in `docs/runtime-floor.md` — so any new above-floor live call
+   site arriving with an `@phlix/ui` re-vendor reddens its count/shape pins.
 
 ### Writing tests
 
