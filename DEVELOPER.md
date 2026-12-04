@@ -9,7 +9,7 @@ The Tizen client is a **thin Vue 3 consumer of `@phlix/ui`**. It does not contai
 3. Spatial-navigation gating for the TV (`src/SpatialNavHost.vue`).
 4. The Tizen `.wgt` manifest + packaging (`app/config.xml`, `scripts/package.js`).
 
-It mirrors the Windows/Electron client's thin-consumer shape (`electronBridge` ↔ `tizenBridge`, `resolveConfig` ↔ `resolveConfig`). To change a screen, a feature, theming, or the player, edit **`phlix-ui`** — not this repo.
+It mirrors the Windows/Electron client's thin-consumer shape (`electronBridge` ↔ `tizenBridge`, `resolveConfig` ↔ `resolveConfig` — the latter pair genuinely shares one name across both clients, not a paste artifact). To change a screen, a feature, theming, or the player, edit **`phlix-ui`** — not this repo.
 
 Pinned dependencies (source of truth: `package.json`; drift-gated by `tests/unit/docsPinConsistency.test.ts`): `@phlix/ui` `github:detain/phlix-ui#v1.0.3`, `@phlix/contracts` `github:detain/phlix-contracts#v0.5.8`, `@phlix/syncplay` `github:detain/phlix-syncplay#v0.1.8`. Peer runtime deps: Vue 3, Pinia, vue-router. Toolchain: Vite + `@vitejs/plugin-vue`, Vitest + jsdom + `@vue/test-utils`, flat ESLint, `vue-tsc`.
 
@@ -128,16 +128,28 @@ track sessions/devices via the `X-Phlix-Device-ID` header.
 
 ### Polyfills (`src/polyfills.ts`)
 
-Installs a `structuredClone` deep-clone fallback (`JSON.parse(JSON.stringify(...))`)
-for the pre-Chrome-98 field population **that lies inside** the repo's declared
-runtime contract: the supported engine floor is **Chromium ≥ 85** (canonical:
+Installs the runtime-API shims that keep the supported field population running
+identical code. The repo's declared engine contract is **Chromium ≥ 85** (canonical:
 [`docs/runtime-floor.md`](docs/runtime-floor.md); tripwire:
 `tests/unit/distApiFloor.test.ts` scans the committed bundle — L3 law pins this
-very bounding). Engines below 85 cannot parse the shipped entry chunk (ES2021
-logical assignment, by design) and are NOT a supported population — on one of
-them the widget never boots past the CSS splash; no client-side polyfill can
-cure a parse failure. `@phlix/ui`'s SettingsForm relies on
-`structuredClone`. This module MUST be the first import in `main.ts`.
+very boundary). The boundary law in two rows:
+
+- API native **at or below the floor** (every supported engine ships it): use it
+  bare in `src/` — no shim, no guard.
+- API native **above the floor** (some supported engine lacks it): it may reach
+  this client ONLY installed by `src/polyfills.ts` first (or pinned inert with
+  rationale in the floor doc). The 85-and-up population is then covered even
+  where the call sites are vendored or dep-minified JS that cannot be guarded
+  client-side.
+
+Current installs: `structuredClone` (Chrome 98 — a `JSON.parse(JSON.stringify(...))`
+deep-clone fallback; `@phlix/ui`'s SettingsForm relies on it), `Array.prototype.at`
+(Chrome 92), `crypto.randomUUID` (Chrome 92) and `Object.hasOwn` (Chrome 93) — the
+last three each because a vendored/dependency-minified call site hits them
+unguarded. This module MUST be the first import in `main.ts`. Engines below 85
+cannot parse the shipped entry chunk (ES2021 logical assignment, by design) and
+are NOT a supported population — on one of them the widget never boots past the
+CSS splash; no client-side polyfill can cure a parse failure.
 
 ### Spatial navigation (`src/SpatialNavHost.vue`)
 
@@ -465,7 +477,7 @@ Pinned by `tests/unit/insecureHatchGate.test.ts`.
 
 ### Reproducible asset + header scripts
 
-Two maintenance scripts were long un-referenced from any npm/doc surface even
+Two maintenance scripts were long unreferenced from any npm/doc surface even
 though one of them is the sole provenance record for a shipped binary:
 
 ```bash
@@ -474,8 +486,9 @@ npm run copyright:headers   # node scripts/add-copyright.mjs
 ```
 
 - **`scripts/make-icon.js`** (`npm run icon:gen`) regenerates the tracked
-  `app/icon.png` — the tile `config.xml` declares and `scripts/package.js:50`
-  copies into every widget. It is a hand-built, deterministic PNG (no image
+  `app/icon.png` — the tile `config.xml` declares and the icon-copy step of
+  `scripts/package.js` (the `cp app/icon.png` beside the manifest, line numbers
+  drift) copies into every widget. It is a hand-built, deterministic PNG (no image
   library, no timestamp), so the shipped binary's provenance is fully auditable
   and re-derivable from source.
 - **`scripts/add-copyright.mjs`** (`npm run copyright:headers`) is an idempotent
@@ -528,10 +541,12 @@ deployment are local duties, see `docs/signing.md`). Docs that quote pin numbers
 by `tests/unit/docsPinConsistency.test.ts`; **a re-pin must update all five doc
 surfaces in the same commit.**
 
-> Current truth at the time of writing: `1.0.0`. The repo has never shipped a
-> version bump (its only tag is the CI-rolling `latest` prerelease pointer),
-> so 1.0.0 is honest — the pipeline exists to make the FIRST real bump a
-> one-line change instead of the silent drift this section replaced.
+> Current truth as of the `v1.0.3` ui pin (rotate this stamp with the step-6
+> era-cite sweep): the widget SSOT version is `1.1.0` — S-tizen-16 executed the
+> first bump exactly as this pipeline promised (one `package.json` line plus the
+> stamped carriers). Release tags: origin still carries only the CI-rolling
+> `latest` prerelease pointer; the immutable `v<version>` cuts build.yml mints on
+> release runs have not yet fired at this tip.
 
 ### Re-pinning `@phlix/ui` (the wave ritual)
 
