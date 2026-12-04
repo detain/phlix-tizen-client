@@ -10,9 +10,11 @@
  * occurrence, so the route gate's per-file census is untouched.
  *
  * SELECTION IS AN OBSERVABLE EFFECT (unlike the audio page's named refusal):
- * the vendored `@phlix/ui#v0.99.0` player store exposes `setSubtitle(lang)` +
+ * the vendored `@phlix/ui#v1.0.3` player store exposes `setSubtitle(lang)` +
  * `subtitleLang`, and the ui Player consumes it — dist/player.js resolves
- * `track.language === subtitleLang` over the `<video>` textTracks.
+ * `track.language === subtitleLang` over the `<video>` textTracks (cite
+ * re-stamped from #v0.99.0 with the 2026-11-20 #v1.0.3 re-vendor leg and
+ * re-verified at the new pin, not copied).
  *
  * NAMED UI BOUNDARY (the language↔id vocabulary gap): the picker keys rows by
  * the WIRE `track.id`, but the store (and HTML5 textTracks) key subtitles by

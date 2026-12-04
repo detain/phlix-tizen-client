@@ -31,7 +31,7 @@
  * as "the widget does it".
  * ────────────────────────────────────────────────────────────────────────────
  *
- * This store re-implements the @phlix/ui v0.99.0 SyncPlay surface locally:
+ * This store re-implements the @phlix/ui v1.0.3 SyncPlay surface locally:
  * `@phlix/ui` does not export its player-side SyncPlay API (`getSyncPlayApi`,
  * `openSyncPlayConnection`, `sendSyncPlayCommand` are internal to the package),
  * so the REST client and the WebSocket layer live here, typed against
@@ -78,6 +78,17 @@
  * non-string ids) — none of it moves the five REST envelopes or the rails
  * below, but it did force the socket-boundary fixtures to arm through the
  * protocol seam (see M-TIZEN-27 in tests/unit/useSyncPlayStore.test.ts).
+ *
+ * The 2026-11-20 #v1.0.3 vendored-ui re-vendor leg re-stamped this file's
+ * ui-era cites from v0.99.0 (review phlix-tizen-044) — re-verified at the
+ * new pin, not copied: `getSyncPlayApi` / `openSyncPlayConnection` /
+ * `sendSyncPlayCommand` remain internal at #v1.0.3 — absent from the export
+ * lists of both public entries (`dist/phlix-ui.js`, `dist/player.js`), named
+ * only by the submodule declaration `dist/api/syncplay.d.ts`, which has no
+ * runtime module behind it — so this local REST + WebSocket re-implementation
+ * stays the only client-reachable surface. The historically-scoped
+ * "v0.99.0 removed `sendCommand`" notes stay verbatim: a dated removal is
+ * history, not a current-pin claim.
  *
  * Port ledger (M-TIZEN-08): this file is one of the sealed-ui local ports —
  * mirror-lag duties and the re-pin law live in `docs/ui-port-divergence.md`.
@@ -512,7 +523,7 @@ function groupToSession(raw: RawSyncPlayGroup | undefined): LocalSyncPlaySession
   };
 }
 
-// ---- API Client (local implementation, the v0.99.0 surface) ----------------
+// ---- API Client (local implementation, the v1.0.3 surface) -----------------
 
 /**
  * m12 (review) — hard deadline for every SyncPlay REST call. Generous enough
