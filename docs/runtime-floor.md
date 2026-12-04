@@ -157,6 +157,42 @@ tripwire test **hard-asserts** that selector pair verbatim: if a re-vendor ever
 drops it, the 155 `:focus-visible` census sites become unsupported-with-no-
 fallback and the suite reddens on the same law that admits them today.
 
+### Boot budget — the largest single boot cost (phlix-tizen-062)
+
+Everything above is **feature cost** — what an engine must support to run the
+bundle. This section is **byte cost** — what every boot pays before the first
+paint, on every engine class, regardless of the feature mix inside.
+
+The bundle emits exactly one render-blocking stylesheet:
+`package/assets/index-*.css` — the only `index.html`
+`<link rel="stylesheet">`. Measured from the committed bytes at the #v1.0.3
+pin (2026-12-04, master `dc1f1b31`): **461,069 bytes**, ~93% of the
+seven-file committed CSS total (497,015 bytes; the other six files are
+per-lazy-page sidecars fetched on demand, and the splash chrome rides
+`index.html`'s own inline `<style>` block, deliberately outside the sheet).
+The entry sheet is the merged closure of every statically-imported stylesheet:
+the vendored `@phlix/ui` `style.css` + `fonts.css` (`src/main.ts:15-16`, the
+bulk of the bytes) plus the three host layers (`tv-typography.css`,
+`tv-motion.css`, `tv-loading.css`).
+
+The no-split posture is documented-correct for this widget (the finding's own
+adjudication, kept): the chrome is never route-lazy-loaded, so every one of
+these bytes is on the boot path under **any** `cssCodeSplit` setting —
+splitting only adds requests to the same total cost. `vite.config.ts`
+accordingly carries no override, and `index.html` links the single sheet. The
+honest consequence the feature censuses above must not let this document
+hide: **the 461 KB entry CSS is the single largest boot cost.** Inside the
+.wgt on the `file://` origin there is no network fetch, but the parse and
+first style-recalc still gate the first paint, and on TV-class engines that
+cost scales with byte count.
+
+The size fix is **upstream and routed**: subsetting/splitting the merged
+vendor sheet is a `@phlix/ui` packaging decision (WEB-PERF O-001), not a
+client-side flag. The item is tracked here (finding phlix-tizen-062, Low) so
+the boot-budget story stays honest about what boot actually pays for, and so
+any re-vendor that moves this figure re-states it here, with attribution,
+like every other number in this document.
+
 ## Governance law (tripwire rotation rules)
 
 1. `tests/unit/distApiFloor.test.ts` scans the **committed** `package/` — the
@@ -212,3 +248,4 @@ appendix before touching any pin.
 | 2026-12-03 (S-tizen-06) | whole document re-stamp at #v1.0.3 | 161 JS chunks / 7 CSS files (was 97 at the last stamp). Every pinned figure re-grepped from the committed bytes and HELD: CSS 155 / 43 / 36 / 7 / 1 / 7 / 51 (15+36); JS `.at` 3, randomUUID entry 6 + Menu 1 + hls 1 with discriminator=1 — the Menu call is still unguarded upstream at the #v1.0.3 pin — hasOwn 3 (`pinia-` chunk), structuredClone 2 (guards only), toSorted-class 2+2+2 in the single `Icon-*` host, findLast 4 / findLastIndex 2, Error-cause 2, static 0, BigInt 0, brand-check 0, polyfills-first import, `[data-tv] :focus` hard-assert present. | `git ls-files package/assets` census + targeted `distApiFloor.test.ts` run at master `dc6f401`. |
 | 2026-12-04 (S-tizen-14 / TIZEN-017) | no figure moved — section added | "Decision record — the install floor vs. the engine floor": adjudicates the manifest's `required_version="6.5"` admission against the ≥ 85 contract (accepted gap; no raise — owner-visible store-compat and an unmapped value would be a fabricated engine claim; co-rotation law for any future raise). The triangulation table's `config.xml` cell gained its pointer; the manifest pair gained a pointer comment beside the row (engine-silent per L1). | Review finding phlix-tizen-017; step S-tizen-14; claim-side trio `distApiFloor.test.ts` L1/L2/L3 unchanged and re-run green. |
 | 2026-12-04 (S-tizen-43 / phlix-tizen-054) | **No number moved in this row** — src-level cure; committed `package/` untouched | The finding's premise — that a ≥ 85 engine without `crypto.randomUUID` (85 ≤ version < 92) fell to the `Date.now()`-counter device id — is retired at the source, without touching the declared floor (a 92 raise would contradict the S-tizen-14 co-rotation record and is an owner decision, not a finding cure). `src/deviceId.ts` now runs an availability ladder: native `randomUUID` → **rejection-sampled `crypto.getRandomValues` base36 id** (256 = 7·36 + 4, so bytes 252..255 are rejected and refilled — unbiased digits; the entropy source itself is Chrome 1-era) → timestamp+counter tail reachable only on an engine with **no** `getRandomValues`, i.e. strictly below the contract where the RT-106 "no entropy source" clause already governs. Every admitted engine therefore mints an entropy-backed device id whether or not the polyfill shim is installed. **Rebuild-wave duty (S440 co-rotation law):** on the next `npm run package`, `tests/unit/distApiFloor.test.ts`'s per-chunk `randomUUID` token census re-greps from the fresh bytes — the entry value was measured over the OLD single-guard tizen-deviceId ternary, and that module's guard shape is now a two-callsite ladder; rotate the pin from the measured rebuild (never pre-edit it), alongside the standing rotation of this row's committed-bundle figures. | Review finding phlix-tizen-054; step S-tizen-43; gates = targeted vitest (`tests/unit/deviceId.test.ts` + `tests/unit/polyfills.test.ts`) with new ladder tests red-first on the old fallback; `distApiFloor.test.ts` untouched (scans committed bytes — unchanged). |
+| 2026-12-04 (S-tizen-50 / phlix-tizen-062) | **No feature-table figure moved** — new "Boot budget" subsection; first byte-size record in this document | Boot-budget honesty row for the render-blocking entry CSS: `461,069 bytes` measured from the committed bundle (`wc -c` of the `package/assets/index-*.css` the shipped `index.html` links) at the #v1.0.3 pin / master `dc1f1b31`; committed CSS total 497,015 bytes across 7 files (6 on-demand lazy-page sidecars + this entry sheet); composition = merged static-import closure of `src/main.ts:15-16` vendor sheets + three host `tv-*.css` layers. No-split posture recorded as documented-correct; size fix routed upstream (WEB-PERF O-001, `@phlix/ui`). Docs-only: no test pins this byte-count — any re-vendor that moves it re-states the subsection **and** this row. | Review finding phlix-tizen-062; step S-tizen-50; gates = targeted `docsPinConsistency.test.ts` + `distApiFloor.test.ts` (claim-side trio L1/L2/L3 and the color-mix completeness assert read this doc — unchanged and re-run green). |
