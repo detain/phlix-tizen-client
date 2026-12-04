@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [ master, main ]
 
+# phlix-tizen-066: explicit least-privilege workflow token (estate convention,
+# codeql.yml:11 models it). Every step reads the repo or runs local tooling;
+# the artifact upload rides the Actions runtime token, not the job token, so
+# the job-token default can drop to read.
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Run Tests

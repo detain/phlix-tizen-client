@@ -14,6 +14,17 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
+# phlix-tizen-066: explicit least-privilege workflow token (estate convention,
+# codeql.yml:11 models it). Without this block the job token defaults to the
+# repo-wide write GitHub gives workflow tokens; nothing here except
+# release-latest needs to write. That job already carries its own
+# `permissions: contents: write`, so the elevation stays scoped to the sole
+# step that moves the "latest" tag / cuts releases. The build/test jobs'
+# artifact uploads and setup-node cache runs use the Actions runtime token,
+# not the job token, so they are unaffected by this default.
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build widget package

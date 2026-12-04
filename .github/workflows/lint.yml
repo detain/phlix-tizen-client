@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [ master, main ]
 
+# phlix-tizen-066: explicit least-privilege workflow token (estate convention,
+# codeql.yml:11 models it). Both jobs only check out and run local tooling.
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Run ESLint
