@@ -646,11 +646,21 @@ export async function boot(fetchImpl?: typeof fetch): Promise<void> {
     playerHlsConfig: TIZEN_HLS_CONFIG,
     // i18n seam (config-time, @phlix/ui R6.5c): the client-resolved locale's
     // override map flows into ui's mergeMessages OVER its English defaults.
-    // Today only 'en' is registered and its override is EMPTY, so this is
-    // behavior-identical to omitting the field — the wiring is the deliverable.
-    // Locale priority: explicit → VITE_PHLIX_LOCALE → navigator.language → 'en'
-    // (no privileged tizen.systeminfo call — see src/i18n/index.ts doctrine).
-    messages: await messagesForLocale(locale)
+    // Seven catalogs are registered (EN static floor + ES/FR/DE/IT/PT-BR/JA
+    // lazy chunks, TIZ-S21); 'en' is the EMPTY override because English IS ui's
+    // default. Locale priority: explicit → VITE_PHLIX_LOCALE → navigator.language
+    // → 'en' (no privileged tizen.systeminfo call — see src/i18n/index.ts).
+    messages: await messagesForLocale(locale),
+    // S-tizen-17 (phlix-tizen-020) — the ERROR-catalog seam. @phlix/ui keeps a
+    // SECOND, independent locale choice: config.locale (types.d.ts
+    // `locale?: PhlixErrorLocale`) selects one of seven complete wire-error
+    // catalogs; omit/unknown ⇒ English. Until now the widget loaded its UI
+    // strings for `locale` but never told ui which error catalog to render, so
+    // server/hub error messages stayed English on localized builds. Rides the
+    // SAME resolved locale as messages — one locale truth per boot. The unions
+    // are structurally identical (SupportedLocale === PhlixErrorLocale), so the
+    // value passes through with no coercion.
+    locale
   });
 
   // Error-visibility brief — the Vue bridge. Production Vue routes component

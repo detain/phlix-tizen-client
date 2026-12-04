@@ -291,18 +291,38 @@ describe('boot (Tizen renderer entry)', () => {
     expect(installTizenBridge).toHaveBeenCalledWith(fakeApp);
   });
 
-  it('passes the i18n messages seam into createPhlixApp (en = empty override, behavior-preserving)', async () => {
+  it('passes the i18n messages + error-catalog seams into createPhlixApp (en = empty override, behavior-preserving)', async () => {
     const mod = await import('@/main');
     createPhlixApp.mockClear();
     await mod.boot();
 
-    const cfg = createPhlixApp.mock.calls[0][0] as { messages?: PhlixMessagesConfig };
-    // The FIELD MUST be present — that is the wiring. With only the 'en' catalog
-    // registered it is an EMPTY override map, so ui's mergeMessages reproduces
-    // the English defaults exactly (proven deep in i18n.test.ts against the real
-    // bundle). A missing key here would mean the seam silently un-wired itself.
+    const cfg = createPhlixApp.mock.calls[0][0] as { messages?: PhlixMessagesConfig; locale?: string };
+    // The FIELD MUST be present — that is the wiring. The 'en' override is
+    // EMPTY because English IS ui's default language, so ui's mergeMessages
+    // reproduces the defaults exactly (proven deep in i18n.test.ts against the
+    // real bundle). A missing key here would mean the seam silently un-wired
+    // itself.
     expect(cfg).toHaveProperty('messages');
     expect(cfg.messages).toEqual({});
+    // S-tizen-17 (phlix-tizen-020): the error-catalog seam rides the SAME
+    // resolved locale — under jsdom navigator.language 'en-US' resolves to 'en'.
+    expect(cfg.locale).toBe('en');
+  });
+
+  it('S-tizen-17: config.locale tracks the resolved locale, not just messages (VITE_PHLIX_LOCALE=de-DE)', async () => {
+    // One locale truth per boot (phlix-tizen-020): before the cure, ui received
+    // the German MESSAGES override but never the error-catalog choice, so
+    // wire-errors rendered from the English catalog on a German build. Both
+    // seams must move together.
+    vi.stubEnv('VITE_PHLIX_LOCALE', 'de-DE');
+    const mod = await import('@/main'); // module already cached: no extra boot
+    createPhlixApp.mockClear();
+    await mod.boot();
+
+    const cfg = createPhlixApp.mock.calls[0][0] as { messages?: PhlixMessagesConfig; locale?: string };
+    expect(cfg.locale).toBe('de');
+    // The DE override is non-empty (real translations), unlike the en floor.
+    expect(Object.keys(cfg.messages ?? {}).length).toBeGreaterThan(0);
   });
 
   it('S522 AD-20: boot installs the gamepad→key bridge exactly once', async () => {
