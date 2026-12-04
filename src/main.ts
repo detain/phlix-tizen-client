@@ -676,10 +676,22 @@ async function bootInto(
   const locale = resolveLocale();
   setTizenLocale(locale);
 
-  // S515 AD-3 — classify a SET-but-UNREACHABLE base before committing to it
-  // (the connect-gate alone only catches the EMPTY one). Skipped for an empty
-  // base, so first-run behavior is byte-identical; never rejects.
-  const bootProbe = await probeBootBase(apiBase, fetchImpl);
+  // S-tizen-49 (phlix-tizen-060) — the catalog fetch is STARTED here, not at
+  // the seam below: the dynamic-chunk load for a non-English locale now runs
+  // CONCURRENT with the boot probe and the rest of the boot path, so its cost
+  // overlaps the critical path instead of serializing behind it. It is still
+  // awaited where consumed (the `messages` seam), and messagesForLocale falls
+  // back to the English floor on any chunk failure, so this never rejects.
+  const localeMessages = messagesForLocale(locale);
+
+  // S515 AD-3 — classify a SET-but-UNREACHABLE base (the connect-gate alone
+  // only catches the EMPTY one). Skipped for an empty base, so first-run
+  // behavior is byte-identical; probeBootBase never rejects.
+  // S-tizen-49 (phlix-tizen-060) — the verdict is KICKED, not awaited: a cold
+  // start no longer queues a ≤6 s health probe ahead of the mount. The shell
+  // paints optimistically while the probe runs; the verdict is collected at
+  // the tail of bootInto, where it may still steer the route (deferred steer).
+  const probePromise = probeBootBase(apiBase, fetchImpl);
 
   const deviceHeaders = buildPhlixHeaders({
     deviceId,
@@ -703,6 +715,12 @@ async function bootInto(
       : null;
   }
 
+  // S-tizen-49 — a connection settled by the user (or @phlix/ui) during the
+  // probe window is a decision made WITH the screen in front of them; the
+  // deferred advisory steer below is cancelled by it. Stays advisory-to-
+  // nothing (the law the pre-mount guard always honored): never a jail.
+  let userSettledConnection = false;
+
   const application = createPhlixApp({
     app,
     apiBase,
@@ -718,6 +736,9 @@ async function bootInto(
     // callback @phlix/ui invokes mid-interaction (T-09).
     requireConnection: true,
     onConnectionChange: (url) => {
+      // S-tizen-49 — any commit/clear landing here settles the connection:
+      // it supersedes the deferred probe steer (see userSettledConnection).
+      userSettledConnection = true;
       try {
         if (url) {
           // M-TIZEN-07 — storage-boundary scheme allow-list: an absolute
@@ -810,7 +831,8 @@ async function bootInto(
     // lazy chunks, TIZ-S21); 'en' is the EMPTY override because English IS ui's
     // default. Locale priority: explicit → VITE_PHLIX_LOCALE → navigator.language
     // → 'en' (no privileged tizen.systeminfo call — see src/i18n/index.ts).
-    messages: await messagesForLocale(locale),
+    // S-tizen-49: awaited here, but STARTED before the probe kick above.
+    messages: await localeMessages,
     // S-tizen-17 (phlix-tizen-020) — the ERROR-catalog seam. @phlix/ui keeps a
     // SECOND, independent locale choice: config.locale (types.d.ts
     // `locale?: PhlixErrorLocale`) selects one of seven complete wire-error
@@ -835,26 +857,16 @@ async function bootInto(
     diagnostics.record({ kind: 'vue', message: `${describeThrown(error)} (${String(info)})` });
   };
 
-  // S515 AD-3 — probe said unreachable: land the user on @phlix/ui's existing
-  // D-pad-operable Connect screen instead of a live but silently-failing app.
-  // ONE-SHOT, pre-mount `beforeEach`: the first navigation is steered to
-  // `connect`, then the guard deregisters itself so a "Connect anyway" commit
-  // (or any later navigation) boots normally — the probe is advisory, never a
-  // permanent jail. An empty-base boot never reaches this (the connect-gate
-  // already routes there), and the persisted `phlix.serverUrl` is deliberately
-  // LEFT INTACT for the retry. Why not pass `apiBase: ''` instead: `@phlix/ui`
-  // persists its own chosen base (`phlix.connection.apiBase`) and
-  // `effectiveBase()` prefers it, so an empty config base would NOT fire the
-  // gate after any past Connect commit — the router intercept works in both
-  // storage states.
-  if (bootProbe === 'unreachable') {
-    const interceptRouter = application.config.globalProperties.$router;
-    const stopIntercept = interceptRouter.beforeEach((to: { name?: unknown }) => {
-      stopIntercept();
-      return to.name === 'connect' ? true : { name: 'connect' };
-    });
-  }
-
+  // S515 AD-3 — a SET-but-UNREACHABLE base lands the user on @phlix/ui's
+  // existing D-pad-operable Connect screen instead of a live but silently-
+  // failing app. S-tizen-49 (phlix-tizen-060) RETIRES the pre-mount one-shot
+  // `beforeEach` intercept: with mount now optimistic, no verdict exists at
+  // this point — the equivalent steer happens post-verdict at the tail of
+  // bootInto, and it stays ADVISORY, never a permanent jail. The persisted
+  // `phlix.serverUrl` is still LEFT INTACT for the retry. Why not pass
+  // `apiBase: ''` instead: `@phlix/ui` persists its own chosen base
+  // (`phlix.connection.apiBase`) and `effectiveBase()` prefers it, so an
+  // empty config base would NOT fire the gate after any past Connect commit.
   application.mount('#phlix-app');
 
   // S-tizen-48: the bridge's aggregate release joins the list — on an aborted
@@ -980,6 +992,27 @@ async function bootInto(
   // grants no privilege/display — TN-2/S503 forbids pre-adding; see
   // ./screensaver's privilege verdict), and the overlay half needs no grant.
   createApp(ScreenSaverOverlay).use(pinia).mount('#phlix-screensaver');
+
+  // S-tizen-49 (phlix-tizen-060) — DEFERRED ADVISORY STEER: the boot-probe
+  // verdict is collected only now, after the optimistic mount, so the ≤6 s
+  // probe never delays first paint. A SET-but-UNREACHABLE base steers to
+  // @phlix/ui's Connect screen with a single router.replace — the post-verdict
+  // equivalent of the retired pre-mount one-shot guard. The law is unchanged:
+  // an empty/reachable verdict moves nothing; a connection the user settled
+  // during the probe window CANCELS the steer (they chose with the screen in
+  // front of them); a failing navigation is swallowed because an advisory
+  // must never sink a boot that already succeeded. The await is here (not
+  // detached) so `await boot()` still means "fully settled" — probeBootBase
+  // never rejects, and a boot aborted earlier never reaches this line:
+  // renderBootFailure owns the screen then, and the S-tizen-48 teardown
+  // drain runs untouched around it.
+  const bootProbeVerdict = await probePromise;
+  if (bootProbeVerdict === 'unreachable' && !userSettledConnection) {
+    const steerRouter = application.config.globalProperties.$router;
+    void steerRouter.replace({ name: 'connect' }).catch(() => {
+      // advisory only — Connect stays one D-pad press away either way
+    });
+  }
 }
 
 void boot().catch(renderBootFailure);

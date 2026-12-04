@@ -9,11 +9,14 @@ vi.mock('@phlix/ui/fonts.css', () => ({}));
 vi.mock('@/polyfills', () => ({}));
 
 const fakePinia = { __pinia: true };
-// S515 — boot() installs a ONE-SHOT pre-mount `beforeEach` (→ Connect) only when
-// the probe verdict is 'unreachable'; the fake exposes the hook + unregister spy.
+// S515 / S-tizen-49 — the probe steer MOVED from a one-shot pre-mount
+// `beforeEach` to a post-verdict `router.replace` at boot's tail (mount is now
+// optimistic). The fake exposes both seams: `replace` carries the live steer,
+// `beforeEach` stays so the pins can assert the RETIRED mechanism never runs.
 const routerUnregister = vi.fn();
 const routerBeforeEach = vi.fn(() => routerUnregister);
-const fakeRouter = { __router: true, beforeEach: routerBeforeEach };
+const routerReplace = vi.fn(async (..._args: unknown[]) => {});
+const fakeRouter = { __router: true, beforeEach: routerBeforeEach, replace: routerReplace };
 const mountSpy = vi.fn();
 const fakeApp = {
   mount: mountSpy,
@@ -208,6 +211,7 @@ describe('boot (Tizen renderer entry)', () => {
     probeServerMock.mockReset().mockImplementation(async () => true);
     routerBeforeEach.mockClear().mockReturnValue(routerUnregister);
     routerUnregister.mockClear();
+    routerReplace.mockReset();
     vi.unstubAllEnvs();
     globalThis.localStorage.clear();
   });
@@ -979,14 +983,17 @@ describe('boot fallbacks (S501 T-09)', () => {
   });
 });
 
-// S515 AD-3 — the boot probe. A SET-but-UNREACHABLE base must reach the ui's
-// D-pad-operable Connect screen NON-fatally (real apiBase + persisted URL kept
-// for retry; "Connect anyway" stays one keystream away); the EMPTY base must
-// behave byte-identically to before (connect-gate owns it — no probe fires).
-describe('S515 boot probe (AD-3)', () => {
+// S515 AD-3 + S-tizen-49 (phlix-tizen-060) — the boot probe, MOUNT-WHILE-PROBING.
+// A SET-but-UNREACHABLE base must still reach the ui's D-pad-operable Connect
+// screen NON-fatally (real apiBase + persisted URL kept for retry; "Connect
+// anyway" stays one keystream away) — but now via a POST-VERDICT `replace` at
+// boot's tail: the mount never waits for the probe, and the retired pre-mount
+// `beforeEach` guard must never install again. The EMPTY base behaves byte-
+// identically to before (connect-gate owns it — no probe fires).
+describe('S515/S-tizen-49 boot probe — optimistic mount + deferred steer', () => {
   beforeEach(() => {
     // Same isolation the boot suite uses: fresh module graph + empty storage,
-    // so probe-intercept counts are per-test.
+    // so probe-steer counts are per-test.
     vi.resetModules();
     createPhlixApp.mockClear().mockReturnValue(fakeApp);
     mountSpy.mockClear();
@@ -997,8 +1004,23 @@ describe('S515 boot probe (AD-3)', () => {
     probeServerMock.mockReset().mockImplementation(async () => true);
     routerBeforeEach.mockClear().mockReturnValue(routerUnregister);
     routerUnregister.mockClear();
+    routerReplace.mockReset().mockImplementation(async (..._args: unknown[]) => {});
     globalThis.localStorage.clear();
   });
+
+  // A probe gated on a deferred the test controls: while it stays pending, the
+  // boot path must already have painted (the whole point of S-tizen-49).
+  function gatedProbe(verdict: boolean) {
+    let release!: () => void;
+    const gate = new Promise<void>((res) => {
+      release = res;
+    });
+    probeServerMock.mockImplementation(async () => {
+      await gate;
+      return verdict;
+    });
+    return { release };
+  }
 
   it('probes a set base at boot with the resolved base + a fetch impl', async () => {
     // Import first: main.ts fires an implicit `void boot()` at module load
@@ -1013,22 +1035,52 @@ describe('S515 boot probe (AD-3)', () => {
     expect(typeof probeServerMock.mock.calls[0][1]).toBe('function');
   });
 
-  it('reachable base → boots exactly as before, NO connect intercept installed', async () => {
+  it('mount-while-probing: the shell paints while the probe verdict is still pending', async () => {
+    const mod = await import('@/main');
+    // Let the import-time implicit boot (empty storage → probe-less) fully
+    // settle BEFORE the gate exists, so the assertions below can only be
+    // satisfied by the EXPLICIT boot under test.
+    await new Promise((res) => setTimeout(res, 0));
+    const mountBaseline = mountSpy.mock.calls.length;
+    const { release } = gatedProbe(false);
+    probeServerMock.mockClear();
+    routerReplace.mockClear();
+    globalThis.localStorage.setItem('phlix.serverUrl', 'http://dead:8096');
+    const bootPromise = mod.boot();
+
+    // No verdict yet — but the mount (and the createPhlixApp config it implies,
+    // which AWAITS the parallel locale fetch) has already happened.
+    await vi.waitFor(() => {
+      expect(mountSpy.mock.calls.length).toBeGreaterThan(mountBaseline);
+    });
+    expect(routerReplace).not.toHaveBeenCalled();
+    expect(createPhlixApp).toHaveBeenCalled();
+
+    release();
+    await bootPromise;
+    // ...and once the false verdict lands, the deferred steer fires.
+    expect(routerReplace).toHaveBeenCalledTimes(1);
+    expect(routerReplace).toHaveBeenCalledWith({ name: 'connect' });
+  });
+
+  it('reachable base → boots as before, NO steer and NO retired beforeEach guard', async () => {
     const mod = await import('@/main');
     routerBeforeEach.mockClear();
     globalThis.localStorage.setItem('phlix.serverUrl', 'http://alive:8096');
     await mod.boot();
     expect(routerBeforeEach).not.toHaveBeenCalled();
+    expect(routerReplace).not.toHaveBeenCalled();
     expect(mountSpy).toHaveBeenCalledWith('#phlix-app');
   });
 
-  it('set-but-unreachable → real apiBase kept + ONE-SHOT connect intercept installed before mount', async () => {
-    probeServerMock.mockImplementationOnce(async () => false);
+  it('set-but-unreachable → real apiBase kept + deferred router.replace, guard mechanism retired', async () => {
     const mod = await import('@/main');
-    // The implementationOnce above is consumed by the import-time boot; give
-    // the boot under test its own failing probe, then clear the noise.
+    await new Promise((res) => setTimeout(res, 0));
+    // The import-time implicit boot (empty base) is fully settled; arm the
+    // failing verdict for the EXPLICIT boot under test only.
     probeServerMock.mockClear();
     routerBeforeEach.mockClear();
+    routerReplace.mockClear();
     probeServerMock.mockImplementationOnce(async () => false);
     globalThis.localStorage.setItem('phlix.serverUrl', 'http://dead:8096');
     await mod.boot();
@@ -1038,14 +1090,36 @@ describe('S515 boot probe (AD-3)', () => {
     expect(cfg.apiBase).toBe('http://dead:8096');
     expect(globalThis.localStorage.getItem('phlix.serverUrl')).toBe('http://dead:8096');
 
-    expect(routerBeforeEach).toHaveBeenCalledTimes(1);
-    const guard = routerBeforeEach.mock.calls[0][0] as (to: { name?: string }) => unknown;
-    // Any landing route is steered to Connect ONCE, then the guard deregisters.
-    expect(guard({ name: 'app' })).toEqual({ name: 'connect' });
-    expect(routerUnregister).toHaveBeenCalledTimes(1);
-    // Still asked about the connect route itself? Let it render — no redirect loop.
-    expect(guard({ name: 'connect' })).toBe(true);
+    // S-tizen-49: the ONE-SHOT pre-mount guard is gone forever — the first
+    // navigation is never intercepted; the post-verdict replace owns the steer.
+    expect(routerBeforeEach).not.toHaveBeenCalled();
+    expect(routerUnregister).not.toHaveBeenCalled();
+    expect(routerReplace).toHaveBeenCalledTimes(1);
+    expect(routerReplace).toHaveBeenCalledWith({ name: 'connect' });
     expect(mountSpy).toHaveBeenCalledWith('#phlix-app');
+  });
+
+  it('user settles a connection during the probe window → steer is CANCELLED (advisory, never a jail)', async () => {
+    const mod = await import('@/main');
+    await new Promise((res) => setTimeout(res, 0));
+    const mountBaseline = mountSpy.mock.calls.length;
+    const { release } = gatedProbe(false);
+    globalThis.localStorage.setItem('phlix.serverUrl', 'http://dead:8096');
+    const bootPromise = mod.boot();
+    await vi.waitFor(() => {
+      expect(mountSpy.mock.calls.length).toBeGreaterThan(mountBaseline);
+    });
+
+    // The user commits an address on the live screen BEFORE the verdict lands
+    // — their choice wins; the steer must not yank it away.
+    const cfg = createPhlixApp.mock.calls.at(-1)?.[0] as {
+      onConnectionChange: (url: string | null) => void;
+    };
+    cfg.onConnectionChange('http://user-picked:8096');
+
+    release();
+    await bootPromise;
+    expect(routerReplace).not.toHaveBeenCalled();
   });
 
   it('empty base skips the probe entirely (connect-gate path byte-identical)', async () => {
@@ -1054,6 +1128,7 @@ describe('S515 boot probe (AD-3)', () => {
     await mod.boot();
     expect(probeServerMock).not.toHaveBeenCalled();
     expect(routerBeforeEach).not.toHaveBeenCalled();
+    expect(routerReplace).not.toHaveBeenCalled();
     expect(createPhlixApp).toHaveBeenLastCalledWith(
       expect.objectContaining({ apiBase: '', requireConnection: true })
     );
@@ -1062,13 +1137,24 @@ describe('S515 boot probe (AD-3)', () => {
   it('T-09 NOT regressed: a throwing probe impl degrades to the offline route, boot resolves', async () => {
     const mod = await import('@/main');
     routerBeforeEach.mockClear();
+    routerReplace.mockClear();
     globalThis.localStorage.setItem('phlix.serverUrl', 'http://weird:8096');
     probeServerMock.mockImplementationOnce(async () => {
       throw new Error('probe must never sink boot');
     });
     await expect(mod.boot()).resolves.toBeUndefined();
-    expect(routerBeforeEach).toHaveBeenCalledTimes(1);
+    expect(routerBeforeEach).not.toHaveBeenCalled();
+    expect(routerReplace).toHaveBeenCalledTimes(1);
     expect(mountSpy).toHaveBeenCalledWith('#phlix-app');
+  });
+
+  it('a failing steer navigation is swallowed — the advisory never sinks a booted app', async () => {
+    const mod = await import('@/main');
+    globalThis.localStorage.setItem('phlix.serverUrl', 'http://dead:8096');
+    probeServerMock.mockImplementationOnce(async () => false);
+    routerReplace.mockRejectedValueOnce(new Error('navigation rejected'));
+    await expect(mod.boot()).resolves.toBeUndefined();
+    expect(routerReplace).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1248,6 +1334,7 @@ describe('runtime failure visibility (error-visibility brief)', () => {
     openHubRelayConnectionMock.mockClear();
     probeServerMock.mockReset().mockImplementation(async () => true);
     routerBeforeEach.mockClear().mockReturnValue(routerUnregister);
+    routerReplace.mockReset();
     globalThis.localStorage.clear();
   });
 
@@ -1523,6 +1610,7 @@ describe('enforceIdleSessionCap (shared-TV idle re-auth belt, phlix-tizen-048)',
     fakeAuth.user = null;
     probeServerMock.mockReset().mockImplementation(async () => true);
     routerBeforeEach.mockClear().mockReturnValue(routerUnregister);
+    routerReplace.mockReset();
     vi.unstubAllEnvs();
     globalThis.localStorage.clear();
   });
@@ -1700,6 +1788,7 @@ describe('S-tizen-48 — boot-failure teardown list (phlix-tizen-059)', () => {
     probeServerMock.mockReset().mockImplementation(async () => true);
     routerBeforeEach.mockClear().mockReturnValue(routerUnregister);
     routerUnregister.mockClear();
+    routerReplace.mockReset();
     vi.unstubAllEnvs();
     globalThis.localStorage.clear();
   });
