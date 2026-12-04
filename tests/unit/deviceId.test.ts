@@ -66,7 +66,7 @@ describe('resolveDeviceId', () => {
     // them via modulo would bias digits 0..3), bytes 0..19 yield '0123...
     // ...ghij'. Call 2: only four slots remain; bytes 20..23 yield 'klmn'
     // and the rest are rejected. A modulo-biased implementation would
-    // finish in ONE call with '01230123456789abcdefgh' — the exact string
+    // finish in ONE call with '01230123456789abcdefghij' — the exact string
     // and the call count jointly convict rejection sampling.
     const getRandomValues = scriptedRandomValues([
       [252, 253, 254, 255, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
