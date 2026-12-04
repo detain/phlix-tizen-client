@@ -2,7 +2,8 @@
  * distApiFloor — runtime engine-floor tripwire (M-TIZEN-03 / review tizen__crossfe M1).
  *
  * WHAT IT PINS: the committed widget bundle (`package/` — the byte-tree CI ships
- * and the freshness gate "Assert committed package/ is fresh" re-verifies) must
+ * and the freshness gate "Assert committed package/ and version carriers are
+ * fresh" re-verifies) must
  * stay inside the repo's declared runtime contract: **Chromium ≥ 85**, enforced
  * at API level, not just byte level. The existing gate proves shipped == rebuilt;
  * this proves rebuilt == runnable on the field population the repo admits

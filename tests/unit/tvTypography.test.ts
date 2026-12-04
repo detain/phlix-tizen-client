@@ -16,7 +16,7 @@
  *  1. root raise declared host-side, in the SOURCE index.html (paints frame one);
  *  2. root raise present in the BUILT package/index.html (rebuild law — a cure
  *     that never reached the shipped widget is theater; mirrors the CI
- *     "Assert committed package/ is fresh" gate);
+ *     "Assert committed package/ and version carriers are fresh" gate);
  *  3. every splash inline px size ≥ the 24px couch floor (the absolute-px
  *     first-frame idiom is allow-listed BY VALUE, never blanket);
  *  4. the host ladder: six small rungs explicit, ≥24px, strictly monotonic;

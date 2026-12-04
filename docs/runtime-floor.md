@@ -204,8 +204,9 @@ like every other number in this document.
 ## Governance law (tripwire rotation rules)
 
 1. `tests/unit/distApiFloor.test.ts` scans the **committed** `package/` — the
-   same byte-tree the `Assert committed package/ is fresh` CI gate rebuilds and
-   diffs. API-level enforcement now rides beside byte-level enforcement.
+   same byte-tree the `Assert committed package/ and version carriers are fresh`
+   CI gate rebuilds and diffs. API-level enforcement now rides beside byte-level
+   enforcement.
 2. A red count/shape pin means: the bundle's above-floor surface **changed**.
    A human adjudicates each case — polyfill it in `src/polyfills.ts` (and extend
    this table), keep it inert-pinned (if the def/call-shape analysis holds), or

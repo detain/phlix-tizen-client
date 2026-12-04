@@ -342,8 +342,8 @@ project.** Tizen Studio's web-project import expects `config.xml` at the
 (a version-stamped source file) — the repo root has none. The real Tizen web
 project is **`package/`**: `npm run package` assembles `config.xml`,
 `icon.png`, `index.html` and `assets/` at its root, and the directory is
-committed and kept byte-fresh by CI's "Assert committed package/ is fresh"
-gate. Import or sign *that* — and never a directory called `phlix-tizen`:
+committed and kept byte-fresh by CI's "Assert committed package/ and version
+carriers are fresh" gate. Import or sign *that* — and never a directory called `phlix-tizen`:
 no such directory exists (the clone directory is `phlix-tizen-client`, and
 `phlix-tizen` is only the npm package name inside `package.json`).
 
