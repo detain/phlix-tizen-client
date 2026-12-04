@@ -5,18 +5,26 @@
  * this file's `createGuardedStorage` (getter probe only — a webview that lets
  * the getter through but REJECTS writes, e.g. full quota, kept the real object
  * and every later write threw) and `main.ts probeStorage` (getter probe PLUS a
- * write probe that relocates to a session shim). Unification lands on the
- * STRICTER probe semantics: every write survives the page lifetime (relocate-
- * to-RAM), nothing is silently swallowed (phlix-tizen-094). `main.ts` now
- * delegates `probeStorage`/`inMemoryStorage` here; the names stay exported
- * there for boot's callers and the existing pins.
+ * write probe that relocates to RAM). Unification lands on the STRICTER probe
+ * semantics: a passing probe yields the REAL surface and nothing is silently
+ * swallowed (phlix-tizen-094). `main.ts` now delegates
+ * `probeStorage`/`inMemoryStorage` here; the names stay exported there for
+ * boot's callers and the existing pins.
  *
- * The returned object is a full DOM `Storage` (not the old narrowed trio) so
- * it can back the sealed ui `LocalStorageTokenStore` directly — the boot-probed
+ * The honest degrade shape (review r1 MINOR-1): the factory mints a FRESH
+ * in-memory shim on every failed call. Boot probes ONCE per cold start and
+ * threads that one surface through the token store, host rows, and failure
+ * capture, so boot-threaded writes do relocate to RAM and survive the page
+ * lifetime. Single-shot callers (the pairing mirror) get a one-call shim that
+ * dies with their closure — on hostile webviews their writes persist NOTHING,
+ * which is exactly what the pre-fix raw write lost to its `catch`, just never
+ * as a throw. Healthy-path unification is the real gain, and it is total.
+ *
+ * The returned object is a full DOM `Storage` so it can back the sealed ui
+ * `LocalStorageTokenStore` directly — on a healthy webview the boot-probed
  * store is then the SAME storage identity the token store uses
  * (phlix-tizen-025: one probed surface for tokens, host rows, and history).
  */
-export type GuardedStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 /**
  * Storage key holding the selected server base URL. Single home on purpose
@@ -29,11 +37,12 @@ export const SERVER_URL_KEY = 'phlix.serverUrl';
 /**
  * A Map-backed, full-surface `Storage` used when the real `localStorage` is
  * unavailable (a privacy-mode Tizen webview throws `SecurityError` on the mere
- * property getter) or unwritable (quota). Session-scoped: reads/writes work
- * for the lifetime of the boot, persistence across launches is honestly lost —
- * which beats the alternative, a white screen. The full surface (`length`,
- * `key`, `clear` beside the trio) is required so the shim is a drop-in `Storage`
- * for the sealed ui token store (phlix-tizen-025).
+ * property getter) or unwritable (quota). Scoped to whoever HOLDS it: boot
+ * keeps one instance for the whole page lifetime, while a single-shot caller's
+ * writes die with its closure — cross-launch persistence is honestly lost
+ * either way, which beats the alternative, a white screen. The full surface
+ * (`length`, `key`, `clear` beside the trio) is required so the shim is a
+ * drop-in `Storage` for the sealed ui token store (phlix-tizen-025).
  */
 export function inMemoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -59,9 +68,10 @@ export function inMemoryStorage(): Storage {
  * Resolve the app storage exactly once per call, never throwing. Probes the
  * real `localStorage` for BOTH read access (the getter itself) and write
  * access (a set/remove roundtrip on a reserved probe key); a throwing getter,
- * an absent object, or a failing probe relocates everything to a fresh
- * in-memory `Storage`. A healthy webview gets the REAL `localStorage` object
- * back by identity, so normal TVs keep true persistence.
+ * an absent object, or a failing probe relocates the CALL to a fresh in-memory
+ * `Storage` (which then persists nothing — see the header's honest degrade
+ * shape). A healthy webview gets the REAL `localStorage` object back by
+ * identity, so normal TVs keep true persistence.
  */
 export function createGuardedStorage(): Storage {
   try {

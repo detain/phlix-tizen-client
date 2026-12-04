@@ -161,12 +161,15 @@ function beginSession(): void {
       // stays unconditional; only the ADDRESS mirror is gated, through the
       // same sanitizeServerAddress + pushAddressHistory edge the Connect
       // writers use, so the paired base also becomes a re-seed candidate.
-      // S-tizen-22 (phlix-tizen-052/094): the write now rides the SAME
-      // guarded storage as every other writer — the shared SERVER_URL_KEY
-      // constant instead of a forked literal, and createGuardedStorage
-      // instead of raw `globalThis.localStorage`, so a hostile webview
-      // relocates the mirror to the session shim rather than losing it to
-      // the catch below.
+      // S-tizen-22 (phlix-tizen-052/094): the write now rides the SAME guarded
+      // storage helper as every other writer — the shared SERVER_URL_KEY
+      // constant instead of a forked literal, and createGuardedStorage()
+      // instead of raw `globalThis.localStorage`. Honest bound (review r1
+      // MINOR-1): on a degraded webview this call gets a FRESH one-call in-
+      // memory shim that dies with the closure — nothing persists there, the
+      // same content the pre-fix raw write lost to the `catch` below, only
+      // never as a throw. The healthy-path gain is real: ONE guarded surface,
+      // ONE key home, and a hostile webview can no longer sink the pairing.
       try {
         const address = sanitizeServerAddress(apiBase.value);
         if (address === null) {

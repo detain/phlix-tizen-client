@@ -36,6 +36,13 @@ const fakeToast = {
 // Stub the admin route builder + page main.ts pulls from @phlix/ui to assemble
 // its menu + extraRoutes; the builder returns a marker route so tests can assert it.
 const ADMIN_ROUTE = { path: '/app/admin/dashboard', name: 'admin-dashboard' };
+// S-tizen-22 fix1 (review r1 MAJOR-2, phlix-tizen-025): named so the wiring
+// pin below can read what boot CONSTRUCTED THE STORE WITH — the relay token
+// store must ride the boot-probed surface, never a second raw localStorage
+// read. S500 law holds: a `new`-constructed mock needs a function impl.
+const localStorageTokenStoreMock = vi.fn(function () {
+  return {};
+});
 // S515 — src/bootProbe.ts reuses the exported @phlix/ui probeServer; mock it so
 // boot() paths (reachable / unreachable / empty-skip) are pinned without network.
 const probeServerMock = vi.fn(async (..._args: unknown[]) => true);
@@ -64,9 +71,7 @@ vi.mock('@phlix/ui', async () => ({
   ApiClient: vi.fn(function () {
     return { get: vi.fn() };
   }),
-  LocalStorageTokenStore: vi.fn(function () {
-    return {};
-  })
+  LocalStorageTokenStore: localStorageTokenStoreMock
 }));
 
 const FAKE_HEADERS = { 'X-Phlix-Device-ID': 'dev', 'X-Phlix-Device-Type': 'samsung-tizen' };
@@ -178,6 +183,7 @@ describe('boot (Tizen renderer entry)', () => {
     secondUse.mockClear().mockReturnValue(secondApp);
     resolveHubRelayConfigMock.mockClear().mockReturnValue(null);
     openHubRelayConnectionMock.mockClear();
+    localStorageTokenStoreMock.mockClear();
     closeHubRelayConnectionMock.mockClear();
     trackPrefReset.mockClear();
     musicReset.mockClear();
@@ -559,6 +565,30 @@ describe('boot (Tizen renderer entry)', () => {
         resolveMedia: expect.any(Function)
       })
     );
+  });
+
+  it('S-tizen-22 fix1 (phlix-tizen-025): the relay token store is CONSTRUCTED WITH the boot-probed storage surface — one guarded identity, no second raw read', async () => {
+    // Review r1 MAJOR-2: pre-fix the ApiClient's LocalStorageTokenStore was
+    // built with NO backing argument — a sealed-store default that re-reads
+    // raw localStorage behind boot's back, bypassing the probe belt the rest
+    // of boot rides. The pin below is the only place the injected surface is
+    // observable; it is RED on the stripped constructor (red-first proof in
+    // the register), GREEN on the threaded one.
+    const resolved = {
+      serverId: 'srv-abc123',
+      hubBaseUrl: 'http://hub-tv:8800',
+      tokenProvider: () => 'relay-tok'
+    };
+    resolveHubRelayConfigMock.mockReturnValue(resolved);
+
+    const mod = await import('@/main');
+    await mod.boot();
+
+    // Healthy jsdom webview: the guarded probe returns the REAL surface BY
+    // IDENTITY (createGuardedStorage main.ts:203-219 belt), so boot's single
+    // probed surface is exactly the jsdom localStorage the rest of this file
+    // already drives its slots through.
+    expect(localStorageTokenStoreMock).toHaveBeenCalledWith(globalThis.localStorage);
   });
 
   it('S510: surfaces ONE transient, non-modal notice on waiting-visible and clears it on recovery', async () => {
