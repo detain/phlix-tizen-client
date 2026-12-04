@@ -1,5 +1,5 @@
 /**
- * Tizen TV client entry point and boot glue.
+ * Tizen TV client platform bridge: remote, voice and BACK-ladder wiring.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
@@ -80,6 +80,13 @@ export interface BridgePlayer {
 export interface BridgeRouter {
   push: (_to: string) => unknown;
   back: () => void;
+  /**
+   * vue-router's navigation hook (present on every real router, absent from
+   * the bridge's minimal fakes). S-tizen-46: the quality route-leave guard
+   * registers itself through this seam inside `wireTizenBridge`, beside the
+   * `qualityLayer` choke it must run — feature-detected, never assumed.
+   */
+  afterEach?: (_guard: (_to: BridgeRoute) => void) => () => void;
 }
 
 export interface BridgeRoute {
@@ -146,6 +153,58 @@ export const QUALITY_NAV_KEYS: ReadonlySet<ActionName> = new Set([
   'DOWN'
 ]);
 
+/**
+ * The bridge's OWN declared action vocabulary (phlix-tizen-095).
+ *
+ * `KeyMapping.ActionName` is a bare string alias, so the old switch's
+ * `default: break` could never be proven exhaustive — a new action added to
+ * the KEY_MAP would reach here and SILENTLY no-op forever. The two lists
+ * below + the typed classifier in `wireTizenBridge` turn that into a
+ * COMPILE-TIME tripwire: growing `BRIDGED_ACTION_NAMES` without adding the
+ * matching case fails vue-tsc on the `never` assignment, and growing the
+ * KEY_MAP with a name in neither list is caught by the census pin in
+ * `tizenBridge.test.ts` (bridged ∪ non-bridged == every immediate/repeatable
+ * name the KEY_MAP can dispatch, plus the parked DIGIT_COMMIT drain).
+ *
+ * Kept deliberately in sync with the switch's handled cases: PLAY,
+ * PLAY_PAUSE, PAUSE, STOP, FAST_FORWARD, REWIND, NEXT, VOLUME_UP,
+ * VOLUME_DOWN, MUTE, BACK, HOME, YELLOW.
+ */
+export const BRIDGED_ACTION_NAMES = [
+  'PLAY',
+  'PLAY_PAUSE',
+  'PAUSE',
+  'STOP',
+  'FAST_FORWARD',
+  'REWIND',
+  'NEXT',
+  'VOLUME_UP',
+  'VOLUME_DOWN',
+  'MUTE',
+  'BACK',
+  'HOME',
+  'YELLOW'
+] as const satisfies readonly ActionName[];
+export type BridgedActionName = (typeof BRIDGED_ACTION_NAMES)[number];
+
+/**
+ * Actions KeyMapping CAN dispatch onto the bus that the bridge intentionally
+ * does not handle — listed, not missing:
+ *  - CHANNEL_UP / CHANNEL_DOWN: live-TV zap-guard swallow (S509 keeps them
+ *    registered at the platform; a stream client has no channel to change).
+ *  - DIGIT_COMMIT: the S535 routed-digit drain is parked (S-tizen-31); the
+ *    queue is maintained, no consumer acts on the commit yet.
+ */
+export const NON_BRIDGED_ACTION_NAMES = [
+  'CHANNEL_UP',
+  'CHANNEL_DOWN',
+  'DIGIT_COMMIT'
+] as const satisfies readonly ActionName[];
+export type NonBridgedActionName = (typeof NON_BRIDGED_ACTION_NAMES)[number];
+
+const BRIDGED_ACTION_SET: ReadonlySet<ActionName> = new Set<ActionName>(BRIDGED_ACTION_NAMES);
+const NON_BRIDGED_ACTION_SET: ReadonlySet<ActionName> = new Set<ActionName>(NON_BRIDGED_ACTION_NAMES);
+
 function findQualityTrigger(): HTMLElement | null {
   if (typeof document === 'undefined') return null;
   return document.querySelector<HTMLElement>(QUALITY_TRIGGER_SELECTOR);
@@ -171,7 +230,10 @@ function findQualityTrigger(): HTMLElement | null {
  * the DOM. It CANNOT see the other way — the player/route being torn down out
  * from under an open menu (e.g. HOME), which removes the trigger with no
  * `aria-expanded` mutation to observe. That second case is handled entirely
- * separately, by a `router.afterEach` guard in `installTizenBridge` below.
+ * separately, by the `router.afterEach` guard `wireTizenBridge` registers
+ * beside its `qualityLayer` choke (S-tizen-46: the guard runs the close()
+ * choke, not a bare deactivate, so the opener the YELLOW press pushed into
+ * focus memory is popped on the way out).
  * Both paths call this same `close()`, so do not "simplify" this into a single
  * mechanism — a version that only handled one of them is exactly how the
  * ENTER-select bug (above) and the stuck-on-HOME bug were introduced.
@@ -449,6 +511,25 @@ export function wireTizenBridge(
     createFocusTrapLayer(),
     qualityLayer,
   ];
+
+  // phlix-tizen-057 — the quality route-leave guard lives HERE, beside the
+  // choke it answers to. Leaving the player route while the flyout is OPEN
+  // must run `qualityLayer.close()`, never a bare `quality.deactivate()`:
+  // the bare call skipped the focus-memory pop, so every route-leave with the
+  // menu open orphaned the opener entry the YELLOW press pushed — a phantom
+  // LIFO item a later layer-close would focus long after the viewer moved on.
+  // With the flyout already closed there is nothing to pop (popping would
+  // steal another layer's opener), so that arm keeps the bare deactivate as
+  // the idempotent flag/observer sweep. Feature-detected so the helper still
+  // wires against a fake router with no `afterEach`.
+  const removeRouteGuard =
+    typeof router.afterEach === 'function'
+      ? router.afterEach((to) => {
+          if (to?.name === 'player') return;
+          if (qualityLayer.isOpen()) qualityLayer.close();
+          else quality.deactivate();
+        })
+      : undefined;
   const findRow = back.findRow ?? activeScrolledRow;
   const snapRow = back.snapRow ?? snapRowToStart;
 
@@ -498,7 +579,20 @@ export function wireTizenBridge(
   };
 
   const handler = (action: ActionEvent): void => {
-    switch (action.key) {
+    // phlix-tizen-095 — classify against the bridge's DECLARED vocabulary
+    // before the switch. The two lists below are the census-pinned split of
+    // everything KeyMapping can dispatch here; an action in neither list
+    // (an UNKNOWN_* passthrough, or a future name nobody declared) drops
+    // exactly like the old `default: break` did — M-TIZEN-09 retired the dead
+    // KEY_MAP names (PREVIOUS, RED/GREEN/BLUE, MENU/INFO/TOOLS, the old
+    // channel spellings), so codes outside the surviving set no longer even
+    // arrive as actions. The switch then runs on the TYPED union, whose
+    // default arm is the compile-time tripwire — see the docblock on
+    // BRIDGED_ACTION_NAMES.
+    if (NON_BRIDGED_ACTION_SET.has(action.key)) return;
+    if (!BRIDGED_ACTION_SET.has(action.key)) return;
+    const bridged = action.key as BridgedActionName;
+    switch (bridged) {
       case 'PLAY':
       case 'PLAY_PAUSE':
         if (player.playing) {
@@ -582,13 +676,16 @@ export function wireTizenBridge(
         }
         break;
       }
-      default:
-        // Arrows / ENTER / keys with no consumer — not bridged. M-TIZEN-09
-        // retired the dead vocabulary at the KEY_MAP, so the codes it removed
-        // (PREVIOUS, RED/GREEN/BLUE, MENU/INFO/TOOLS, CHANNEL_*) can no longer
-        // even reach here as actions: they map to UNKNOWN_* and pass through
-        // unhandled to the webview/system.
+      default: {
+        // COMPILE-TIME tripwire (phlix-tizen-095): the switch above covers
+        // every BRIDGED_ACTION_NAMES member, so `bridged` narrows to `never`
+        // here. Grow the declared vocabulary without adding its case and the
+        // `never` assignment fails vue-tsc — the silent no-op cannot come
+        // back. Runtime-unreachable by construction.
+        const unhandled: never = bridged;
+        void unhandled;
         break;
+      }
     }
   };
 
@@ -600,6 +697,9 @@ export function wireTizenBridge(
     } else if (typeof remote.off === 'function') {
       remote.off('action', handler);
     }
+    // S-tizen-46: the route guard is part of THIS wiring's subscriptions —
+    // tear it down with the action listener, not from the outer installer.
+    removeRouteGuard?.();
   };
 }
 
@@ -655,26 +755,14 @@ export function installTizenBridge(
     { exit: options.exit }
   );
 
-  // Centralized teardown for the SECOND of the two orthogonal ways the menu
-  // goes away (see the docblock on `createDomQualityMenu` above for the
-  // first): the player/route being left, which tears the player — and its
-  // QualityMenu trigger — out from under an open menu with no `aria-expanded`
-  // transition for that observer to see. HOME (`router.push('/app')`) is the
-  // motivating case; STOP reaches it too when the player route is current
-  // (M-TIZEN-02/33: STOP backs out of the player, so this guard then tears
-  // down quality mode along with the route). A STOP fired off the player
-  // route performs no navigation, so the menu — if open — stays open and
-  // dismissible via BACK/YELLOW/rung-select as normal; this guard exists
-  // purely for route-changing exits. A single router.afterEach guard clears
-  // quality mode whenever navigation leaves the player route, so a stuck
-  // `qualityMenuActive` can never disable D-pad navigation app-wide. Guarded
-  // so the helper still works against a fake router with no afterEach in tests.
-  const removeRouteGuard =
-    typeof router.afterEach === 'function'
-      ? router.afterEach((to) => {
-          if (to?.name !== 'player') quality.deactivate();
-        })
-      : undefined;
+  // S-tizen-46 (phlix-tizen-057) — the quality route-leave guard is registered
+  // by `wireTizenBridge` above, beside the `qualityLayer` choke and the focus
+  // memory it drains: leaving the player now closes the layer through the
+  // single choke instead of bare-deactivating and orphaning the opener entry
+  // the YELLOW press pushed. Its removal rides `unwire()` with the rest of the
+  // subscriptions. The `router` local keeps its `afterEach` slice for that
+  // seam (voice below registers a SECOND guard through the same hook — the
+  // quality guard must stay the first, see the install tests' guard census).
 
   // S509 — declare the 2020+ media / channel / colour keys to the platform now
   // (app-ready; M-TIZEN-09 pruned MediaPrevious + Info from the set — dead
@@ -711,10 +799,12 @@ export function installTizenBridge(
 
   return () => {
     unwire();
-    removeRouteGuard?.();
     releaseRemoteKeys();
     releaseVoiceControl();
     // Never let the shared flag / suppression outlive the bridge itself.
+    // Safety net, not the primary route path (the guard in wireTizenBridge
+    // owns that): covers a teardown that happens while the flyout is still
+    // open. The focus-memory stack dies with the wiring scope above it.
     quality.deactivate();
     remoteManager.suppressPropagation = null;
   };

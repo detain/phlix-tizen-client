@@ -12,6 +12,8 @@ import {
   QUICK_CONNECT_SELECTOR,
   createRatingModalLayer,
   RATING_MODAL_SELECTOR,
+  BRIDGED_ACTION_NAMES,
+  NON_BRIDGED_ACTION_NAMES,
   type BridgePlayer,
   type BridgeRouter,
   type BridgeRemote,
@@ -20,7 +22,8 @@ import {
 } from '@/tizenBridge';
 import remoteManager from '@/remote/RemoteManager';
 import type { ActionEvent } from '@/remote/RemoteManager';
-import type { BackLayer, RowNode } from '@/remote/backPolicy';
+import KeyMapping from '@/remote/KeyMapping';
+import { createLayerFocusStack, type BackLayer, type RowNode } from '@/remote/backPolicy';
 import { REMOTE_KEYS } from '@/remote/registerKeys';
 import { createFocusCandidateWatcher, spatialLayer } from '@/spatial/focusCandidates';
 import type { App as VueApp } from 'vue';
@@ -1213,5 +1216,164 @@ describe('S-tizen-04 — ladder and pool confine on the same layer vocabulary', 
     watcher.destroy();
     document.body.innerHTML = '';
     expect(spatialLayer.value).toBeNull();
+  });
+});
+
+describe('S-tizen-46 — quality route guard rides the close() choke; declared action vocabulary', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    qualityMenuActive.value = false;
+    lastYellowWasLive.value = false;
+  });
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  // Same DOM the createDomQualityMenu describe builds: the trigger is the
+  // only node the real menu needs; the bare button's click is inert, and the
+  // shared flag stays the single source of truth (see the activate() body —
+  // `state.value` is what isActive/close read/write).
+  function addQualityTrigger(expanded = false): HTMLButtonElement {
+    document.body.innerHTML =
+      `<div class="quality-menu phlix-select">` +
+      `<button class="phlix-select__trigger" aria-expanded="${expanded}"></button></div>`;
+    return document.querySelector<HTMLButtonElement>('.quality-menu .phlix-select__trigger')!;
+  }
+
+  // A router carrying the vue-router afterEach seam: captures every guard in
+  // REGISTRATION ORDER and hands back one remove fn per registration.
+  function makeGuardRouter() {
+    const guards: Array<(to: BridgeRoute) => void> = [];
+    const removes: Array<ReturnType<typeof vi.fn>> = [];
+    const router = {
+      push: vi.fn(),
+      back: vi.fn(),
+      afterEach: vi.fn((guard: (to: BridgeRoute) => void) => {
+        guards.push(guard);
+        const remove = vi.fn();
+        removes.push(remove);
+        return remove;
+      })
+    };
+    return { router: router as unknown as BridgeRouter, guards, removes };
+  }
+
+  it('phlix-tizen-057: route-leave with the flyout OPEN runs qualityLayer.close() — the flag clears AND focus memory drains', () => {
+    const focusMemory = createLayerFocusStack<Element>();
+    const trigger = addQualityTrigger(false);
+    const remote = makeRemote();
+    const { router, guards, removes } = makeGuardRouter();
+    const quality = createDomQualityMenu();
+    const unwire = wireTizenBridge(remote, makePlayer(), router, playerRoute, quality, { focusMemory });
+
+    // The guard is registered BY THE WIRING (moved out of installTizenBridge):
+    // exactly one afterEach here — voice is the install layer's business.
+    expect(guards).toHaveLength(1);
+
+    // YELLOW on the player route: opener pushed, menu opened.
+    trigger.focus();
+    remote.fire({ key: 'YELLOW' });
+    expect(lastYellowWasLive.value).toBe(true);
+    expect(qualityMenuActive.value).toBe(true);
+
+    // Navigation leaves the player route. The OLD install guard bare-
+    // deactivated — the opener stayed orphaned in focus memory (the phantom
+    // LIFO entry). The guard now runs the close() choke: flag down AND the
+    // stack drained.
+    guards[0]({ name: 'home' });
+    expect(qualityMenuActive.value).toBe(false);
+    expect(focusMemory.pop()).toBeNull();
+
+    // Staying ON the player route answers nothing.
+    remote.fire({ key: 'YELLOW' });
+    expect(qualityMenuActive.value).toBe(true);
+    guards[0]({ name: 'player' });
+    expect(qualityMenuActive.value).toBe(true);
+
+    // Teardown removes the guard with the rest of the subscriptions.
+    unwire();
+    expect(removes[0]).toHaveBeenCalledTimes(1);
+    expect(remote.unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('phlix-tizen-057: closed-flyout route-leave keeps the bare deactivate (no foreign pop), and an already-closed stack pops null', () => {
+    const focusMemory = createLayerFocusStack<Element>();
+    // Push an opener that belongs to ANOTHER layer — the guard's inactive arm
+    // must not steal it.
+    const foreign = document.createElement('button');
+    focusMemory.push(foreign);
+    const remote = makeRemote();
+    const { router, guards } = makeGuardRouter();
+    const quality = makeQuality({ available: true, active: false });
+    wireTizenBridge(remote, makePlayer(), router, playerRoute, quality, { focusMemory });
+
+    guards[0]({ name: 'home' });
+    expect(quality.deactivate).toHaveBeenCalledTimes(1);
+    expect(quality.activate).not.toHaveBeenCalled();
+    expect(focusMemory.pop()).toBe(foreign);
+  });
+
+  it('phlix-tizen-057: a fake router without afterEach still wires (feature-detect)', () => {
+    const remote = makeRemote();
+    const unwire = wireTizenBridge(remote, makePlayer(), makeRouter(), browseRoute, createDomQualityMenu());
+    expect(() => unwire()).not.toThrow();
+  });
+
+  it('phlix-tizen-095: BRIDGED ∪ NON_BRIDGED is the exact census of dispatchable KeyMapping actions', () => {
+    const reachable = new Set<string>();
+    for (const name of Object.values(KeyMapping.KEY_MAP)) {
+      if (KeyMapping.isImmediate(name) || KeyMapping.isRepeatable(name)) reachable.add(name);
+    }
+    // DIGIT_COMMIT is synthesized by the routed-digit drain, never mapped.
+    reachable.add(KeyMapping.DIGIT_COMMIT);
+    expect([...reachable].sort()).toEqual(
+      [...BRIDGED_ACTION_NAMES, ...NON_BRIDGED_ACTION_NAMES].sort()
+    );
+    // The handled set stays EXACTLY the switch's thirteen cases, no dupes.
+    expect(BRIDGED_ACTION_NAMES).toHaveLength(13);
+    expect(new Set<string>(BRIDGED_ACTION_NAMES).size).toBe(13);
+    expect(new Set<string>(NON_BRIDGED_ACTION_NAMES).size).toBe(NON_BRIDGED_ACTION_NAMES.length);
+    // Disjoint: no name is both bridged and declared non-bridged.
+    const overlap = BRIDGED_ACTION_NAMES.filter((name) =>
+      (NON_BRIDGED_ACTION_NAMES as readonly string[]).includes(name)
+    );
+    expect(overlap).toEqual([]);
+  });
+
+  it('phlix-tizen-095: the declared non-bridged actions are observed no-ops at the bridge', () => {
+    const remote = makeRemote();
+    const player = makePlayer();
+    const quality = makeQuality({ available: true });
+    const { router } = makeGuardRouter();
+    wireTizenBridge(remote, player, router, playerRoute, quality);
+
+    remote.fire({ key: 'CHANNEL_UP' });
+    remote.fire({ key: 'CHANNEL_DOWN' });
+    remote.fire({ key: 'DIGIT_COMMIT' });
+
+    expect(player.play).not.toHaveBeenCalled();
+    expect(player.pause).not.toHaveBeenCalled();
+    expect(player.closePlayer).not.toHaveBeenCalled();
+    expect(player.seekBy).not.toHaveBeenCalled();
+    expect(player.setVolume).not.toHaveBeenCalled();
+    expect(player.toggleMute).not.toHaveBeenCalled();
+    expect(player.next).not.toHaveBeenCalled();
+    expect(quality.activate).not.toHaveBeenCalled();
+    expect(quality.deactivate).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.back).not.toHaveBeenCalled();
+    expect(qualityMenuActive.value).toBe(false);
+  });
+
+  it('phlix-tizen-095: a name outside BOTH declared lists drops like the old default:break (runtime behavior unchanged)', () => {
+    const remote = makeRemote();
+    const player = makePlayer();
+    wireTizenBridge(remote, player, makeRouter(), playerRoute, makeQuality());
+    remote.fire({ key: 'SOME_FUTURE_ACTION' });
+    expect(player.play).not.toHaveBeenCalled();
+    expect(player.pause).not.toHaveBeenCalled();
+    // The bridge still answers its declared vocabulary after the drop.
+    remote.fire({ key: 'MUTE' });
+    expect(player.toggleMute).toHaveBeenCalledTimes(1);
   });
 });
