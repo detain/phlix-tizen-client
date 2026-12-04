@@ -14,6 +14,16 @@
          are recorded in the CSP block comment there — narrowing this row
          first would break the product's premise, not the attack. -->
     <access origin="*" subdomains="*"></access>
+    <!-- TIZEN-017 (S-tizen-14): the row below is an install gate, not a
+         runtime claim — required_version is a Tizen platform version and this
+         repo refuses to map platform versions to engine versions (fabricated
+         mappings are forbidden). The conscious reconciliation of this install
+         floor with the engine contract — accepted gap, no raise (owner-visible
+         store-compat), co-rotation law for any future change — is the decision
+         record in docs/runtime-floor.md; read it before touching this row, and
+         keep app/config.xml + package/config.xml byte-equal (T-02 mirror).
+         The claim-side trio (tests/unit/distApiFloor.test.ts L1/L2) pins this
+         row engine-silent and its value literal in lockstep with that doc. -->
     <tizen:application id="phlix.app.phlixtizen"
                        package="phlix"
                        required_version="6.5"/>

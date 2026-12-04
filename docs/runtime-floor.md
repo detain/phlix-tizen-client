@@ -31,13 +31,57 @@ history; history is the appendix's job.
 | Artifact | It says | What it actually controls |
 |---|---|---|
 | `vite.config.ts` `build.target: 'chrome100'` | "build target chrome100" (README) | esbuild **syntax ceiling** only: lowers nothing Chrome 100 already has. It never polyfills nor forbids **runtime APIs**, and it passes ≥85 syntax through unlowered. |
-| `app/config.xml` `required_version="6.5"` | Tizen platform floor for install | A **Tizen platform version**, not a Chromium version. This repo has never established (and does not fabricate) a Tizen↔Chromium mapping table for 6.5-era webviews. |
+| `app/config.xml` `required_version="6.5"` | Tizen platform floor for install | A **Tizen platform version**, not a Chromium version. This repo has never established (and does not fabricate) a Tizen↔Chromium mapping table for 6.5-era webviews. The admission gap that leaves — install floor below engine floor — is adjudicated, not ignored: see the decision record below. |
 | `src/polyfills.ts` header | field includes "older Samsung Tizen webviews (pre-Chrome 98)" | Honest field intel — the population the ≥ 85 contract is sized for. |
 
 The enforceable contract is therefore code-level: **what the shipped bundle
 actually calls**, pinned by census below. Chromium ≥ 85 sits below every webview
 the repo has ever admitted to fielding support for, and above the 2020-era
 engines the dist provably does not use.
+
+## Decision record — the install floor vs. the engine floor (TIZEN-017)
+
+The manifest's install gate — `app/config.xml` `required_version="6.5"`,
+mirrored byte-equal into `package/config.xml` — and this contract's engine
+floor (Chromium ≥ 85) are **different axes**. Their relationship was stated
+only by refusal to map; it is adjudicated here so the admission is conscious,
+not a silent divergence.
+
+1. **What each controls.** `required_version` is a Tizen *platform* version:
+   the minimum OS release under which the store/sideload path will install the
+   widget. Chromium ≥ 85 is a *runtime engine* contract on the shipped bytes,
+   enforced by the censuses below and the tripwire. This repo has never
+   measured a Tizen↔Chromium mapping and does not fabricate one, so no
+   arithmetic between the two lines exists here to raise or lower anything —
+   the manifest stays engine-silent (distApiFloor claim-side L1) and the value
+   stays the pinned literal.
+2. **The admitted gap is accepted knowingly.** 6.5-era field devices are
+   plausibly pre-85 (the finding's 79-era intel is vendor-side and unverified
+   here, exactly why the mapping law exists). Such a device installs and does
+   not run: the entry chunk hard-stops on its first logical-assignment token —
+   a deterministic parse halt showing nothing past the HTML/CSS shell, never
+   silent misbehavior or a security-degraded render. The floor law
+   (polyfills, guard twins, inert pins, the `[data-tv] :focus` fallback) is
+   load-bearing precisely for the *supported* population — engines ≥ 85 that
+   the manifest admits with room to spare — and the contract never promised
+   the install gate would enforce it.
+3. **Why no raise in this step (the decision).** Raising the install floor is
+   an owner-visible store-compatibility change: it retroactively strands
+   admitted lower-firmware installs. Worse, any raised value would itself be
+   an implicit engine claim — "platform N installs" only reads as "≥ 85" if the
+   candidate's minimum engine is *known* to clear the floor, and asserting that
+   knowledge unpinned is precisely the fabricated mapping L2 exists to redden.
+   The shipped alternative is therefore the docs decision record you are
+   reading: the pair stays byte-equal at 6.5, the manifest gains a pointer
+   comment beside the row, and the gap becomes documented adjudication.
+4. **Co-rotation law for any future raise.** A raise is admissible only with
+   all of, in one attributed change: (a) measured or vendor-authoritative
+   evidence that the candidate platform value's minimum engine clears ≥ 85;
+   (b) an owner ruling on the store-compatibility effect; (c) rotation of the
+   `tests/unit/distApiFloor.test.ts` L1 literal pin, the README
+   `required_version` mentions, the caliber mirrors (AGENTS.md/CLAUDE.md), this
+   table's row, and a dated Appendix A entry. A lone edit to either
+   `config.xml` is prevented by the claim-side trio that already governs it.
 
 ## Measured census
 
@@ -166,3 +210,4 @@ appendix before touching any pin.
 | v1.0.2 wave (`b1e9d07`) | `color-mix()` | 49→**51** (14→15 probes, 35→36 sites; zero unguarded retained). | Re-measured at the ui v1.0.2 vendored bytes; guard-completeness machine walk still passes — every site keeps its plain-color twin. |
 | v1.0.2-era re-adjudication (`c51b20e`) | `Error(msg,{cause})` | Re-adjudicated to **2** live sites as shipped (hls chunk + the SyncPlay REST timeout error, the latter added with ESLint 10 `preserve-caught-error`). | Count pin kept=2 (hls chunk = 1); the second site is the REST timeout — a shape the degradation law covers. |
 | 2026-12-03 (S-tizen-06) | whole document re-stamp at #v1.0.3 | 161 JS chunks / 7 CSS files (was 97 at the last stamp). Every pinned figure re-grepped from the committed bytes and HELD: CSS 155 / 43 / 36 / 7 / 1 / 7 / 51 (15+36); JS `.at` 3, randomUUID entry 6 + Menu 1 + hls 1 with discriminator=1 — the Menu call is still unguarded upstream at the #v1.0.3 pin — hasOwn 3 (`pinia-` chunk), structuredClone 2 (guards only), toSorted-class 2+2+2 in the single `Icon-*` host, findLast 4 / findLastIndex 2, Error-cause 2, static 0, BigInt 0, brand-check 0, polyfills-first import, `[data-tv] :focus` hard-assert present. | `git ls-files package/assets` census + targeted `distApiFloor.test.ts` run at master `dc6f401`. |
+| 2026-12-04 (S-tizen-14 / TIZEN-017) | no figure moved — section added | "Decision record — the install floor vs. the engine floor": adjudicates the manifest's `required_version="6.5"` admission against the ≥ 85 contract (accepted gap; no raise — owner-visible store-compat and an unmapped value would be a fabricated engine claim; co-rotation law for any future raise). The triangulation table's `config.xml` cell gained its pointer; the manifest pair gained a pointer comment beside the row (engine-silent per L1). | Review finding phlix-tizen-017; step S-tizen-14; claim-side trio `distApiFloor.test.ts` L1/L2/L3 unchanged and re-run green. |
