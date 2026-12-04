@@ -42,7 +42,7 @@ import { useTrackPreferenceStore } from './stores/useTrackPreferenceStore';
 import { useMusicStore } from './stores/useMusicStore';
 import { applySyncPlaySocketHint } from './syncplaySocketHint';
 import { wirePendingPlayMediaDispatcher } from './syncplayDispatch';
-import { buildTelemetryDeps, getConsent, startTelemetry } from './telemetry';
+import { buildTelemetryDeps, getConsent, rebindTelemetry, startTelemetry, stopTelemetry } from './telemetry';
 import SpatialNavHost from './SpatialNavHost.vue';
 import ActionToastOverlay from './components/ActionToastOverlay.vue';
 import QuickConnectPanel from './quickconnect/QuickConnectPanel.vue';
@@ -595,6 +595,14 @@ export async function boot(fetchImpl?: typeof fetch): Promise<void> {
             relayBase = address;
             rewireRelayConsumer();
           }
+          // S-tizen-10 (phlix-tizen-011) — the heartbeat transport is frozen to
+          // whatever base it was built for, so it follows the SAME connection
+          // law: a switch (or a first Connect after a boot-empty opt-in) rebinds
+          // the sender onto the live base; an already-correct binding is a no-op.
+          // Outside the relayBase guard on purpose — the boot-started sender is
+          // annotated and self-dedupes, and a card-started sender (no base
+          // claim) MUST be rebuilt here or its ticks keep hitting the old base.
+          rebindTelemetry({ storage, baseUrl: address });
         } else {
         // Clearing the slot must clear the hint too — a stale wsUrl would
         // keep the bundle dialing the abandoned server.
@@ -604,6 +612,11 @@ export async function boot(fetchImpl?: typeof fetch): Promise<void> {
         relayBase = '';
         relayTeardown?.();
         relayTeardown = null;
+        // S-tizen-10 — same law for the heartbeat: with no base, no transport
+        // may keep dialing the abandoned server. stopTelemetry tears the sender
+        // down regardless of consent (the card re-arms a fresh opt-in itself);
+        // a later Connect rebinds from the live base.
+        stopTelemetry();
       }
       } catch {
         // Persistence failed; the in-memory session value still drives this run.
@@ -768,7 +781,10 @@ export async function boot(fetchImpl?: typeof fetch): Promise<void> {
   // itself. The bounded payload + swallow-all live entirely in ./telemetry.
   createApp(TelemetryConsent).use(pinia).mount('#phlix-telemetry-consent');
   if (apiBase && getConsent(storage)) {
-    startTelemetry(buildTelemetryDeps({ storage, baseUrl: apiBase }));
+    // S-tizen-10: the boot base is passed as a binding ANNOTATION (the deps
+    // already carry it) so rebindTelemetry recognises this sender as live-on-
+    // that-base and a Connect to the same address is a no-op.
+    startTelemetry(buildTelemetryDeps({ storage, baseUrl: apiBase }), apiBase);
   }
 
   // S523 AD-21 — mount the idle screensaver overlay as a SIXTH root app sharing

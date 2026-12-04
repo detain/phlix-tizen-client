@@ -138,10 +138,16 @@ vi.mock('@/SpatialNavHost.vue', () => ({ default: { name: 'SpatialNavHost' } }))
 // echoes its input so the start call is observable without real timers/network.
 const getConsentMock = vi.fn(() => false);
 const startTelemetryMock = vi.fn();
+// S-tizen-10 — the connection watcher now drives the rebind lane too; fake the
+// two extra exports so main.ts imports resolve and the calls are observable.
+const rebindTelemetryMock = vi.fn();
+const stopTelemetryMock = vi.fn();
 vi.mock('@/telemetry', () => ({
   getConsent: (...a: unknown[]) => getConsentMock(...(a as [])),
   startTelemetry: (...a: unknown[]) => startTelemetryMock(...(a as [])),
   buildTelemetryDeps: vi.fn((x: unknown) => x),
+  rebindTelemetry: (...a: unknown[]) => rebindTelemetryMock(...(a as [])),
+  stopTelemetry: (...a: unknown[]) => stopTelemetryMock(...(a as [])),
 }));
 
 // Second-app (createApp) mock — chainable use().use().mount().
@@ -1033,6 +1039,8 @@ describe('S521 telemetry consent gate (AD-27)', () => {
     probeServerMock.mockReset().mockImplementation(async () => true);
     getConsentMock.mockReset().mockReturnValue(false);
     startTelemetryMock.mockClear();
+    rebindTelemetryMock.mockClear();
+    stopTelemetryMock.mockClear();
     globalThis.localStorage.clear();
   });
 
@@ -1070,6 +1078,31 @@ describe('S521 telemetry consent gate (AD-27)', () => {
     const mod = await import('@/main');
     await mod.boot();
     expect(startTelemetryMock).not.toHaveBeenCalled();
+  });
+
+  it('S-tizen-10: Connect rebinds the heartbeat onto the chosen base; clearing stops it; a refused scheme touches neither lane', async () => {
+    vi.stubEnv('VITE_PHLIX_SERVER_URL', '');
+    const mod = await import('@/main');
+    await mod.boot();
+    const cfg = createPhlixApp.mock.calls.at(-1)?.[0] as {
+      onConnectionChange: (url: string | null) => void;
+    };
+    cfg.onConnectionChange('http://chosen-tv:8096');
+    expect(rebindTelemetryMock).toHaveBeenCalledTimes(1);
+    const bound = rebindTelemetryMock.mock.calls[0][0] as { baseUrl: string };
+    expect(bound.baseUrl).toBe('http://chosen-tv:8096');
+    expect(stopTelemetryMock).not.toHaveBeenCalled();
+    // A disconnect stops the sender (no base, no dialing) without a rebind.
+    cfg.onConnectionChange(null);
+    expect(stopTelemetryMock).toHaveBeenCalledTimes(1);
+    expect(rebindTelemetryMock).toHaveBeenCalledTimes(1);
+    // M-TIZEN-07 boundary held for telemetry too: a poisoned scheme returns
+    // before persistence, so it must not reach either telemetry lane.
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    cfg.onConnectionChange('javascript:alert(document.cookie)');
+    warnSpy.mockRestore();
+    expect(rebindTelemetryMock).toHaveBeenCalledTimes(1);
+    expect(stopTelemetryMock).toHaveBeenCalledTimes(1);
   });
 });
 

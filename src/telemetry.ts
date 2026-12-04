@@ -197,14 +197,29 @@ export function createHeartbeat(deps: TelemetryDeps): TelemetryHandle {
 let controller: TelemetryHandle | null = null;
 
 /**
+ * The server base the LIVE controller's transport was built against, or null
+ * when the starter could not annotate it (the consent card builds its own deps
+ * and starts without a base claim). phlix-tizen-011: the heartbeat transport is
+ * constructed from a base, so the module must remember WHICH base is live or a
+ * Connect re-point could not tell "already bound here" from "bound elsewhere".
+ */
+let controllerBase: string | null = null;
+
+/**
  * Boot/UI entry point: start the hourly heartbeat timer IF consent is on.
  * Idempotent — a second call while running is a no-op, so there is exactly one
  * sender across the app. It is always safe to call: a stopped handle whose tick
  * re-checks consent means a not-yet-consented boot simply never sends.
+ *
+ * `baseUrl` is the OPTIONAL binding annotation (S-tizen-10): boot passes the
+ * base its deps were built for so {@link rebindTelemetry} recognizes it; the
+ * consent card omits it, and the next connection change rebuilds that sender
+ * onto the live base — the safe direction for a base the module cannot name.
  */
-export function startTelemetry(deps: TelemetryDeps): TelemetryHandle {
+export function startTelemetry(deps: TelemetryDeps, baseUrl: string | null = null): TelemetryHandle {
   if (controller) return controller;
   controller = createHeartbeat(deps);
+  controllerBase = baseUrl;
   controller.start();
   return controller;
 }
@@ -213,11 +228,56 @@ export function startTelemetry(deps: TelemetryDeps): TelemetryHandle {
 export function stopTelemetry(): void {
   controller?.stop();
   controller = null;
+  controllerBase = null;
+}
+
+/**
+ * The production deps shape WITHOUT a pre-built transport — the same input
+ * {@link buildTelemetryDeps} takes, re-used by the boot glue and the connection
+ * watcher so neither ever hand-assembles `TelemetryDeps`.
+ */
+export interface TelemetryBaseInput {
+  storage: ConsentStorage;
+  baseUrl: string;
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * Bring the heartbeat sender in line with the app's CURRENT server base — the
+ * single rebind lane every connection change runs through (phlix-tizen-011).
+ *
+ * Before this seam, the transport was frozen at the boot base: a Connect
+ * re-point kept POSTing `instance_id` to the abandoned server for the whole
+ * session, and a boot with an EMPTY base plus consent granted on a prior launch
+ * never started at all once Connect landed (single start lane). The rules, in
+ * the privacy-first order the module already keeps:
+ *
+ *   - no base OR consent off  ⇒ any running sender is torn down and NOTHING is
+ *     constructed (default-OFF stands; an unhosted install never dials);
+ *   - same base already live  ⇒ no-op — one sender, no timer churn;
+ *   - a different base        ⇒ the old handle is stopped (its tick latches
+ *     dead) and a fresh sender is armed against the new base.
+ *
+ * The 24h throttle stamp is base-AGNOSTIC storage on purpose: a rebind must not
+ * manufacture a second send inside the window it already spent — the cadence is
+ * per device, not per server.
+ *
+ * Returns the live handle, or null when nothing is (or may be) running.
+ */
+export function rebindTelemetry(input: TelemetryBaseInput): TelemetryHandle | null {
+  if (!input.baseUrl || !getConsent(input.storage)) {
+    stopTelemetry();
+    return null;
+  }
+  if (controller && controllerBase === input.baseUrl) return controller;
+  stopTelemetry();
+  return startTelemetry(buildTelemetryDeps(input), input.baseUrl);
 }
 
 /** Test seam: drop the singleton between cases. Not used by the app. */
 export function __resetTelemetryForTests(): void {
   controller = null;
+  controllerBase = null;
 }
 
 /**

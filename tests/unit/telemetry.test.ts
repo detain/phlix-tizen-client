@@ -3,12 +3,14 @@
  * test (the seam test is TelemetryConsent.test.ts): it pins that nothing POSTs
  * before an explicit opt-in, the bounded zero-PII payload shape, the stable
  * install identity, the hourly-tick / 24h-throttle cadence, and that EVERY
- * failure is swallowed without a throw or an app-facing effect.
+ * failure is swallowed without a throw or an app-facing effect. S-tizen-10
+ * (phlix-tizen-011) adds the rebind lane: a connection change re-points the
+ * transport (or starts a late base) instead of dialing the boot server forever.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   buildHeartbeatPayload,
   buildTelemetryDeps,
@@ -19,6 +21,7 @@ import {
   HEARTBEAT_MIN_INTERVAL_MS,
   HEARTBEAT_TICK_MS,
   LAST_SENT_KEY,
+  rebindTelemetry,
   setConsent,
   startTelemetry,
   stopTelemetry,
@@ -27,12 +30,18 @@ import {
   type TelemetryDeps,
 } from '@/telemetry';
 
-// The ApiClient the transport builder constructs — a bare fake so buildTelemetryDeps
-// can run without a network. The heartbeat itself is exercised with an injected
-// transport, never this one.
+// The ApiClient the transport builder constructs — a fake that RECORDS every
+// construction (base + post spy) so the rebind lane is observable: rebind
+// correctness is exactly "which transport was built, onto what base". Algorithm
+// tests keep using an injected FakeTransport and never read this registry.
+const uiMocks = vi.hoisted(() => ({
+  clients: [] as { baseUrl: string; post: ReturnType<typeof vi.fn> }[],
+}));
 vi.mock('@phlix/ui', () => ({
-  ApiClient: vi.fn(function () {
-    return { post: vi.fn() };
+  ApiClient: vi.fn(function (options: { baseUrl: string }) {
+    const post = vi.fn();
+    uiMocks.clients.push({ baseUrl: options.baseUrl, post });
+    return { post };
   }),
 }));
 
@@ -255,5 +264,116 @@ describe('telemetry — module singleton is idempotent and withdrawal-honest', (
     expect((second.transport as FakeTransport).count).toBe(0);
     stopTelemetry();
     __resetTelemetryForTests();
+  });
+});
+
+// S-tizen-10 (phlix-tizen-011) — the rebind lane. The heartbeat transport is
+// built FROM a base, so a connection change must re-point (or late-start, or
+// stop) the sender instead of letting it dial the boot server forever. These
+// cases drive rebindTelemetry with the recording ApiClient fake: the law under
+// test is exactly WHICH transport gets constructed and who is allowed to POST.
+describe('telemetry — base rebind + late-base start (phlix-tizen-011)', () => {
+  beforeEach(() => {
+    __resetTelemetryForTests();
+    uiMocks.clients.length = 0;
+  });
+  afterEach(() => {
+    stopTelemetry(); // tears the real hourly timer down — never leak it
+    __resetTelemetryForTests();
+    uiMocks.clients.length = 0;
+  });
+
+  it('guard order: consent-off rebind tears down and constructs NOTHING; an empty base likewise', async () => {
+    const s = new FakeStorage();
+    // Consent ON + a base first, so a running sender exists to be torn down.
+    s.setItem(CONSENT_KEY, 'true');
+    const live = rebindTelemetry({ storage: s, baseUrl: 'http://server-a:8096' });
+    expect(live).not.toBeNull();
+    // Withdraw consent mid-session: the rebind lane must stop, not keep dialing.
+    s.setItem(CONSENT_KEY, 'false');
+    expect(rebindTelemetry({ storage: s, baseUrl: 'http://server-a:8096' })).toBeNull();
+    expect(uiMocks.clients).toHaveLength(1); // no NEW transport was built
+    await live?.tick(); // the torn-down handle latches dead
+    expect(uiMocks.clients[0].post).not.toHaveBeenCalled();
+    // Consent ON but no base: still nothing to start, nothing to stop.
+    expect(rebindTelemetry({ storage: s, baseUrl: '' })).toBeNull();
+    expect(uiMocks.clients).toHaveLength(1);
+  });
+
+  it('late-base start: boot-empty + prior consent arms the sender when Connect lands', async () => {
+    const s = new FakeStorage();
+    s.setItem(CONSENT_KEY, 'true');
+    // Boot scenario: empty base → the single start lane used to be dead forever.
+    expect(rebindTelemetry({ storage: s, baseUrl: '' })).toBeNull();
+    expect(uiMocks.clients).toHaveLength(0); // guard precedes construction
+    const handle = rebindTelemetry({ storage: s, baseUrl: 'http://server-a:8096' });
+    expect(handle).not.toBeNull();
+    await handle?.tick();
+    expect(uiMocks.clients).toHaveLength(1);
+    expect(uiMocks.clients[0].baseUrl).toBe('http://server-a:8096');
+    expect(uiMocks.clients[0].post).toHaveBeenCalledTimes(1);
+    expect(uiMocks.clients[0].post.mock.calls[0][0]).toBe('/api/v1/telemetry/heartbeat');
+  });
+
+  it('switch rebinds: the abandoned base sees ZERO posts, the new base sees the send', async () => {
+    const s = new FakeStorage();
+    s.setItem(CONSENT_KEY, 'true');
+    const hA = rebindTelemetry({ storage: s, baseUrl: 'http://server-a:8096' });
+    const hB = rebindTelemetry({ storage: s, baseUrl: 'http://server-b:8096' });
+    expect(hB).not.toBe(hA); // a fresh handle, the old one stopped for good
+    await hA?.tick(); // phantom tick on the retired handle
+    expect(uiMocks.clients[0].post).not.toHaveBeenCalled();
+    await hB?.tick();
+    expect(uiMocks.clients).toHaveLength(2);
+    expect(uiMocks.clients[1].baseUrl).toBe('http://server-b:8096');
+    expect(uiMocks.clients[1].post).toHaveBeenCalledTimes(1);
+    expect(uiMocks.clients[0].post).not.toHaveBeenCalled();
+  });
+
+  it('same-base connect is a no-op — one handle, one transport, no timer churn', async () => {
+    const s = new FakeStorage();
+    s.setItem(CONSENT_KEY, 'true');
+    const h1 = rebindTelemetry({ storage: s, baseUrl: 'http://server-a:8096' });
+    const h2 = rebindTelemetry({ storage: s, baseUrl: 'http://server-a:8096' });
+    expect(h2).toBe(h1);
+    expect(uiMocks.clients).toHaveLength(1);
+  });
+
+  it('a boot-annotated startTelemetry is recognized by the rebind lane (no rebuild)', async () => {
+    const s = new FakeStorage();
+    s.setItem(CONSENT_KEY, 'true');
+    // Boot path: startTelemetry annotated with the boot base.
+    const booted = startTelemetry(buildTelemetryDeps({ storage: s, baseUrl: 'http://server-a:8096' }), 'http://server-a:8096');
+    expect(uiMocks.clients).toHaveLength(1);
+    // Connect to the SAME base: recognized, not rebuilt (the no-op contract).
+    expect(rebindTelemetry({ storage: s, baseUrl: 'http://server-a:8096' })).toBe(booted);
+    expect(uiMocks.clients).toHaveLength(1);
+    // Connect elsewhere: exactly one rebuild onto the new base.
+    const moved = rebindTelemetry({ storage: s, baseUrl: 'http://server-b:8096' });
+    expect(moved).not.toBe(booted);
+    expect(uiMocks.clients).toHaveLength(2);
+    expect(uiMocks.clients[1].baseUrl).toBe('http://server-b:8096');
+  });
+
+  it('base cleared stops the sender — the retired transport never POSTs again', async () => {
+    const s = new FakeStorage();
+    s.setItem(CONSENT_KEY, 'true');
+    const live = rebindTelemetry({ storage: s, baseUrl: 'http://server-a:8096' });
+    expect(rebindTelemetry({ storage: s, baseUrl: '' })).toBeNull();
+    await live?.tick();
+    expect(uiMocks.clients[0].post).not.toHaveBeenCalled();
+    expect(uiMocks.clients).toHaveLength(1); // clearing never constructs
+  });
+
+  it('the 24h throttle is BASE-AGNOSTIC — a mid-window rebind cannot mint a second send', async () => {
+    const s = new FakeStorage();
+    s.setItem(CONSENT_KEY, 'true');
+    const hA = rebindTelemetry({ storage: s, baseUrl: 'http://server-a:8096' });
+    await hA?.tick(); // real-clock send advances the stamp to ~now
+    expect(uiMocks.clients[0].post).toHaveBeenCalledTimes(1);
+    const hB = rebindTelemetry({ storage: s, baseUrl: 'http://server-b:8096' });
+    await hB?.tick();
+    expect(uiMocks.clients).toHaveLength(2); // transport built for the new base…
+    expect(uiMocks.clients[1].post).not.toHaveBeenCalled(); // …but the spent window holds
   });
 });
