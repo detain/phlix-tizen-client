@@ -42,7 +42,7 @@ engines the dist provably does not use.
 ## Decision record — the install floor vs. the engine floor (TIZEN-017)
 
 The manifest's install gate — `app/config.xml` `required_version="6.5"`,
-mirrored byte-equal into `package/config.xml` — and this contract's engine
+mirrored into `package/config.xml` byte-equal except the single T-02 mirror stamp line — and this contract's engine
 floor (Chromium ≥ 85) are **different axes**. Their relationship was stated
 only by refusal to map; it is adjudicated here so the admission is conscious,
 not a silent divergence.
@@ -72,7 +72,7 @@ not a silent divergence.
    candidate's minimum engine is *known* to clear the floor, and asserting that
    knowledge unpinned is precisely the fabricated mapping L2 exists to redden.
    The shipped alternative is therefore the docs decision record you are
-   reading: the pair stays byte-equal at 6.5, the manifest gains a pointer
+   reading: the pair stays byte-equal at 6.5 except the single T-02 mirror stamp line, the manifest gains a pointer
    comment beside the row, and the gap becomes documented adjudication.
 4. **Co-rotation law for any future raise.** A raise is admissible only with
    all of, in one attributed change: (a) measured or vendor-authoritative
