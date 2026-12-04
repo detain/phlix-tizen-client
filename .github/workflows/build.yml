@@ -81,9 +81,28 @@ jobs:
         # This is UNSIGNED — Tizen Studio / the `tizen` CLI must re-sign it with
         # author + distributor certs before a retail TV will install it. It is
         # published as the build artifact for inspection / dev-signing.
+        # phlix-tizen-067 (S-tizen-55): the archive is now byte-reproducible.
+        # `npm run package` assembles package/ with cp -r (scripts/package.js),
+        # which gives every file a fresh build-time mtime, and info-zip's `zip`
+        # stores those mtimes plus the raw readdir traversal order — so two
+        # rebuilds of identical sources used to publish different .wgt bytes,
+        # and the release-body sha256 (review m26) only ever certified the
+        # transport integrity of its own CI run. Here every entry is touched
+        # to 1980-01-01 00:00 (the earliest instant a zip DOS header can hold)
+        # and zipped from an LC_ALL=C-sorted explicit name list (directories
+        # keep their trailing slash, so the entry set is unchanged from the old
+        # `zip -r` — only the order is now deterministic). package/ holds files
+        # and directories only (the freshness gate above pins its content to
+        # the committed tree, which carries no symlinks). The per-build
+        # build-info.json drop stays at the zip root for the release facts
+        # step, so the identity law is: same commit rebuilds byte-for-byte; a
+        # new commit changes the stamped token, and with it the sha256, by
+        # design. Cross-toolchain equality is NOT claimed — the identity claim
+        # stands on post-merge CI observation, not an in-lane assertion.
         run: |
           cd package
-          zip -r -X ../phlix-tizen-unsigned.wgt .
+          find . -mindepth 1 -exec touch -h -t 198001010000 {} +
+          { find . -mindepth 1 -type d -printf '%p/\n'; find . -mindepth 1 -type f -printf '%p\n'; } | LC_ALL=C sort | zip -X ../phlix-tizen-unsigned.wgt -@
 
       - name: Upload widget artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
