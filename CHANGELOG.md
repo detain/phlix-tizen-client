@@ -34,6 +34,500 @@ ledger accepts deliberately:
 
 ## [Unreleased]
 
+### Changed — docs: runtime-floor and ui-port-divergence ledgers re-stamped at the #v1.0.3 pin, history split into appendices — 2026-12-03
+
+- `docs/runtime-floor.md`: re-stamped the current anchor from the vite-8-era "97 JS chunks" text to the measured #v1.0.3 pin era — 161 JS chunks + 7 CSS files at master `dc6f401` (2026-12-03 re-count), pins `@phlix/ui#v1.0.3` / contracts `#v0.5.8` / syncplay `#v0.1.8`; the randomUUID row's "still unguarded upstream at #v0.99.26" stamp re-attested at #v1.0.3 (discriminator still count=1); focus-visible/color-mix wave trails (154→155 at v0.99.28; 49→51 at v1.0.2 `b1e9d07`) now carried as dated log rows, not table prose. Readability restructure (phlix-tizen-026): the ~90-word lead split into short Current-anchor/Reading sentences; every 150–180-word run-on census cell (randomUUID, Object.hasOwn, Error-cause, CSS intro) reduced to one current claim with history moved verbatim into a new "Appendix A — Re-measurement log" (15 dated rows: baseline `1d37585` through this re-stamp; RT-107 adjudication kept in full; parse-level figures explicitly labeled baseline-era under their inequality pins).
+
+- `docs/ui-port-divergence.md`: re-stamped "as of the pin at time of writing, v0.99.27" headers to the current `#v1.0.3` era; carrier block re-grepped from the committed bytes at master `dc6f401` — entry `index-BbqAfOpJ.js` / entry CSS `index-iMM2uDR9.css`, SyncPlayModal rotated `ClJp4uF_`→`CTCQA-m5`, music `new Audio` now the standalone `MusicAlbumCard-CCO4Db5b-*.js` widget fold (FACT-CHANGED, watch glob stays green), escape pattern now `MetadataMatchModal-wBigBGTX-*` + `LogsPage-CjZsYSD9-*` (widget-side move), `playlist_url` on `PlayerPage-fiqoanRk-*`, `mediaSession` on `usePlayerStore-DWLuFZi5-*`, bare `access_token` literal confirmed shipping. Readability restructure (phlix-tizen-027): six mirror-lag bullets with 5–8 nested re-verification parentheticals rebuilt into a one-claim-per-row state table (rows 1–5) plus a full per-wave "Re-anchor log" appendix (facts verbatim: .21/.25/.26/RT-087/TIZ-S22 trails, the .23 erratum "NEVER pin 1a9f5472" note, the hoist-name-vs-LITERAL law, the recursive-count methodology). Added row 6: R-006 upstream ask — a programmatic quality-menu open/close seam in @phlix/ui would retire the `src/tizenBridge.ts` `createDomQualityMenu` DOM-click driver. Deleted the CLOSED playlist-gating bookend per its own standing instruction ("delete it in the next touch that has other business in this file"), full record preserved in the appendix BOOKEND row. Ports table + "The law" section kept verbatim.
+
+### Fixed — spent reconnect ladders discharge on the network online edge; hub relay standby-liveness revalidation — 2026-12-04
+
+- The capped reconnect ladders for the syncplay store and the hub relay now also discharge on the network `online` edge, not only on a real hidden→visible return: a TV that stays foreground across a router restart re-asks once (gated while the page reports 'visible'; explicit `visibilitySource: null` still opts out of the whole wait, `onlineSource: null` disables only the online edge) (phlix-tizen-008).
+
+- Hub relay gains standby-liveness revalidation: every received byte restamps the socket, and a resume edge force-closes a still-open, silent-past-90s link into the normal capped ladder — a bounded re-dial, since the hub's RFC-6455 keepalive pings are answered inside the webview socket layer and never reach JS (phlix-tizen-012; app-local close 4000/'liveness-silence', zero new wire codes).
+
+- docs-currency (report-only for closeout): this widens the ui/tizen relay guard-fork noted at docs/ui-port-divergence.md row 7 — the phlix-ui relay half carries no online/liveness arms yet.
+
+### Fixed — stale music browse/track replies superseded by per-lane generation guards — 2026-12-04
+
+- fix(tizen): per-lane generation guards in useMusicStore supersede stale browse/track fetches — a superseded artist/album/track reply can no longer overwrite or clear the newer selection's landed page, and busy flags stay released for pagination (phlix-tizen-010) [S-tizen-09]
+
+### Fixed — telemetry heartbeat follows the connected server via the rebind lane — 2026-12-04
+
+- The telemetry heartbeat now follows the server you actually connected to
+  (phlix-tizen-011 / S-tizen-10): the hourly sender used to be built ONCE from
+  the boot base, so after a Connect re-point every later send kept POSTing the
+  install `instance_id` to the abandoned server for the rest of the session —
+  and an install with consent granted on a prior launch but an EMPTY boot base
+  never started sending at all once a server landed. The connection watcher now
+  runs every change through a single rebind lane (`rebindTelemetry`): a switch
+  stops the old handle dead (its ticks latch and never touch the retired
+  transport) and arms a fresh sender against the live base; a Connect to the
+  base already bound is a no-op (one sender, no timer churn); clearing the
+  server stops the sender outright, consent or not. The 24h throttle stamp
+  stays deliberately base-agnostic — a rebind cannot mint a second send inside
+  a window already spent, keeping the cadence per device, not per server — and
+  the default-OFF gate is preserved: no base or no consent means nothing is
+  constructed and nothing dials. Boot annotates its sender with the base it
+  built, so the S521 boot-start law is untouched. Pinned by a seven-case rebind
+  describe in tests/unit/telemetry.test.ts (recording ApiClient fake: which
+  transport was built onto which base is the law under test) plus a
+  connect/clear/refused-scheme pin in tests/unit/main.test.ts.
+
+### Fixed — typing into a field no longer toggles playback — 2026-12-02
+
+- Typing into a field no longer toggles playback (phlix-tizen-013 / S-tizen-11):
+  the remote's B key (keyCode 66, which Samsung hosts also deliver for the
+  physical play/pause toggle) fired the PLAY_PAUSE action while a search box,
+  server-URL field or PIN pad held focus, and swallowed the keystroke the field
+  was owed. The immediate-action lane now consults the same typing-target law
+  the digit "1984" buffer has carried since S535: a character-collision code on
+  an editable target passes through byte-identically — no emit, no
+  preventDefault, no hold arm, no propagation suppression — while every
+  non-character remote key (transport, volume, BACK, and the dedicated
+  tvinputdevice PLAY_PAUSE 10252) keeps firing on any focus. The 66 → PLAY_PAUSE
+  mapping itself is adjudicated KEEP: removal would silence the transport key on
+  the very hosts that emit it, so the collision is closed in the lane, not the
+  map (decision record in src/remote/KeyMapping.ts). Pinned by ten gate pins in
+  tests/unit/RemoteManager.test.ts and the exhaustive collision-set vocabulary
+  pins in tests/unit/KeyMapping.test.ts (a future character-bearing mapping must
+  opt in consciously or those pins redden).
+
+### Fixed — hardcoded WebSocket-transport error strings now localize through the tizen catalog — 2026-12-03
+
+- All eight hardcoded WebSocket-transport error strings in the SyncPlay store
+  (phlix-tizen-015 / S-tizen-13) are now localized through the tizen catalog.
+  The insecure-transport refusal ("Secure connection required — …"), the
+  invalid-server-URL refusal, the message-send failure, the terminal reconnect
+  give-up, the malformed-frame parse failure, the frame-handler abort, the
+  socket onerror notice and the non-Error connect fallback were English
+  literals assigned straight to `wsError`, bypassing the `tTizen` seam every
+  sibling message had migrated onto. They lift verbatim into a new `syncplay`
+  group (eight keys) across all seven locale catalogs; the English values are
+  byte-identical to the retired literals, so the store's existing pins (the
+  fallback-test byte-identity and the https-refusal assertion) keep rendering
+  identical text in the default locale. Console diagnostics on the same paths
+  stay literal (developer telemetry, not user surface); the only remaining
+  non-catalog `wsError` writer is the server's `code: message` echo, which
+  carries no English literal by construction. Four store-level behavior pins
+  (tests/unit/useSyncPlayStore.test.ts) render the parse, frame-abort,
+  onerror and non-Error-fallback arms through the real seam, and a mutation
+  probe proved the byte-identity guard reddens on catalog drift. Census sites
+  rotate 197 → 205 keys / 16 → 17 groups in docs/i18n.md and the i18nLocales
+  identity pins, and the widget package/ was rebuilt deterministic x2
+  (aggregate md5 identical).
+
+### Changed — docs: required_version 6.5 vs Chromium >= 85 adjudicated accepted gap with a co-rotation law — 2026-12-04
+
+- Floor decision record (TIZEN-017): `docs/runtime-floor.md` now explicitly
+  adjudicates the manifest's `required_version="6.5"` install gate against the
+  Chromium ≥ 85 engine contract — accepted gap, no raise (owner-visible
+  store-compat; a raised value would be the unmapped engine claim the repo's
+  own law forbids fabricating), plus a co-rotation law for any future raise.
+  The `app/`/`package/` `config.xml` pair (kept byte-equal) gained an
+  engine-silent pointer comment beside the row linking the two surfaces.
+  Gates: pair `cmp` equal; claim-side trio `distApiFloor` 24/24;
+  `versionStamping` + `docsPinConsistency` 21/21;
+  `widgetSecurityPolicy` + `docsDeployWalk` + `cspPolicy` 33/33; xmllint clean.
+
+### Added — build identity: git-SHA build-info, immutable v<version> release tags, heartbeat build_token — 2026-12-04
+
+- Per-build identity stamp: `scripts/package.js` now writes
+  `package/build-info.json` (gitignored drop, rides inside the unsigned
+  `.wgt`) with `git-<full-sha>` — `PHLIX_BUILD_SHA` in CI (build.yml threads
+  `${{ github.sha }}`), `git rev-parse HEAD` locally, omitted outside a git
+  tree. The widget now ships the identity the packaging docblock always
+  promised.
+
+- Heartbeat `build_token` field: `src/telemetry.ts` POSTs the per-build
+  token to `/api/v1/telemetry/heartbeat` under the key the server actually
+  reads (`build_token`, optional, max 64); the old `build` key duplicated the
+  version and was never server-read.
+
+- Immutable per-release identity in CI: `build.yml` cuts a
+  `v<package.json version>` tag (plain `git/refs` POST, never force-moved)
+  and publishes a matching GitHub Release alongside the rolling `latest`
+  float; re-runs of the same version keep the first cut.
+
+### Changed — widget version rotated 1.0.0 -> 1.1.0 (single source package.json) — 2026-12-04
+
+- Widget version rotated 1.0.0 → 1.1.0 (single source `package.json`;
+  `scripts/version-sync.mjs` re-stamped `app/config.xml`,
+  `src/telemetry.ts` `CLIENT_VERSION`, and the committed `package/` mirror).
+
+### Fixed — telemetry heartbeats now record server-side (consent field on the wire) — 2026-12-04
+
+- Telemetry heartbeats now actually record server-side: the payload carries
+  `consent: true` (the server's wire gate rejects ANY body without it with
+  400 `consent_required`, so every previous tizen heartbeat silently
+  failed behind the client's swallow-all). The client still never touches
+  the network until the user's consent flag is set; the field mirrors the
+  existing gate honestly. Zero new wire codes, zero route changes.
+
+### Fixed — wire-error catalog follows the resolved locale (config.locale passed to createPhlixApp) — 2026-12-04
+
+- Pass `config.locale` to `createPhlixApp` alongside the existing `messages`
+  seam so @phlix/ui's wire-error catalog follows the client-resolved locale
+  (previously server/hub error messages stayed English on localized builds —
+  phlix-tizen-020). One locale truth per boot; pins cover the en floor and a
+  VITE_PHLIX_LOCALE=de-DE boot. [S-tizen-17]
+
+### Changed — docs: hub-relay pending-command guard fork recorded in the divergence ledger — 2026-12-04
+
+- Divergence-ledger row (phlix-tizen-021): `docs/ui-port-divergence.md` now
+  records that the hub-relay pending-command consumer copy is guard-FORKED
+  above the shipped `@phlix/ui` bundle — the tizen port holds the visibility
+  hold, the `server_id` binding and the 10-minute freshness refusal, while the
+  bundle's half binds none of them (it dispatches whatever the socket
+  delivers). Port-table hub-relay row states it; new state row 7 + appendix
+  evidence row carry the file:line proofs; the fold itself is Carried UPSTREAM
+  (routed to the ui-side R-002 step, not tizen work). Docs-only: no src/tests
+  change, no pin rotation (no test reads the ledger file).
+  Gates: `docsPinConsistency` 14/14; `mediaActivity` + `useSyncPlayStore`
+  107/107 (ledger cited in prose only — belt check).
+
+### Changed — admin route graph and library-scan page move behind dynamic import — 2026-12-04
+
+- `buildAdminRoutes` and `LibraryScanPage` are no longer statically imported in src/main.ts; `buildExtraRoutes()` became async — the admin spread loads behind the runtime gate via `(await import('@phlix/ui')).buildAdminRoutes()` and the library-scan route component is a lazy `() => import('@phlix/ui').then((m) => m.LibraryScanPage)`. boot() (already async) awaits it.
+
+- The flag-off shipping default (VITE_PHLIX_TV_ADMIN unset; opt-in guarded by scripts/insecure-hatch-gate.mjs) no longer carries a tizen-side STATIC boot edge into the admin route graph — the dead edge finding phlix-tizen-022 named is removed from OUR source.
+
+- `meta: { requiresAdmin: true }` literal text kept on the scan route (library-scan-route.test.ts source-regex pin holds unmodified).
+
+### Added — guard tests for the two embedded @phlix/syncplay copies (runtime duplication + lock hoist equality) — 2026-12-04
+
+- tests/unit/syncplayTransportDuplication.test.ts — 152 lines, 5 pins: EXACTLY two
+  syncplay_host_elect carriers in package/assets (measured: 160 js files; carriers
+  index-33KZqu_R.js 228,134 B + SyncPlayModal-CTCQA-m5-Tn-uRIDq.js 38,011 B, marker
+  once each); vocab set-equality across carriers (19 syncplay_* tokens, both ways);
+  frozen v0.1.8 MessageType set on both copies (19 sorted tokens;
+  syncplay_member_joined doc-only, never emitted — 'Tizen invention' prose);
+  :8097 present in each carrier (entry hits trace to src/syncplayTransport.ts:147
+  `?? 8097`; :8804 index-only; protocol_version counts 5 vs 2 differ — NOT pinned).
+
+- tests/unit/lockwalkHoistEquality.test.ts — 218 lines, 6 pins: package.json==lock
+  root pins byte-exact (@phlix/contracts#v0.5.8 SHA e5a33809e9659ab40325aae4e92411b464ddbcd7,
+  @phlix/syncplay#v0.1.8 SHA d3cbfc7a714b1baea01a7266f9d9e10e45930c41,
+  @phlix/ui#v1.0.3 SHA 1381cab3314fd7099991866d1fc0636d140b024d); ui edge declares
+  exactly five deps; resolution totality nested-first-else-root (syncplay resolves
+  to root 0.1.8 — ui's declared #v0.1.7 never materializes, the 069 finding);
+  ratified-hoists ledger {node_modules/@phlix/ui>@phlix/syncplay@v0.1.7 -> 0.1.8}
+  in windows RATIFIED_HOISTS idiom, both-directions + exact-map pin + stale-entry
+  retirement law; zero nested @phlix under ui (pure hoist).
+
+- AGENTS.md + CLAUDE.md suites census rotated 69 -> 71 (measured disk count of
+  tests/unit/*.test.ts == 71 after this lane's two files).
+
+### Fixed — guarded storage unified on strict probe semantics; one storage identity per boot — 2026-12-04
+
+- Guarded storage unified on strict probe semantics (2026-12-04): src/guardedStorage.ts
+  is now the single storage home — it exports the shared SERVER_URL_KEY literal, a
+  full-DOM-Storage in-memory shim, and a createGuardedStorage() that probes both the
+  getter AND a reserved write/remove cycle before trusting the real localStorage
+  (phlix-tizen-094: the old twin silently kept a read-only-looking real object, so
+  later writes threw at consumers; now a hostile webview relocates to RAM for the
+  session). main.ts's probeStorage()/inMemoryStorage() delegate to it (names kept),
+  the hub-relay ApiClient token store is backed by the boot-probed surface instead of
+  a raw new LocalStorageTokenStore() (phlix-tizen-025: one storage identity per boot),
+  and the QuickConnect pairing mirror writes through the guarded store + shared key
+  constant rather than raw globalThis.localStorage with a forked literal
+  (phlix-tizen-052). New direct tests pin the fail-soft paths, the quota/remove-hostile
+  degrade, shim CRUD, and the single-key-home source scan (phlix-tizen-072).
+  [S-tizen-22]
+
+- Review r1 cures (2026-12-04): the suite census in AGENTS.md/CLAUDE.md rotates 68 → 69
+  files to count guardedStorage.test.ts (the docsTestListings machine pin went red the
+  moment the landing added a file — MAJOR-1, forward-refreshed, enumeration untouched);
+  main.test.ts gains a wiring pin that captures the relay token store's constructor
+  argument and asserts it IS the boot-probed storage surface — convicted red-first by
+  stripping the argument, green with it (phlix-tizen-025 enforcement, MAJOR-2); the
+  degrade-shape prose in guardedStorage.ts and the pairing mirror now states honestly
+  that a single-shot caller on a hostile webview gets a FRESH per-call in-memory shim
+  that persists nothing, while only boot's one threaded surface survives the page
+  (MINOR-1, wording-only — no memoization); the dead `export type GuardedStorage`
+  (zero consumers) is dropped (INFO-1). [S-tizen-22]
+
+### Changed — docs: mechanical prose-currency sweep across AGENTS.md / DEVELOPER.md / docs/i18n.md — 2026-12-04
+
+- docs: mechanical prose-currency sweep across AGENTS.md / DEVELOPER.md / docs/i18n.md (findings phlix-tizen-035/082/083/085/086/087/090): the two AGENTS.md present-tense `v0.99.27` bundle claims re-stamped as `v0.99.27-era ... still shipped/true at the v1.0.3 pin — re-grep at every re-pin` (substance re-verified at this pin: the vendored dist sets no `errorHandler`, the Scan affordance ships); the `scripts/package.js:50` icon cite replaced with the icon-copy-step phrasing (the copy is at :106-110 now — line-number cites rot); the polyfill-boundary paragraph rewritten as the actual two-row rule (at/below floor → bare; above floor → only via `src/polyfills.ts`, which now also enumerates the real four installs `structuredClone`/`at`/`randomUUID`/`Object.hasOwn`); `un-referenced` → `unreferenced`; `resolveConfig ↔ resolveConfig` annotated as a genuine shared name; US-spelling sweep (recognises/recognised×3 → recognizes/recognized, materialises → materializes, catalogue → catalog — grep-verified none are pinned literals).
+
+- docs: DEVELOPER.md widget-version blockquote re-stamped to disk truth with a rotate anchor: `Current truth at the time of writing: 1.0.0` was falsified by S-tizen-16's rotation — now states `1.1.0` (first bump executed) + the origin tag census (only the rolling `latest` exists; `git ls-remote --tags` re-checked at this commit); the stamp carries the `v1.0.3` ui-pin anchor so the re-pin ritual's step-6 era-cite grep rotates it.
+
+- docs: CARRIED DEBT CURE — docs/i18n.md tizen-own catalog census 205 → 206 keys at all three current-claim sites (locale matrix, tree map, tizenI18n Files section); 17 groups verified unchanged. Measured from the red: `docsTestListings` arm (f) `docs/i18n.md "(205 keys)" key count: expected 205 to be 206` was RED VERBATIM at base 1fe788e9 (S-tizen-47 added `unresolvedNotice` without the doc rotation); this commit closes that carried red. The runtime pin `EN_TIZEN.size` 206 (i18nLocales.test.ts:512) was already current and was NOT touched. The historical `412 keys` strictness-recital (v0.99.5 era) stays verbatim per the history law.
+
+### Added — docs/store-submission.md: the single Samsung Apps go/no-go checklist — 2026-12-04
+
+- Added `docs/store-submission.md` — the single Samsung Apps go/no-go
+  checklist (finding phlix-tizen-036): verdict NO-GO today with gates G1-G8
+  (real package/app id, distribution-privilege certificate, author-certificate
+  continuity, Seller Portal metadata, `required_version` posture per the
+  runtime-floor decision record, the signed-`.wgt` procedure, version/release-
+  notes era-flip, signing-material hygiene). README gains the pointer line
+  (Deployment to TV) and the `docs/` tree row per the S-tizen-23 follow-up
+  law. `docsTestListings` now walks the new doc's suite-name citations
+  (arm (a)); `docsDeployWalk` arm (g) negative sweep covers it (argv stays
+  single-sourced in docs/signing.md — the checklist deliberately carries no
+  command lines).
+
+### Fixed — i18n catalog copy sweep (case, sentence punctuation law, {percent} templates, Anglicism, LatAm, calque, jargon) — 2026-12-03
+
+- **i18n catalog copy sweep** (findings phlix-tizen-037/074/075/076/077/078/091):
+  - `music.failedToLoadAlbums` (es) capitalized — the only lowercase-leading value
+    in the 7×205 set (037).
+  - `screensaver.wakeHint` now ends with sentence-terminal punctuation in all six
+    translated catalogs, matching the English clause per the docs/i18n.md Copy
+    style law (ja uses `。`); the law is machine-pinned across all seven catalogs
+    in `tests/unit/tizenI18n.test.ts` (074).
+  - `recommendations.matchSuffix` is now a full `{percent}` template in all seven
+    catalogs and `RecommendationCard.vue` interpolates it (same idiom as
+    `recommendations.cardAria`), giving fr/de their required space before `%`
+    without a leading-space value (forbidden by the trim-integrity law). Spacing
+    mirrors each locale's own `cardAria` (075).
+  - `music.albumsTitle` (es) `'Álbums'` → `'Álbumes'` — Anglicism dropped for the
+    DLE-normal plural (076).
+  - `parentalControls.namePlaceholder` (es) `'hora de deberes'` → `'hora de
+    tareas'` — LatAm-normal, matching the file's declared neutral voice (077).
+  - `common.noMediaId` (fr) calque `'ouvrez cela depuis un titre'` → pronominal
+    `'ouvrez-le depuis un titre'` (078).
+  - `common.noMediaId` (en) jargon leaf `'a title'` → `'a video'` (consumer
+    language; translated cognates are consumer-normal in their languages and
+    stay); `hub.pausedNotice` (en) gains its subject — `'it resumes …'` (091).
+
+- `docs/i18n.md` Copy style law extended: terminal-punctuation law recorded as
+  pinned for `wakeHint`; unit-space law extended with the percent-typography
+  rule for `{percent}`-template suffixes.
+
+### Changed — docs: picker routes and unrouted MusicPage recorded as known-deferred — 2026-12-04
+
+- Divergence-ledger row (phlix-tizen-039): `docs/ui-port-divergence.md` now
+  records the three registered picker routes (`/app/chapters/:id`,
+  `/app/audio-tracks/:id`, `/app/subtitle-tracks/:id`) and the UNROUTED
+  `MusicPage` as a KNOWN-DEFERRED remote-unreachable surface — pages ship and
+  are page-tested, but no in-app navigation, no widget deep-link/launch-param
+  intake, and the sealed `@phlix/ui` player chrome keeps track selection
+  inline with no seam onto them. New state row 8 carries the executed greps and
+  the three retirement triggers (ui track-button seam = UPSTREAM ASK; a
+  deep-link intake half; or a prune per the repo's RT-100/101 precedent, which
+  rotates the named test pins); the dated appendix row records the trail,
+  including the r1 correction posture — an honest-zero claiming absorption by
+  the S-tizen-18 carriers was rejected on disk (those document phlix-tizen-021;
+  this row is the owed 039 record) and the TIZ-S19 comment's loose
+  "RouteWireShape" attribution (zero route-table pins there at this tip — the
+  suite tests the picker pages' wire shape but asserts no registrations; the
+  route names/`/app/...` strings live only in main.test.ts).
+  Docs-only: no src/tests change, no pin rotation (no test reads the ledger).
+  Gates: `docsPinConsistency` 14/14 (RC 0; the suite cannot arbitrate this file
+  — the ledger row itself is the deliverable).
+
+### Changed — digit go-to-time adjudicated park recorded; DIGIT_COMMIT kept live as the enablement seam — 2026-12-02
+
+- remote: recorded the digit go-to-time dead-affordance decision (phlix-tizen-040 / S-tizen-31): digit-entry "go to time" stays an adjudicated park — the buffer, the DIGIT_COMMIT vocabulary and the drain emit remain live groundwork (the enablement seam), since the ui-side absolute-seek blocker is retired (@phlix/ui v1.0.3 store ships seekTo(seconds), already used by ChaptersPage) and only the bridge-side consumer is adjudicated-parked; documentation-only, zero behavior change, package/ byte-identical.
+
+### Fixed — invalid non-boolean subdomains attribute dropped from the decided-egress access row — 2026-12-04
+
+- Manifest: dropped the invalid non-boolean `subdomains="*"` attribute from the decided-egress `<access origin="*">` row (phlix-tizen-045) — the wildcard value fails Tizen/Cordova `<access>` validation and is meaningless under a wildcard origin; app/config.xml + package/config.xml regenerated byte-equal, cure note added beside the M-TIZEN-38 posture comment, widgetSecurityPolicy pins re-anchored with a scan-the-CODE negative arm keeping the attribute gone, and the index.html CSP cross-reference quote updated on both carriers.
+
+### Security — pending_command parse boundary fails CLOSED on absent/non-finite issued_at — 2026-12-04
+
+- `src/api/hubRelay.ts`: `parsePendingCommandFrame` no longer defaults a missing `issued_at` to "now". The old arm (`typeof frame.issued_at === 'number' && Number.isFinite(...) ? ... : Math.floor(Date.now()/1000)`) handed any relay that stripped or corrupted the field a permanently-fresh stamp, silently disarming the TIZ-17 staleness gate (`syncplayDispatch.isPendingCommandStale`, ±600s symmetric) that judges the stamp downstream. Absent, non-number, NaN and ±Infinity `issued_at` are now refused at the boundary exactly like the other malformed-ink arms (`return null`); the socket onmessage already drops null parses, so the handler survives and simply never forwards an un-stamped command. `PendingPlayMediaCommand.issuedAt` docblock re-voiced: every command reaching any consumer now carries a real stamp — fail-closed is the gate's whole point.
+
+- `tests/unit/hubRelay.test.ts`: the fail-open pin `falls back issued_at to now when absent and source to unknown` replaced by three boundary tests — absent stamp REJECTED; non-number/non-finite dataset (`'1700000000'`, NaN, ±Infinity, null, undefined, `{}`) REJECTED; finite stamped frame still accepted with `source` defaulting to `'unknown'` (that fallback is kept on purpose — provenance is not a security property here, freshness is). New socket-path test `drops an un-stamped play_media frame at the socket (phlix-tizen-046 gate)`: delivery counts are zero for the un-stamped frame, then exactly one for the stamped follow-up (handler survives the drop). All other socket/lifecycle fixtures already carried explicit `issued_at` and are untouched.
+
+- `tests/unit/syncplayDispatch.test.ts`: consumer-gate describe `phlix-tizen-046 — the parse boundary never forwards an un-stamped command` runs the REAL parser over the hub's snake_case wire shape: un-stamped parses to `null`; the same frame with the stamp equals the dispatcher's `command()` fixture and `isPendingCommandStale` judges it fresh. Pins the premise the TIZ-17 law rests on, at the consumer file.
+
+### Security — shared-TV belt: idle session age cap forces re-auth at boot — 2026-12-04
+
+- `enforceIdleSessionCap(storage, now, maxAgeMs)` + `LAST_ACTIVE_AT_KEY='phlix.lastActiveAt'` + `IDLE_REAUTH_MAX_AGE_MS=30 days` exported from src/main.ts; called in boot() immediately after reconcileHostCredentialRows, before createPhlixApp/hub-relay wiring.
+
+- Law: anchor re-stamps EVERY boot; a boot finding age STRICTLY over the cap clears the full custody set (ui trio access_token/refresh_token/user + host phlix.hubAccessToken) and discloses one console.warn; connection prefs (serverUrl/hubUrl/hubServerId/deviceId) kept per M-TIZEN-37 law. Missing/empty/malformed/future stamp fails OPEN (pre-belt installs never sign out on upgrade day; clock-skew safe: now-last<=0 never over cap). Boundary age==cap KEEPS.
+
+- Honest scope: boot-anchored idle (measures since LAST BOOT, not last keypress) — mid-session leg stays the S-tizen-03 identity watch.
+
+### Security — release-env gate now covers the TV_ADMIN build-variant flag — 2026-12-04
+
+- Added an ADMIN-VARIANT ENV LEG to `scripts/insecure-hatch-gate.mjs` plus a self-contained
+  `release-env` CLI: `loadEnv('production', ROOT, 'VITE_')` (broad prefix — dot-access flags
+  never surface under the narrow hatch prefix), flagging `VITE_PHLIX_TV_ADMIN` present with ANY
+  value (same OFF-means-ABSENT law as the hatches). Dev carve-out: `PHLIX_ALLOW_TV_ADMIN=1` in
+  the process env admits it (never set on push/PR; a workflow_dispatch run never publishes).
+  New exports `TV_ADMIN_ENV_FLAG`, `DEV_TV_ADMIN_OPT_IN`, `findEnvAdminVariants`,
+  `describeAdminVariantViolations`; mirrors added in the hand-written `insecure-hatch-gate.d.mts`
+  (companion seam, not card-listed — required or `typecheck:tests` TS2305s).
+
+- `.github/workflows/build.yml`: new step 'Release-env gate: no admin build variant baked in'
+  after 'Install dependencies', BEFORE 'Build + assemble package/', with
+  `PHLIX_ALLOW_TV_ADMIN: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}` — closes
+  the gap where a stray `VITE_PHLIX_TV_ADMIN=1` on a release runner compiled the whole admin
+  route surface into the shipped widget with nothing reddening (Vite folds the main.ts dot-access
+  read to a bare literal, so the bundle-KEY leg structurally cannot see it).
+
+- `tests/unit/insecureHatchGate.test.ts`: +6 tests (17→23 in file) — present-any-value,
+  unset-green, violation-line/opt-in matrix, main.ts dot-access pin, module CLI text pins,
+  build.yml ordering + exact workflow-expression pins. Existing `findEnvHatches` TV_ADMIN
+  exclusion pins kept as deliberate laws with clarifying comments (finding: name-exclusion is
+  honest; the two legs are orthogonal). Header law list gained law 6 + release-env mutation
+  sentence. NO new test FILES → suite census (69) unmoved, RT-061 maps untouched.
+
+### Changed — CSP img-src aligns with the house law (data: dropped); ambient glow restoration routed to the next ui re-vendor — 2026-12-01
+
+- CSP img-src alignment (tizen-051 / S-tizen-41): with `data:` dropped from the widget's img-src, the player's ambient ("Ambilight") surround glow is CSP-blocked at the vendored `@phlix/ui#v1.0.3` pin — that bundle's legacy per-tick `canvas.toDataURL('image/png')` encoder feeds `div.player__ambient`'s inline background url(), which img-src now governs (the decorative backdrop-grain data URI blocks likewise, by design). The glow restores CSP-safely on the next ui re-vendor (upstream-ownable: post-v1.0.3 ui already replaced the encoder with a canvas-blit AmbientCanvas that mints no data: URL); the alignment posture stands with the cost named.
+
+### Fixed — QuickConnect returns to chooser-first on session teardown — 2026-12-04
+
+- Added a `watch(() => auth.isLoggedIn)` reset in `src/quickconnect/QuickConnectPanel.vue` (10 lines
+  incl. docblock): any login-state flip returns the takeover surface to `choose` mode, so a logout
+  after a successful pairing re-offers the SERVER CHOOSER on the same base instead of auto-re-arming
+  the pairing ceremony on a stale `mode === 'pairing'`. The watcher is created BEFORE the
+  `pairingActive` session watcher so the reset lands first on the flush; the pre-existing
+  `watch(apiBase)` reset still covers base changes. Arrival alone still never initiates (RT-097).
+
+- Red-first pin (reviewer-verified convicting on pre-fix source at 720e4cf, exactly one failing
+  test; removal mutation also convicts it alone):
+  `tests/unit/QuickConnectPanel.test.ts` "re-offers the CHOOSER after logout on the same base"
+  — ceremony run-count stays 1 across login-retire + logout-re-show, chooser pill present, no
+  pairing dismiss surface, and a deliberate second code-path click still arms the ceremony
+  (run-count 2). File now holds 21 tests; targeted acceptance trio
+  (QuickConnectPanel + quickconnect + docsTestListings) green 77/77, `vue-tsc --noEmit` 0.
+
+- Companion package/ regeneration (commit 0da2f34, 9 files: six route chunks, the index chunk,
+  the index CSS, `package/index.html`): rebuilt twice on the head commit — the committed bundle is
+  byte-identical to a fresh `npm run package` output (zero git churn, aggregate md5 stable across
+  both runs; build identity git-0da2f341).
+
+### Fixed — the stable device id no longer degrades to a clock on in-contract engines — 2026-12-04
+
+- The stable device id no longer degrades to a clock on in-contract engines (phlix-tizen-054 / S-tizen-43): `src/deviceId.ts`'s `generateDeviceId()` is now an availability ladder — native `crypto.randomUUID` (Chrome 92, and shimmed below that by the sanctioned RT-106 polyfill in boot order) → the module's OWN rejection-sampled `crypto.getRandomValues` base36 id (24 digits ≈ 124 bits; 256 = 7·36 + 4, so bytes 252..255 are rejected and refilled — every accepted digit has exactly seven preimages, no modulo bias; `getRandomValues` is Chrome 1-era, so the whole declared ≥ 85 population gets an entropy-backed id even if the shim never lands) → timestamp+counter tail, now strictly OUT-of-contract (reachable only with no crypto entropy source at all). The falsified comment claiming the predictable branch was the normal path for "ancient webviews" (85 ≤ Chromium < 92) was corrected in place; the declared floor is unchanged (a 92 raise would contradict the S-tizen-14 co-rotation record and is an owner decision, not a finding cure). Zero wire change (id still `tizen-`-prefixed, storage key `phlix.deviceId` unchanged). `docs/runtime-floor.md`: the `crypto.randomUUID` row gained the src-level cure note, and Appendix A gained a dated row recording the cure plus the rebuild-wave duty — at the next `npm run package`, `tests/unit/distApiFloor.test.ts`'s per-chunk `randomUUID` token census must re-grep from fresh bytes (the tizen-deviceId guard site is now a two-callsite ladder; rotate the pin from the measured rebuild only, never pre-edit). Committed `package/` untouched by this src-only change, so all in-file census figures stayed true as committed.
+
+### Fixed — track pages drop superseded loader replies — 2026-12-01
+
+- Track pages now drop superseded loader replies (phlix-tizen-055):
+  AudioTracksPage, SubtitleTracksPage and ChaptersPage claim a
+  `loadGeneration` (house T-07 `++gen`/`gen !== cur` idiom) at the top of
+  every load and apply results — rows, preferred-language note, error arm
+  and the `loading` flag — only while their own generation is still
+  current. A route change (or Retry burst) mid-fetch no longer strands the
+  new item on the previous item's state, and a stale subtitle reply can no
+  longer dispatch `setSubtitle` on the shared player store behind the
+  viewer's back. Pinned by four mount-level race tests in
+  tests/unit/TrackApplyBoundary.test.ts (real vendored player store kept
+  for the subtitle-ownership arm).
+
+### Fixed — requests-store coalescing can no longer ride a call across a server re-point — 2026-12-04
+
+- The shared request-dedup store (`useRequestsStore`) no longer lets a
+  coalescing join ride an in-flight call to a previous server: the entry key is
+  now bound to a server-base generation the host announces via
+  `setServerBaseGeneration()` (opaque string; `null` is the legacy unbound
+  key space, byte-identical). After a Connect re-point, a `request` /
+  `subscribe` / `refresh` for the same `args` opens its own entry instead of
+  silently receiving the pre-switch server's payload, and `refresh()` no longer
+  rewrites the retired entry's fetcher in place (review phlix-tizen-056).
+  Retired-generation entries still fan out only to their own subscribers and
+  evict normally; nothing is cancelled — the per-entry generation guard
+  (TN-8) remains the sole race defense.
+
+### Fixed — quality route-leave guard rides the close() choke; remote vocabulary declared exhaustively — 2026-12-03
+
+- Leaving the player while the quality flyout is open no longer orphans focus-memory entries (phlix-tizen-057 / S-tizen-46): the `router.afterEach` quality route-leave guard moved from `installTizenBridge` into `wireTizenBridge`, beside the `qualityLayer` choke and the focus stack it pops. A route-leave with the flyout OPEN now runs `qualityLayer.close()` — flag down AND the opener the YELLOW press pushed popped — instead of the old bare `quality.deactivate()` that skipped the pop and left a phantom LIFO item a later layer-close would focus long after the viewer moved on. With the flyout already closed the guard keeps the bare deactivate (no foreign-opener theft); the teardown safety-net `quality.deactivate()` still clears the flag when the bridge dies mid-open. `BridgeRouter` gained the feature-detected optional `afterEach` seam; guard removal rides the wiring's own teardown. Real-choke pin (YELLOW push → guard → stack drained, red on the reverted bare-deactivate variant) plus install-path lifecycle pins in tests/unit/tizenBridge.test.ts.
+
+- Unrecognized remote actions can no longer be a silent no-op (phlix-tizen-095): the bridge now DECLARES its vocabulary — `BRIDGED_ACTION_NAMES` (the thirteen handled cases) and `NON_BRIDGED_ACTION_NAMES` (CHANNEL_UP/CHANNEL_DOWN zap-guard swallow + the parked DIGIT_COMMIT drain) — and `wireTizenBridge`'s handler classifies against them before a typed switch whose default arm is a compile-time `never` assignment: growing the declared set without adding the case fails vue-tsc, and a KEY_MAP addition in neither list reddens the census pin (bridged ∪ non-bridged == every immediate/repeatable action KeyMapping can dispatch, plus DIGIT_COMMIT). Runtime behavior for unknown names is byte-identical to the old `default: break`; drop-arms and the exhaustive census are pinned by three new tests.
+
+- `src/tizenBridge.ts` module header corrected (phlix-tizen-097): the copy-pasted "Tizen TV client entry point and boot glue" title (it duplicates main.ts's) replaced with the accurate "Tizen TV client platform bridge: remote, voice and BACK-ladder wiring."
+
+### Fixed — unresolved hub/voice play commands self-drain with one translated notice — 2026-12-04
+
+- A hub/voice "play X" whose title cannot be resolved no longer pins the pending-play
+  slot forever and no longer fails silently: the viewer now gets one auto-dismissing
+  notice naming the title, and the slot self-drains after 30 seconds (bounded hold,
+  phlix-tizen-058 / S-tizen-47).
+
+- New tizen catalog key `hub.unresolvedNotice` ({title} interpolation) shipped across
+  all 7 locale tables (en, de, es, fr, it, ja, pt_BR); order-sensitive parity held;
+  locale census pin rotated 205 to 206 from measured red in the same commit.
+
+### Fixed — boot-failure teardown releases the media/relay/gamepad/watch hooks — 2026-12-04
+
+- main: boot-failure teardown list (phlix-tizen-059) — `boot()` now installs the media-activity probe, Tizen bridge, gamepad rAF poll, hub-relay consumer (live-reference shim, rewire-safe), and identity watcher through a single list; a healthy boot retires the list unconsumed (hooks stay live) while an aborted boot drains it LIFO before rethrowing the ORIGINAL fatal (per-release throws swallowed, every closure idempotent), so the gamepad poll / relay socket / watcher can no longer burn battery behind the failure screen. The runtime-failure capture surface stays armed by design (listeners, not a loop; the ring is the post-abort evidence trail). Pins in tests/unit/main.test.ts: retire-unconsumed on healthy boot, exact LIFO drain order ['watch','relay','gamepad','tizen','media'] + relay close counted on abort, and a throwing release cannot mask the fatal (screen shows the original error). package/ rebuilt (determinism x2 identical, 174 files, entry chunk re-hashed index-BxU5iwvK→index-D1aBmX9s). vitest 1485 passed/1 skipped (sole red docsTestListings (f) is the pre-existing docs/i18n.md 205-vs-206 lag landed with S-tizen-47), vue-tsc + eslint rc0. Banked 2026-12-04 16:35 UTC.
+
+### Changed — cold-start de-serialized: first paint no longer queues behind the boot health probe — 2026-12-04
+
+- Cold-start de-serialization (phlix-tizen-060, S-tizen-49): the boot health probe no longer stands between a cold TV and its shell. `messagesForLocale` is now kicked BEFORE the probe classification so the locale chunk load overlaps the boot path, and `probeBootBase` is collected at the tail of `bootInto` instead of being awaited ahead of `createPhlixApp`/mount — first paint no longer queues behind a ≤6 s probe. The S515 pre-mount one-shot `beforeEach` Connect-intercept is retired in favor of an equivalent deferred advisory `router.replace({ name: 'connect' })` fired only for a set-but-unreachable verdict: it is cancelled the moment the user settles a connection during the probe window (advisory-to-nothing, never a jail), swallows its own navigation failure, leaves the persisted `phlix.serverUrl` intact for retry, and never runs when the boot aborts (the S-tizen-48 teardown drain is untouched). No i18n keys changed; bundle re-rendered in lockstep (`npm run package` ×2, deterministic, 174 files).
+
+### Changed — docs: the runtime floor now states the boot budget honestly (the 461 KB entry CSS) — 2026-12-04
+
+- Entry CSS size is now an ON-RECORD boot cost, not an untracked number (phlix-tizen-062):
+  `docs/runtime-floor.md` gains a "Boot budget" subsection measuring the committed entry
+  stylesheet `package/assets/index-iMM2uDR9.css` at 461,069 bytes — ~93% of the 497,015 bytes
+  across all 7 committed CSS files — loaded render-blocking by the single `<link rel=stylesheet>`
+  in `package/index.html`. Bulk is the merged `@phlix/ui` `style.css`/`fonts.css` the pin vendors;
+  the host layers (`tv-typography.css` 4,597 B, `tv-motion.css` 1,139 B, `tv-loading.css` 1,920 B)
+  are minor contributors. The splash CSS is inline in `index.html` deliberately (paints before the
+  sheet resolves) and sits OUTSIDE the 461 KB figure. The repo's no-split posture is recorded as
+  documented-correct: the widget never route-lazy-loads chrome, so every byte of the merged sheet
+  is boot-path under any `cssCodeSplit` setting — splitting would move bytes, not shed them. The
+  real fix (smaller merged entry CSS upstream) is routed to @phlix/ui, tracked estate-side as
+  WEB-PERF O-001; a dated Appendix A row records the re-stamp law: on the next `package/` rebuild
+  wave, the figures re-measure from fresh bytes and the row re-stamps — rotate from measured,
+  never pre-edit. Docs-only: zero wire change, zero locale change, no pin rotated (no test asserts
+  a KB figure; `distApiFloor.test.ts`'s four doc-substring claim-side asserts all untouched).
+  Landing commit 6d8a086d atop origin/master dc1f1b31.
+
+### Fixed — music-store failures headline the translated message; raw wire cause goes to the diagnostics ring — 2026-12-04
+
+- fix(tizen): music-store failures headline the TRANSLATED message on every lane — the raw wire error (with its failing lane as context) now goes to the on-device diagnostics ring via a new never-throw recordDiagnosticsFailure passthrough instead of rendering as on-screen alert text; superseded requests record nothing (phlix-tizen-063) [S-tizen-51]
+
+### Changed — the freshness gate now inspects the stamped version carriers alongside package/ — 2026-12-04
+
+- build.yml freshness gate now inspects the stamped version carriers (`app/config.xml`, `src/telemetry.ts`) alongside `package/` — a version bump whose regenerated carriers were never committed no longer passes CI while the repo lies about its own stamp (phlix-tizen-065).
+
+### Security — build/test/lint workflows carry top-level permissions: contents: read — 2026-12-04
+
+- Security (CI): the Build, Test and Lint workflows now carry a top-level
+  `permissions: contents: read` block (phlix-tizen-066, estate least-privilege
+  convention modeled by codeql.yml). The workflow job token defaulted to
+  repo-wide write; only the release-latest job needs elevation, and it keeps
+  its existing job-scoped `permissions: contents: write`, so the sole write
+  surface stays the "latest"-tag move / release cut. No step behavior changes
+  (artifact uploads and setup-node caching ride the Actions runtime token).
+
+### Changed — .wgt release artifacts are byte-reproducible — 2026-12-04
+
+- .wgt release artifacts are now byte-reproducible: the build workflow normalizes every zip entry mtime to 1980-01-01 and zips from an LC_ALL=C sorted entry list, so a rebuild of the same commit reproduces the published archive byte-for-byte (phlix-tizen-067, S-tizen-55).
+
+### Changed — routeManifest gate currency: scan-count erratum 27->25, #v0.5.8 cite, installed-copy byte-match leg — 2026-12-04
+
+- **routeManifest gate: scan-count prose erratum 27→25, #v0.5.7→#v0.5.8 cite, installed-copy byte-match leg (S-tizen-56)** — the gate's dated notes carried a one-site prose miscount (measured per-file map history 23 → 22 → 24 → 27 → 28 → 25; the machine-pinned total is 25); the RT-100/RT-101 note now reads the measured "28 -> 25" with an in-place erratum, the header gains a dated S-tizen-56 currency paragraph, and AGENTS.md's scan-chain figures are corrected. The md5 test's live "#v0.5.7 still carries the superseded 415 bytes" claim is advanced to #v0.5.8 (the tag ships exactly these 418 bytes — server `413765b6`, md5 `c2111cd3…`); a new test machine-enforces that the vendored fixture byte-matches `node_modules/@phlix/contracts/dist/server-route-manifest.json` (the equality the tag leg asserted in prose). Zero behavior; vitest gate 12/12 green, vue-tsc clean on both configs.
+
+### Changed — the first-rung reconnect ladder tests move from wall-clock waits to fake timers — 2026-12-04
+
+- Migrated the three first-rung reconnect ladder tests in `tests/unit/useSyncPlayStore.test.ts` (M8 anonymous-dial, M8 unreadable-storage fallback, M-TIZEN-36 live-token re-read) from a real 1100 ms wall-clock wait to fake timers (`vi.useFakeTimers` + `vi.advanceTimersByTimeAsync(1000 * 2 ** 0 + 1)`, restored via `vi.useRealTimers` after `disconnectWs`), removing ~3.3 s of pure waiting and its CI-flake surface; assertions unchanged (phlix-tizen-071).
+
+### Fixed — T-02 manifest mirror provenance: per-side stamps replace the self-referential line — 2026-12-04
+
+- T-02 manifest mirror provenance (S-tizen-60, from phlix-tizen-080 [Low]):
+  `package/config.xml` no longer claims to mirror itself — the single comment
+  line that read `Mirror: package/config.xml (T-02)` on BOTH carriers is replaced
+  by per-side stamps: `app/config.xml` carries the SOURCE arm (canonical copy),
+  and `scripts/package.js` deterministically rewrites exactly that sentence in
+  the shipped copy to the GENERATED arm (produced from app/config.xml by
+  scripts/package.js). The mirror law becomes "byte-equal except the single
+  stamp line": the `package/` freshness swap is a static string replacement
+  (no env, no clock), the script fails loud if the SOURCE arm appears any
+  number of times other than exactly one, and the ScreenSaverOverlay mirror
+  test is re-aimed from whole-file `toBe` to a diff-of-one-line law with
+  byte-exact arm assertions and a package.js-carries-both-arms pin
+  (mutation-proven: wording drift inside the stamp line reddens it).
+
+### Changed — one typed choke for pinia/router globalProperties — 2026-12-04
+
+- Typed one-boundary choke for pinia/router globalProperties (phlix-tizen-093, S-tizen-62): the host's pinia/router hand-off no longer leaks `any` through four untyped `config.globalProperties.$pinia`/`.$router` member reads. `src/tizenBridge.ts` now exports `PhlixAppContext { pinia: Pinia; router: Router }` and `readPhlixAppContext(app)` — the single boundary where the untyped record (upstream reality: `@phlix/ui` exposes no typed accessor; Outside TS#2) is narrowed with `as Pinia`/`as Router` exactly once. `installTizenBridge` consumes the choke (its hand-rolled `as unknown as {…}` wish-shape router cast is gone; `usePlayerStore(pinia)` now receives a real `Pinia`), and `src/main.ts` boot takes both apps' `pinia`/`router` from the same call — the S-tizen-49 post-probe steer now rides the typed local instead of a fifth raw read. A census pin in `tests/unit/tizenBridge.test.ts` fails if any `config.globalProperties.$pinia|$router` chain reappears outside the choke body (main.ts must carry zero), alongside identity pins proving the choke hands back the published objects untouched and `installTizenBridge` resolves its player store against the same pinia. Zero runtime behavior change: the choke is pure reads; steer timing, teardown lists, and i18n keys are untouched (no `package/` re-render required).
+
+### Changed — divergence ledger row 6 upgraded to the full quality-menu coupling record — 2026-12-04
+
+- docs: divergence ledger row 6 upgraded from routed stub to the full phlix-tizen-101 record — measured driver coordinates (`src/tizenBridge.ts:141/:208-211/:241/:654`), committed-bytes bundle grep of both coupling class literals at the v1.0.3 pin, and the silent-death shape named in-repo (test fixtures re-spell the classes a ui rename must break); the programmatic quality-menu open/close seam request is restated on the ui-side list beside the `seekTo` export, with the seekTo half adjudicated ui-side RESOLVED at v1.0.3 and the appendix row recording the evidence trail. Docs-only; no behavior, no pins rotated.
+
+- fix r1 (2026-12-04): date truth — both `2026-12-05` stamps (state row 6 + re-anchor appendix header) restated to `2026-12-04`, the carrier's true commit day in EST and UTC; census scope qualified in both cells — the 3-site totals are JS-chunk counts, and the entry CSS `index-iMM2uDR9.css` also carries `quality-menu` ×1 / `phlix-select__trigger` ×7 as style rules, with the JS-chunk count named as the re-pin tripwire; the seam request restated as two of the three XPARITY "owner: phlix-ui" routed items (the relay-guard third dispositioned at state row 7); seekTo cite trimmed to `usePlayerStore.ts:324-326` in both cells. Docs-only; gate re-run green (14/14).
+
 ### Changed — English screensaver wake hint is now a punctuated sentence ("Press any key to wake.") — 2026-11-13
 
 ### Changed — build toolchain upgraded to the newest mutually compatible set (ESLint 10, TypeScript 6.0, jsdom 31, @types/node 24, globals 17) — 2026-11-13
