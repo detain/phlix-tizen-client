@@ -47,12 +47,16 @@
  *
  * - **Visible-window retry (S510 / T-14)** — when the capped ladder is spent the
  *   module STOPS background hammering entirely (no timer left armed) and instead
- *   awaits a single edge back into the foreground: on the next `visibilitychange`
- *   where the page becomes `visible` it re-asks once, bounded again by the same
- *   capped ladder (so a wedged mint can never spin an unbounded loop). During
- *   that dormant wait it surfaces the transient `'waiting-visible'` status for a
- *   non-blocking indicator — never a modal. An explicit `visibilitySource: null`
- *   (no DOM, e.g. a headless host) preserves the old silent-`'closed'` give-up.
+ *   awaits an edge back into activity: on the next `visibilitychange` where the
+ *   page becomes `visible` it re-asks once — and since phlix-tizen-008 so does a
+ *   network `online` edge while the page already reports `visible` (a TV held
+ *   foreground across a router restart never sees a visibility edge) — bounded
+ *   again by the same capped ladder (so a wedged mint can never spin an
+ *   unbounded loop). During that dormant wait it surfaces the transient
+ *   `'waiting-visible'` status for a non-blocking indicator — never a modal. An
+ *   explicit `visibilitySource: null` (no DOM, e.g. a headless host) preserves
+ *   the old silent-`'closed'` give-up; `onlineSource: null` disables only the
+ *   online edge.
  *
  * The module holds its connection in module-level state, mirroring
  * `src/api/syncplay.ts` and the ui's `hubRelay.ts`, so the app boots it once
