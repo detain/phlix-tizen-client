@@ -322,6 +322,32 @@ describe('QuickConnectPanel — placement + token-store seam', () => {
     expect((captured.deps!.isVisible as () => boolean)()).toBe(false);
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
   });
+
+  it('re-offers the CHOOSER after logout on the same base — the ceremony never auto-re-arms (phlix-tizen-053)', async () => {
+    apiBaseRef.value = 'http://tv:8096';
+    const wrapper = mkPanel();
+    await nextTick();
+    await chooseCode(wrapper);
+    expect(captured.runCalls).toBe(1);
+    // Landing a session retires the takeover...
+    auth.isLoggedIn = true;
+    await nextTick();
+    await nextTick();
+    expect(captured.runCalls).toBe(1);
+    // ...and logging out re-shows it on the SAME base. RT-097 chooser-first binds
+    // the reset to session state, not base changes: the re-offer must land at the
+    // chooser, never auto-restart the pairing ceremony on a stale 'pairing' mode.
+    auth.isLoggedIn = false;
+    await nextTick();
+    await nextTick();
+    expect(captured.runCalls).toBe(1); // no ceremony restart without a fresh user choice
+    expect(wrapper.find('[data-testid="qc-choose-password"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="qc-dismiss"]').exists()).toBe(false);
+    // The viewer can still take the code path deliberately.
+    await chooseCode(wrapper);
+    expect(captured.runCalls).toBe(2);
+    expect(wrapper.find('[data-testid="qc-dismiss"]').exists()).toBe(true);
+  });
 });
 
 // ---------------------------------------------------------------------------

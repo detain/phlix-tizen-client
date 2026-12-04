@@ -242,6 +242,16 @@ watch(apiBase, () => {
   mode.value = 'choose';
 });
 
+// RT-097 chooser-first binds to SESSION state, not just base changes (phlix-tizen-053):
+// a login retires the takeover and a later logout re-shows it on the SAME base, where
+// a stale 'pairing' mode would auto-re-arm the ceremony the moment it becomes visible.
+// Any login-state flip returns the surface to the chooser, so a re-offer only ever
+// restarts the code path if the viewer deliberately picks it again. Created BEFORE the
+// pairingActive watcher so the reset lands first on the logout flush.
+watch(() => auth.isLoggedIn, () => {
+  mode.value = 'choose';
+});
+
 // A base arriving (Connect commit) or the session dropping (logout) shows or
 // retires the takeover; choosing the code path (or a fresh login / dismissal
 // ending it) starts or stops the ceremony. This watcher is the session's ONLY
