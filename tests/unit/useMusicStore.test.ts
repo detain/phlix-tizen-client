@@ -531,3 +531,231 @@ describe('useMusicStore — resetForIdentityChange (S-tizen-03)', () => {
     expect(store.artistsTotal).toBe(1);
   });
 });
+
+// ── S-tizen-09 (phlix-tizen-010) ─────────────────────────────────────────────
+// Rapid same-lane selections race: the identity guard alone only bounds the
+// RESET edge, so a slow artist-A reply could overwrite (or, on failure, clear)
+// artist B's already-landed page — the list/filter end up describing A while
+// the UI has moved to B. Each write-lane now mints its own generation at start
+// (the TN-8 `++gen` / `gen !== cur` law of src/api/useRequestsStore.ts) and
+// drops settle-time writes once a newer request on the lane has started. Busy
+// flags still clear on the identity edge alone, so a superseded request can
+// never strand pagination.
+
+describe('useMusicStore — lane supersede (S-tizen-09)', () => {
+  type Deferred = {
+    settle: (payload: unknown) => void;
+    fail: (e: Error) => void;
+    promise: Promise<unknown>;
+  };
+
+  function deferred(): Deferred {
+    let resolve!: (v: unknown) => void;
+    let reject!: (e: Error) => void;
+    const promise = new Promise<unknown>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return {
+      settle: (payload: unknown) => resolve(jsonResponse(payload)),
+      fail: (e: Error) => reject(e),
+      promise,
+    };
+  }
+
+  /**
+   * Replaces the beforeEach queue stub with a fetch whose replies the TEST
+   * settles, in the given start order (the store issues each request
+   * synchronously on call, so call order equals start order).
+   */
+  function stubDeferredFetch(...calls: Deferred[]): void {
+    let n = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        requested.push(String(url));
+        const next = calls[n++];
+        if (!next) throw new Error(`unexpected request: ${String(url)}`);
+        return next.promise;
+      }),
+    );
+  }
+
+  it('a superseded artist page that lands last does not replace the newer list', async () => {
+    const slowA = deferred();
+    const fastB = deferred();
+    stubDeferredFetch(slowA, fastB);
+    const store = useMusicStore();
+
+    const stale = store.fetchArtists();
+    const newer = store.fetchArtists();
+    fastB.settle(artistPage(0, 2, 2));
+    await newer;
+    expect(store.artistsTotal).toBe(2);
+
+    // The first request's page resolves LAST and must write NOTHING: if it
+    // passed, the list would silently jump back to its 5 rows / total 9.
+    slowA.settle(artistPage(0, 5, 9));
+    await stale;
+    expect(store.artists).toHaveLength(2);
+    expect(store.artistsTotal).toBe(2);
+    expect(store.error).toBeNull();
+    expect(store.loading).toBe(false);
+  });
+
+  it('a superseded artist page that REJECTS later does not clear the newer list', async () => {
+    const slowA = deferred();
+    const fastB = deferred();
+    stubDeferredFetch(slowA, fastB);
+    const store = useMusicStore();
+
+    const stale = store.fetchArtists();
+    const newer = store.fetchArtists();
+    fastB.settle(artistPage(0, 2, 2));
+    await newer;
+
+    // The abandoned selection failing afterwards must not wipe B's landed
+    // page or surface an error the user never waited for.
+    slowA.fail(new Error('stale artist fetch failed'));
+    await stale;
+    expect(store.artists).toHaveLength(2);
+    expect(store.artistsTotal).toBe(2);
+    expect(store.error).toBeNull();
+    expect(store.loading).toBe(false);
+  });
+
+  it('a superseded album page that lands last does not overwrite the newer selection', async () => {
+    const slowA = deferred();
+    const fastB = deferred();
+    stubDeferredFetch(slowA, fastB);
+    const store = useMusicStore();
+
+    const stale = store.fetchAlbums('Artist A');
+    const newer = store.fetchAlbums('Artist B');
+    fastB.settle(albumPage(0, 2, 2, 'Artist B'));
+    await newer;
+    expect(store.albumsArtistFilter).toBe('Artist B');
+
+    // THE finding shape: A's slower reply lands after B — writing here would
+    // restore 5 A-albums plus the stale 'Artist A' filter under selectedArtist
+    // 'Artist B', emptying artistAlbums and stranding the new selection.
+    slowA.settle(albumPage(0, 5, 5, 'Artist A'));
+    await stale;
+    expect(store.albums).toHaveLength(2);
+    expect(store.albumsTotal).toBe(2);
+    expect(store.albumsArtistFilter).toBe('Artist B');
+    expect(store.error).toBeNull();
+    expect(store.loading).toBe(false);
+  });
+
+  it('a superseded album page that REJECTS later does not clear the newer selection', async () => {
+    const slowA = deferred();
+    const fastB = deferred();
+    stubDeferredFetch(slowA, fastB);
+    const store = useMusicStore();
+
+    const stale = store.fetchAlbums('Artist A');
+    const newer = store.fetchAlbums('Artist B');
+    fastB.settle(albumPage(0, 2, 2, 'Artist B'));
+    await newer;
+
+    slowA.fail(new Error('stale album fetch failed'));
+    await stale;
+    expect(store.albums).toHaveLength(2);
+    expect(store.albumsArtistFilter).toBe('Artist B');
+    expect(store.error).toBeNull();
+    expect(store.loading).toBe(false);
+  });
+
+  it('a stale artist append is dropped once a fresh first-page replace superseded it', async () => {
+    const first = deferred();
+    const append = deferred();
+    const replace = deferred();
+    stubDeferredFetch(first, append, replace);
+    const store = useMusicStore();
+
+    const p1 = store.fetchArtists();
+    first.settle(artistPage(0, 2, 9));
+    await p1;
+    expect(store.hasMoreArtists).toBe(true);
+
+    const p2 = store.loadMoreArtists(); // appends offset=2 (deferred)
+    const p3 = store.fetchArtists(); // refresh supersedes the lane
+    replace.settle(artistPage(0, 3, 7));
+    await p3;
+
+    append.settle(artistPage(2, 2, 9));
+    await p2;
+    // Without the lane guard this would end at 3+2 = 5 rows (old page 3-4
+    // appended onto the refresh) and carry the append reply's total 9.
+    expect(store.artists).toHaveLength(3);
+    expect(store.artistsTotal).toBe(7);
+    expect(store.loadingMore).toBe(false);
+    expect(store.error).toBeNull();
+  });
+
+  it('a superseded album append is dropped AND still releases the pagination flag', async () => {
+    const pageA1 = deferred();
+    const appendA = deferred();
+    const pageB1 = deferred();
+    const pageB2 = deferred();
+    stubDeferredFetch(pageA1, appendA, pageB1, pageB2);
+    const store = useMusicStore();
+
+    const p1 = store.fetchAlbums('Artist A');
+    pageA1.settle(albumPage(0, 2, 5, 'Artist A'));
+    await p1;
+    expect(store.hasMoreAlbums).toBe(true);
+
+    const p2 = store.loadMoreAlbums(); // offset=2 under filter A (deferred)
+    const p3 = store.fetchAlbums('Artist B'); // new selection mid-append
+    pageB1.settle(albumPage(0, 2, 5, 'Artist B'));
+    await p3;
+    expect(store.loadingMore).toBe(true); // p2 still owns its flag
+
+    appendA.settle(albumPage(2, 3, 9, 'Artist A'));
+    await p2;
+    // Rows 3-5 of Artist A must NOT append onto B's page (would give 5 rows),
+    // and the flag p2 owned must still clear (lane-guarding the finally would
+    // strand it true and deadlock every future pagination request).
+    expect(store.albums).toHaveLength(2);
+    expect(store.albumsTotal).toBe(5);
+    expect(store.albumsArtistFilter).toBe('Artist B');
+    expect(store.loadingMore).toBe(false);
+
+    const p4 = store.loadMoreAlbums(); // pagination RESUMES under filter B
+    pageB2.settle(albumPage(2, 2, 5, 'Artist B'));
+    await p4;
+    expect(store.albums).toHaveLength(4);
+
+    expect(requested).toEqual([
+      `${API_BASE}/api/v1/music/albums?limit=100&offset=0&artist=Artist+A`,
+      `${API_BASE}/api/v1/music/albums?limit=100&offset=2&artist=Artist+A`,
+      `${API_BASE}/api/v1/music/albums?limit=100&offset=0&artist=Artist+B`,
+      `${API_BASE}/api/v1/music/albums?limit=100&offset=2&artist=Artist+B`,
+    ]);
+  });
+
+  it('a superseded track fetch that lands last does not overwrite the newer track', async () => {
+    const slowA = deferred();
+    const fastB = deferred();
+    stubDeferredFetch(slowA, fastB);
+    const store = useMusicStore();
+
+    const stale = store.fetchTrack('uuid-a');
+    const newer = store.fetchTrack('uuid-b');
+    fastB.settle({ track: { id: 'uuid-b', name: 'Track B', metadata: {} } });
+    await newer;
+    expect(store.currentTrack?.id).toBe('uuid-b');
+
+    slowA.settle({ track: { id: 'uuid-a', name: 'Track A', metadata: {} } });
+    await stale;
+    expect(store.currentTrack?.id).toBe('uuid-b');
+    expect(store.error).toBeNull();
+    expect(store.loading).toBe(false);
+    expect(requested).toEqual([
+      `${API_BASE}/api/v1/music/tracks/uuid-a`,
+      `${API_BASE}/api/v1/music/tracks/uuid-b`,
+    ]);
+  });
+});

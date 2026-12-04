@@ -107,6 +107,25 @@ export const useMusicStore = defineStore('phlix-music', () => {
    */
   let dataGen = 0;
 
+  /**
+   * S-tizen-09 (phlix-tizen-010) — per-lane supersede counters. `dataGen`
+   * alone only bounds the IDENTITY edge: two rapid selections on the same
+   * lane (artist A→B) share one `dataGen`, so the older request still passes
+   * that check and a slow A reply can overwrite B's landed page (or a failed
+   * A reply can clear it). Each write-lane therefore mints its own generation
+   * at request start — the TN-8 `++gen` / `gen !== cur` law this repo
+   * already codifies in `src/api/useRequestsStore.ts` — and drops every
+   * settle-time write once a newer request on the same lane has started.
+   * The counters are bumped by the lane's writers only (fetch + loadMore
+   * share the lane they write), and a surviving reply needs no offset or
+   * filter recompute: holding the lane's current generation means no other
+   * writer landed since it started, so what it appends onto is exactly the
+   * list it computed before the await.
+   */
+  let artistsListGen = 0;
+  let albumsListGen = 0;
+  let trackGen = 0;
+
   // ── Data state ────────────────────────────────────────────────────────────
   const artists = ref<MusicArtist[]>([]);
   const albums = ref<MusicAlbum[]>([]);
@@ -155,21 +174,22 @@ export const useMusicStore = defineStore('phlix-music', () => {
 
   /** Loads the FIRST page of artists, replacing anything already loaded. */
   async function fetchArtists(): Promise<void> {
-    const gen = dataGen;
+    const gen = ++artistsListGen;
+    const dataAt = dataGen;
     loading.value = true;
     error.value = null;
     try {
       const page = await getClient().listArtists({ limit: MUSIC_PAGE_SIZE, offset: 0 });
-      if (gen !== dataGen) return;
+      if (gen !== artistsListGen || dataAt !== dataGen) return;
       artists.value = page.artists;
       artistsTotal.value = page.total;
     } catch (e) {
-      if (gen !== dataGen) return;
+      if (gen !== artistsListGen || dataAt !== dataGen) return;
       error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadArtists');
       artists.value = [];
       artistsTotal.value = 0;
     } finally {
-      if (gen === dataGen) loading.value = false;
+      if (dataAt === dataGen) loading.value = false;
     }
   }
 
@@ -182,7 +202,8 @@ export const useMusicStore = defineStore('phlix-music', () => {
    */
   async function loadMoreArtists(): Promise<void> {
     if (!hasMoreArtists.value || loading.value || loadingMore.value) return;
-    const gen = dataGen;
+    const gen = ++artistsListGen;
+    const dataAt = dataGen;
     loadingMore.value = true;
     error.value = null;
     try {
@@ -190,14 +211,14 @@ export const useMusicStore = defineStore('phlix-music', () => {
         limit: MUSIC_PAGE_SIZE,
         offset: artists.value.length,
       });
-      if (gen !== dataGen) return;
+      if (gen !== artistsListGen || dataAt !== dataGen) return;
       artists.value = [...artists.value, ...page.artists];
       artistsTotal.value = page.total;
     } catch (e) {
-      if (gen !== dataGen) return;
+      if (gen !== artistsListGen || dataAt !== dataGen) return;
       error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadMoreArtists');
     } finally {
-      if (gen === dataGen) loadingMore.value = false;
+      if (dataAt === dataGen) loadingMore.value = false;
     }
   }
 
@@ -206,7 +227,8 @@ export const useMusicStore = defineStore('phlix-music', () => {
    * server-side. Passing `artist` is what makes the drill-down correct.
    */
   async function fetchAlbums(artist?: string | null): Promise<void> {
-    const gen = dataGen;
+    const gen = ++albumsListGen;
+    const dataAt = dataGen;
     loading.value = true;
     error.value = null;
     try {
@@ -215,25 +237,26 @@ export const useMusicStore = defineStore('phlix-music', () => {
         offset: 0,
         ...(artist ? { artist } : {}),
       });
-      if (gen !== dataGen) return;
+      if (gen !== albumsListGen || dataAt !== dataGen) return;
       albums.value = page.albums;
       albumsTotal.value = page.total;
       albumsArtistFilter.value = artist ?? null;
     } catch (e) {
-      if (gen !== dataGen) return;
+      if (gen !== albumsListGen || dataAt !== dataGen) return;
       error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadAlbums');
       albums.value = [];
       albumsTotal.value = 0;
       albumsArtistFilter.value = artist ?? null;
     } finally {
-      if (gen === dataGen) loading.value = false;
+      if (dataAt === dataGen) loading.value = false;
     }
   }
 
   /** Appends the NEXT page of albums, preserving the active `?artist=` filter. */
   async function loadMoreAlbums(): Promise<void> {
     if (!hasMoreAlbums.value || loading.value || loadingMore.value) return;
-    const gen = dataGen;
+    const gen = ++albumsListGen;
+    const dataAt = dataGen;
     loadingMore.value = true;
     error.value = null;
     try {
@@ -243,14 +266,14 @@ export const useMusicStore = defineStore('phlix-music', () => {
         offset: albums.value.length,
         ...(filter ? { artist: filter } : {}),
       });
-      if (gen !== dataGen) return;
+      if (gen !== albumsListGen || dataAt !== dataGen) return;
       albums.value = [...albums.value, ...page.albums];
       albumsTotal.value = page.total;
     } catch (e) {
-      if (gen !== dataGen) return;
+      if (gen !== albumsListGen || dataAt !== dataGen) return;
       error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadMoreAlbums');
     } finally {
-      if (gen === dataGen) loadingMore.value = false;
+      if (dataAt === dataGen) loadingMore.value = false;
     }
   }
 
@@ -292,7 +315,8 @@ export const useMusicStore = defineStore('phlix-music', () => {
    * album, this carries a server-minted signed `streamUrl`.
    */
   async function fetchTrack(id: string): Promise<void> {
-    const gen = dataGen;
+    const gen = ++trackGen;
+    const dataAt = dataGen;
     loading.value = true;
     error.value = null;
     currentTrack.value = null;
@@ -302,14 +326,14 @@ export const useMusicStore = defineStore('phlix-music', () => {
       const track = await requests.request({ kind: 'music.track', id }, () =>
         getClient().getTrack(id),
       );
-      if (gen !== dataGen) return;
+      if (gen !== trackGen || dataAt !== dataGen) return;
       currentTrack.value = track;
     } catch (e) {
-      if (gen !== dataGen) return;
+      if (gen !== trackGen || dataAt !== dataGen) return;
       error.value = e instanceof Error ? e.message : tTizen('music.failedToLoadTrack');
       currentTrack.value = null;
     } finally {
-      if (gen === dataGen) loading.value = false;
+      if (dataAt === dataGen) loading.value = false;
     }
   }
 
