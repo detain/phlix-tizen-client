@@ -22,6 +22,25 @@
  * second `version`/`epoch` counter, no mutex. `tests/unit/useRequestsStore.test.ts`
  * greps this file to keep that guarantee from silently eroding.
  *
+ * ## Server-base generation — the key is (base, args), not `args` alone (056)
+ *
+ * Review phlix-tizen-056 (S-tizen-45): keying entries on `args` alone left a
+ * coalescing hole across a Connect re-point — a `request`/`subscribe` join fired
+ * AFTER the base switch silently shared the in-flight promise that was still
+ * dialing the PRE-switch server (valid generation, stale origin), and `refresh()`
+ * rewrote the old entry's fetcher in place. The cure binds the entry-key space to
+ * an opaque SERVER-BASE GENERATION the host announces via
+ * `setServerBaseGeneration` (same connection-change family as S-tizen-03's relay
+ * rewire / identity reset, phlix-tizen-003/009): every key is parsed with the
+ * current generation, so a post-switch call opens its OWN entry and the retired
+ * partition's in-flight replies can only reach the subscribers that joined under
+ * it. This is deliberately NOT a second race defense and adds no drop site — the
+ * per-entry T-07 guard above remains the ONLY place a result is discarded; the
+ * generation only decides WHICH entry a call coalesces onto at the key boundary,
+ * and the store never inspects the stamp beyond string identity (it stays
+ * transport-agnostic: the host passes the sanitized address or counter, this
+ * module never parses a URL).
+ *
  * This is request DEDUP / COALESCING, not a cache (S519 no-second-cache precedent
  * holds): nothing here keeps a value after its last subscriber departs, and it is
  * the request layer only — `@phlix/ui`'s `useMediaItemCache` SWR single-item cache
@@ -77,9 +96,19 @@ function resolveOptions(opts: RequestOptions | undefined): ResolvedOptions {
  * Parse the dedup key at the boundary. A non-serialisable `args` (a function, a
  * BigInt, a circular structure) throws HERE, loudly, before any fetch starts —
  * the caller gets a clear error instead of a silently-unshared request (Law 4).
+ * The server-base generation (056) is the key's FIRST component: a non-null
+ * generation is JSON-stringified and NUL-joined ahead of the args key, so a call
+ * can only ever join an entry created under the same generation, and a
+ * generation string can never splice into — or collide with — an args key.
+ * `null` is the unbound boot default and keeps the legacy bare-`args` key space
+ * byte-identical (TN-8: this picks WHICH entry a call joins; it is not a second
+ * race defense and adds no drop site).
  */
-function keyOf(args: unknown): string {
-  return JSON.stringify(args);
+function keyOf(args: unknown, serverBaseGeneration: string | null): string {
+  const argsKey = JSON.stringify(args);
+  return serverBaseGeneration === null
+    ? argsKey
+    : `${JSON.stringify(serverBaseGeneration)}\u0000${argsKey}`;
 }
 
 /**
@@ -109,6 +138,22 @@ export interface RequestsStore {
   isReady(args: unknown): boolean;
   /** Number of live subscribers for `args` (introspection seam for the suite). */
   subscriberCount(args: unknown): number;
+  /**
+   * Bind the entry-key space to the current SERVER-BASE generation (056): pass
+   * the sanitized address (or any opaque string the host maintains) whenever the
+   * connection is (re-)established — at boot with the persisted base and from the
+   * `onConnectionChange` callback on every Connect re-point (S-tizen-03 family).
+   * Calls after a change never join entries created under a previous generation,
+   * so a post-switch joiner cannot be served an in-flight reply from the old
+   * server. Passing the SAME value keeps the current key space (announcing an
+   * unchanged base is identity, not a reset); `null` returns to the unbound
+   * default (boot state / cleared connection) and stops any further joins into
+   * entries that were created under the retired generation. In-flight work of
+   * retired entries is NOT cancelled (TN-8 forbids an abort mechanism here):
+   * their replies fan out only to the subscribers that joined under them, and
+   * they evict normally once those depart.
+   */
+  setServerBaseGeneration(generation: string | null): void;
   /** Drop every entry and cancel every pending refresh timer. */
   clear(): void;
 }
@@ -122,9 +167,15 @@ export function createRequestsStore(): RequestsStore {
   // Per-symbol fan-out sink, kept beside (not inside) the subscriber SET so the set
   // stays a plain ref-count and a one-shot `request` needs no listener of its own.
   const listeners = new Map<symbol, (value: unknown) => void>();
+  // Current server-base generation (056): the first component of every entry key
+  // parsed here. `null` is the unbound boot default — with it the key space is
+  // byte-identical to the legacy args-only behaviour (TN-8: this only picks
+  // WHICH entry a call joins; it is not a second race defense and adds no drop
+  // site). The host announces a new value on every Connect re-point.
+  let serverBaseGeneration: string | null = null;
 
   function getOrCreate(args: unknown, opts: RequestOptions | undefined): Entry {
-    const key = keyOf(args);
+    const key = keyOf(args, serverBaseGeneration);
     const existing = entries.get(key);
     if (existing) {
       existing.options = resolveOptions(opts);
@@ -245,11 +296,25 @@ export function createRequestsStore(): RequestsStore {
   }
 
   function isReady(args: unknown): boolean {
-    return entries.get(keyOf(args))?.ready === true;
+    return entries.get(keyOf(args, serverBaseGeneration))?.ready === true;
   }
 
   function subscriberCount(args: unknown): number {
-    return entries.get(keyOf(args))?.subscribers.size ?? 0;
+    return entries.get(keyOf(args, serverBaseGeneration))?.subscribers.size ?? 0;
+  }
+
+  /**
+   * Announce the current server-base generation (056) — see the RequestsStore
+   * docblock. Fail loud at the boundary: a non-string, non-null value is a
+   * programming error (Law 4). Re-announcing the SAME value is identity — the
+   * current key space stays joinable, so a host whose connection callback fires
+   * repeatedly with an unchanged base is harmless.
+   */
+  function setServerBaseGeneration(generation: string | null): void {
+    if (generation !== null && typeof generation !== 'string') {
+      throw new TypeError('useRequestsStore: server-base generation must be a string or null');
+    }
+    serverBaseGeneration = generation;
   }
 
   function clear(): void {
@@ -260,7 +325,7 @@ export function createRequestsStore(): RequestsStore {
     listeners.clear();
   }
 
-  return { request, subscribe, refresh, isReady, subscriberCount, clear };
+  return { request, subscribe, refresh, isReady, subscriberCount, setServerBaseGeneration, clear };
 }
 
 /**

@@ -262,3 +262,127 @@ describe('useRequestsStore — T-07 generation reuse, no second race-defense (AC
     expect(useRequestsStore()).not.toBe(createRequestsStore());
   });
 });
+
+/**
+ * S-tizen-45 (phlix-tizen-056) — the coalescing key must be bound to the
+ * server-base generation, not to `args` alone. Pre-cure, a `request`/`subscribe`
+ * join fired AFTER a Connect re-point silently coalesced onto the in-flight
+ * fetch that was still dialing the PRE-switch server (valid generation, stale
+ * origin), and `refresh()` rewrote the old entry's fetcher in place. Cure shape:
+ * the host announces the new generation; `keyOf` partitions the entry-key space
+ * by it, so the post-switch call opens its OWN entry. This is deliberately NOT
+ * a second race defense — the T-07 per-entry guard stays the only drop site;
+ * the generation only decides WHICH entry a call joins at the key boundary.
+ */
+describe('useRequestsStore — server-base generation (phlix-tizen-056 / S-tizen-45)', () => {
+  let store: RequestsStore;
+  beforeEach(() => {
+    store = createRequestsStore();
+  });
+
+  it('a join after a base switch is NOT served the in-flight pre-switch reply (the 056 hole)', async () => {
+    const d = deferred(); // server-1's reply, still in flight at switch time
+    const fetcher1 = vi.fn(() => d.promise);
+    const inflight = store.request(ALBUM, fetcher1); // started under the unbound (boot) generation
+
+    store.setServerBaseGeneration('https://server-two');
+
+    const fetcher2 = vi.fn(async () => 'SERVER-2-PAYLOAD');
+    const joined = store.request(ALBUM, fetcher2);
+    expect(fetcher2).toHaveBeenCalledTimes(1); // a FRESH fetch — did not coalesce onto the old server's call
+
+    d.resolve('SERVER-1-PAYLOAD');
+    const [first, second] = await Promise.all([inflight, joined]);
+    expect(first).toBe('SERVER-1-PAYLOAD'); // the pre-switch caller keeps its own reply
+    expect(second).toBe('SERVER-2-PAYLOAD'); // the post-switch joiner never sees the stale-origin payload
+  });
+
+  it('requests inside the SAME generation still coalesce (partition per-base, not always-fresh)', async () => {
+    store.setServerBaseGeneration('https://server-two');
+    const d = deferred();
+    const fetcher = vi.fn(() => d.promise);
+
+    const a = store.request(ALBUM, fetcher);
+    const b = store.request(ALBUM, fetcher);
+    d.resolve('V');
+
+    await Promise.all([a, b]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-announcing the SAME generation is identity — the current entry is still joinable', async () => {
+    store.setServerBaseGeneration('https://server-two');
+    const d = deferred();
+    const fetcher1 = vi.fn(() => d.promise);
+    store.request(ALBUM, fetcher1);
+
+    store.setServerBaseGeneration('https://server-two'); // host fires the callback twice with an unchanged base
+    const fetcher2 = vi.fn(() => d.promise);
+    const joiner = store.request(ALBUM, fetcher2);
+    expect(fetcher2).not.toHaveBeenCalled(); // honestly shares the in-flight call of the SAME server
+
+    d.resolve('V');
+    expect(await joiner).toBe('V');
+  });
+
+  it('readiness never leaks across a base switch (introspection follows the CURRENT partition)', async () => {
+    await store.request(ALBUM, async () => 'V', { persistent: true }); // settles ready under the unbound generation
+    expect(store.isReady(ALBUM)).toBe(true);
+
+    store.setServerBaseGeneration('https://server-two');
+    expect(store.isReady(ALBUM)).toBe(false); // server-1's landing cannot vouch for server-2
+  });
+
+  it('an old-generation subscriber still fans out ITS reply; the new partition fetches independently', async () => {
+    const d = deferred();
+    const sinkOld: unknown[] = [];
+    store.subscribe(ALBUM, () => d.promise, (v) => sinkOld.push(v), { persistent: true });
+
+    store.setServerBaseGeneration('https://server-two');
+    const sinkNew: unknown[] = [];
+    const fetcher2 = vi.fn(async () => 'NEW');
+    store.subscribe(ALBUM, fetcher2, (v) => sinkNew.push(v), { persistent: true });
+    expect(fetcher2).toHaveBeenCalledTimes(1); // its own entry — not a join onto the old in-flight
+
+    d.resolve('OLD');
+    await vi.waitFor(() => expect([sinkOld, sinkNew]).toEqual([['OLD'], ['NEW']]));
+  });
+
+  it('an entry from a retired generation still evicts via its OWN stored key', async () => {
+    const d = deferred();
+    const unsub = store.subscribe(ALBUM, () => d.promise, () => undefined);
+    store.setServerBaseGeneration('https://server-two');
+    d.resolve('V');
+    await Promise.resolve(); // let the settle pass run
+    unsub(); // releases through the entry's own key — a current-key recompute would strand the old entry
+
+    store.setServerBaseGeneration(null);
+    expect(store.subscriberCount(ALBUM)).toBe(0);
+    expect(store.isReady(ALBUM)).toBe(false); // the entry is gone from its partition, not a stranded zombie
+  });
+
+  it('refresh() after a switch arms on the NEW partition and never rewrites the old entry fetcher', async () => {
+    vi.useFakeTimers();
+    try {
+      const old = countingFetcher(['OLD1', 'OLD2']);
+      store.refresh(ALBUM, old.fetcher as () => Promise<unknown>, { persistent: true, refreshIn: 200 });
+
+      store.setServerBaseGeneration('https://server-two');
+      const next = countingFetcher(['NEW1']);
+      store.refresh(ALBUM, next.fetcher as () => Promise<unknown>, { persistent: true, refreshIn: 200 });
+
+      await vi.advanceTimersByTimeAsync(200);
+      // Each partition fires exactly its OWN fetcher once. Pre-cure (shared key) this
+      // was ONE entry whose fetcher got overwritten: `next` would run twice, `old` never.
+      expect(old.count).toBe(1);
+      expect(next.count).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('setServerBaseGeneration fails loud at the boundary on a non-string generation (Law 4)', () => {
+    expect(() => store.setServerBaseGeneration(42 as unknown as string)).toThrow(TypeError);
+    expect(() => store.setServerBaseGeneration(null)).not.toThrow(); // null is the unbound default, legal
+  });
+});
