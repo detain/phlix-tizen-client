@@ -130,6 +130,20 @@
  * cite was advanced #v0.5.6→#v0.5.8 and the false exports-map-blocks claim
  * struck; re-adoption of the tagged import stays the W19 phlix-ui #349
  * lane's coordinated call, unchanged. Comment-only, 0 behavior.
+ * S-tizen-56 currency (2026-12-04, phlix-tizen-070 [Low]): (1) SCAN-COUNT
+ * PROSE — every dated "scan stays 27" claim above rests on a ONE-SITE PROSE
+ * MISCOUNT carried from the S520 wave: the per-file map — the machine pin,
+ * green at every landing and the only authority — measured 23 (S280) → 22
+ * (S501 −1) → 24 (S511 +2) → 27 (S520 +3) → 28 (S521 +1) → 25 (RT-100/RT-101
+ * −3). Today's pinned TOTAL_SITES is 25; the dated notes stand as the record
+ * of the claims, this paragraph is the erratum (house precedent: the LW-033
+ * FALSE-at-drafting note above). (2) TAG CITE — the md5 test's comment
+ * claimed "latest tag #v0.5.7 still carries the superseded 415 bytes" as
+ * live truth; advanced to #v0.5.8, which ships exactly these 418 bytes (tag
+ * leg above). (3) NEW LEG — the installed-copy equality the #v0.5.8 tag leg
+ * asserted in prose is machine-enforced below: the vendored fixture must
+ * byte-match node_modules/@phlix/contracts/dist/server-route-manifest.json.
+ * Comment-only + one additive test; 0 behavior.
  *
  * MATCHING IS EXACT, NEVER SUBSTRING: `{param}` segments are compared as
  * whole path segments (both server `{id}` and client `${...}` canonicalise to
@@ -478,8 +492,10 @@ export const S531_VOICE_CONTROL_TOKEN = 'S531VOICECTRLX9P10';
 // default), unreachable by the remote exactly as S501 T-04/T-06 ruled for UpNext +
 // sleep-timer. Their GETs now live only in the sealed @phlix/ui bundle (outside this
 // scanner's tree), so the client-side per-file map drops them and the scan moves
-// 27 -> 24; the vendored manifest is byte-identical (server routes unchanged), and
-// no other file mints a request site this wave.
+// 28 -> 25 (S-tizen-56 erratum: this note read "27 -> 24" — the S520-era prose
+// miscount, one site low; the measured map total at the parent was 28 and 25 is
+// today's pinned TOTAL_SITES); the vendored manifest is byte-identical (server
+// routes unchanged), and no other file mints a request site this wave.
 export const S535_DIGIT_BUFFER_TOKEN = 'S535DIGITBUFX9P1';
 
 describe(`${GATE_ID} — vendored manifest integrity`, () => {
@@ -493,8 +509,10 @@ describe(`${GATE_ID} — vendored manifest integrity`, () => {
   it('is byte-identical to the sibling contracts artifact it vendors', () => {
     // md5 of `@phlix/contracts` `dist/server-route-manifest.json` — bytes
     // vendored from contracts master `6335d818…` (UNTAGGED regen era, regen @
-    // server `413765b6…`; latest tag #v0.5.7 still carries the superseded 415
-    // bytes) at the 5-client lag cure (2026-11-11); the fixture was byte-copied
+    // server `413765b6…`; the then-latest tag #v0.5.7 still carried the
+    // superseded 415 bytes at the 5-client lag cure (2026-11-11) — superseded
+    // in turn by #v0.5.8, which ships exactly these 418 bytes, S-tizen-56);
+    // the fixture was byte-copied
     // from the canonical payload, and this md5 is that equality's proof — one
     // source across the estate; any drift here means this copy was edited (the
     // artifact says "do not").
@@ -503,6 +521,26 @@ describe(`${GATE_ID} — vendored manifest integrity`, () => {
     expect(md5).toBe('c2111cd37f2d1f3148c7ff741e214570');
     const unique = new Set(manifest.routes.map(([m, r]) => `${m} ${r}`));
     expect(unique.size).toBe(418);
+  });
+
+  it('byte-matches the INSTALLED @phlix/contracts artifact at the pinned tag', () => {
+    // S-tizen-56 (phlix-tizen-070): the #v0.5.8 tag leg claimed fixture == the
+    // installed node_modules copy in PROSE; machine-enforce it. The vendored
+    // fixture must equal the manifest the pinned dependency actually ships,
+    // byte-for-byte. A RED here means the pin moved under the fixture (a
+    // re-vendor is due) or this copy drifted — never skip silently: npm ci
+    // installs the dep, and vitest cannot run without node_modules anyway.
+    const installed = readFileSync(
+      path.join(REPO_ROOT, 'node_modules', '@phlix/contracts', 'dist', 'server-route-manifest.json'),
+    );
+    const vendored = readFileSync(MANIFEST_PATH);
+    expect({
+      installedMd5: createHash('md5').update(installed).digest('hex'),
+      bytesMatch: Buffer.compare(installed, vendored) === 0,
+    }).toEqual({
+      installedMd5: 'c2111cd37f2d1f3148c7ff741e214570',
+      bytesMatch: true,
+    });
   });
 });
 
