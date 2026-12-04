@@ -3,14 +3,19 @@
  * Creates the `package/` directory (input to Tizen Studio / `tizen` CLI .wgt
  * signing) from the Vite build output.
  *
- * Widget identity posture (review crossfe m5): scripts/version-sync.mjs stamps
- * package.json "version" into app/config.xml BEFORE this assembles package/,
- * so the widget version is the single-sourced release floor. While the estate
- * ships rolling unsigned 'latest' .wgt prereleases per master push (build.yml),
- * consecutive builds SHARE that widget identity on purpose — sideload era:
- * individual builds are distinguished by their git SHA, not the version field.
- * A real store/OTA release bumps package.json "version" once and re-runs the
- * chain (DEVELOPER.md "Versioning").
+ * Widget identity posture (review crossfe m5; build identity S-tizen-16):
+ * scripts/version-sync.mjs stamps package.json "version" into app/config.xml
+ * BEFORE this assembles package/, so the widget version is the single-sourced
+ * release floor. PER-BUILD identity is stamped HERE: the git SHA (CI's
+ * PHLIX_BUILD_SHA, else `git rev-parse HEAD`) is written as
+ * package/build-info.json alongside the assembled widget — the drop the
+ * heartbeat publishes as `build_token`, and the artifact build.yml pins its
+ * 'latest' rolling prerelease (and, at version rotations, its immutable
+ * v<version> tags) against. The drop is deliberately NOT committed (a commit
+ * cannot carry its own SHA) and stays out of the package/ freshness gate via
+ * .gitignore. A real store/OTA release bumps package.json "version" once and
+ * re-runs the chain (DEVELOPER.md "Versioning"); version rotations are the
+ * owner's call, never an automatic CI concern.
  *
  * ESM module ("type":"module" in package.json). Run via `npm run package`,
  * which builds first (`npm run build` → dist/) then invokes this.
@@ -107,7 +112,30 @@ function packageApp() {
   // carry no compiled-in insecure-dial hatch.
   assertInsecureHatchesOff(pkgDir, 'package');
 
+  // Per-build identity stamp (S-tizen-16, phlix-tizen-019): the widget shares
+  // its version floor across rolling master builds ON PURPOSE; distinguishing
+  // an individual build is this drop's job. CI passes PHLIX_BUILD_SHA (the
+  // commit it built); a local tree falls back to HEAD; a non-git tree ships
+  // WITHOUT a token — the heartbeat then omits build_token, and the server
+  // treats the token as census, not a gate (never fake an identity).
+  const shaFromEnv = (process.env.PHLIX_BUILD_SHA ?? '').trim().toLowerCase();
+  let buildSha = /^[0-9a-f]{40}$/.test(shaFromEnv) ? shaFromEnv : '';
+  if (buildSha === '') {
+    try {
+      const head = execSync('git rev-parse HEAD', { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().toLowerCase();
+      buildSha = /^[0-9a-f]{40}$/.test(head) ? head : '';
+    } catch {
+      // Not a git checkout (exported archive): ship identity-free, never guess.
+    }
+  }
+  const pkgVersion = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+  fs.writeFileSync(
+    path.join(pkgDir, 'build-info.json'),
+    JSON.stringify({ version: pkgVersion, build: buildSha === '' ? '' : `git-${buildSha}` }, null, 2) + '\n'
+  );
+
   console.log('Package created in:', pkgDir);
+  console.log(`Build identity: ${buildSha === '' ? 'none (dev tree outside git)' : `git-${buildSha}`}`);
   console.log('Note: Use Tizen Studio (or the tizen CLI) to sign and deploy the .wgt file');
 }
 

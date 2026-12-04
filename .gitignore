@@ -28,3 +28,9 @@ coverage/
 # without it every CI install is a floating resolve that a tag retag could shift.
 # The lockfile MUST be regenerated (`npm install`) whenever a pin in package.json
 # changes, then committed alongside it.
+
+# S-tizen-16 (phlix-tizen-019): per-build identity drop stamped by
+# scripts/package.js at package time. Ephemeral by design — a commit cannot
+# carry its own SHA, so it must never enter the tracked package/ mirror
+# (build.yml's freshness gate compares tracked files only).
+package/build-info.json

@@ -1,6 +1,6 @@
 {
   "name": "phlix-tizen",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Samsung Tizen TV client for Phlix Media Server",
   "main": "src/main.ts",
   "type": "module",

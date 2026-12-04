@@ -35,6 +35,11 @@ jobs:
         run: npm ci --allow-git=all
 
       - name: Build + assemble package/
+        # S-tizen-16: the CI commit is the only authority on the SHA that
+        # identifies this build — thread it into the packaging stamp (else
+        # package.js falls back to git rev-parse, else ships identity-free).
+        env:
+          PHLIX_BUILD_SHA: ${{ github.sha }}
         run: npm run package
 
       - name: Assert committed package/ is fresh
@@ -141,12 +146,14 @@ jobs:
 
       - name: Stamp release facts (review m26)
         # A rolling "latest" artifact is otherwise unverifiable: the body now
-        # carries the widget version (package.json SSOT) and the sha256 of the
+        # carries the widget version (package.json SSOT), the build identity
+        # stamped into the shipped drop (S-tizen-16) and the sha256 of the
         # EXACT bytes being attached, so a downloaded .wgt can be checked
         # against the release note without re-deriving anything.
         id: facts
         run: |
           echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "build_token=$(node -p "try{require('./package/build-info.json').build}catch{return ''}")" >> "$GITHUB_OUTPUT"
           echo "sha256=$(sha256sum artifacts/phlix-tizen-unsigned.wgt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Move "latest" tag to this commit (atomic — no delete window)
@@ -173,6 +180,9 @@ jobs:
           body: |
             Rolling build v${{ steps.facts.outputs.version }} of the latest `master` commit (${{ github.sha }}).
 
+            - **Build identity** (S-tizen-16): `${{ steps.facts.outputs.build_token }}` — the exact commit this
+              widget was built from; also stamped as `build-info.json` inside
+              the package and reported on the telemetry heartbeat as `build_token`.
             - **SHA-256** (of the attached file, review m26):
               `${{ steps.facts.outputs.sha256 }}`
             - **`phlix-tizen-unsigned.wgt`** — the Tizen widget package (widget version `${{ steps.facts.outputs.version }}`). It is
@@ -181,6 +191,53 @@ jobs:
           prerelease: true
           make_latest: false
           target_commitish: ${{ github.sha }}
+          files: artifacts/phlix-tizen-unsigned.wgt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cut immutable release tag v<version> (S-tizen-16)
+        # Per-release identity along the side of the rolling "latest" float:
+        # the first master push that carries a NEW package.json version cuts
+        # an immutable annotated-less tag v<version> pinned to THIS commit —
+        # never moved, never force-patched (contrast the latest float above,
+        # which is deliberately re-pointed every run). When the version field
+        # has not rotated, this step is a no-op and the existing tag stands.
+        # Version ROTATIONS themselves stay owner-gated (DEVELOPER.md
+        # "Versioning"); this step only publishes the identity of what shipped.
+        id: rel
+        env:
+          VERSION: ${{ steps.facts.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v${VERSION}" >/dev/null 2>&1; then
+            echo "v${VERSION} already exists — immutable, not moving it."
+            echo "cut=0" >> "$GITHUB_OUTPUT"
+          else
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/v${VERSION}" -f sha="${GITHUB_SHA}"
+            echo "cut=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish v<version> release
+        # Only on the cut: a GitHub Release under the version tag carrying the
+        # same .wgt, so every shipped build has a permanent, addressable
+        # release — the 'per-release tags' half of the build-identity law.
+        if: steps.rel.outputs.cut == '1'
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        with:
+          tag_name: v${{ steps.facts.outputs.version }}
+          name: "v${{ steps.facts.outputs.version }} (${{ github.sha }})"
+          body: |
+            Immutable release build of v${{ steps.facts.outputs.version }} from commit `${{ github.sha }}`.
+
+            - **Build identity** (S-tizen-16): `${{ steps.facts.outputs.build_token }}` — stamped as
+              `build-info.json` inside the package and reported on the
+              telemetry heartbeat as `build_token`.
+            - **SHA-256** (of the attached file):
+              `${{ steps.facts.outputs.sha256 }}`
+            - **`phlix-tizen-unsigned.wgt`** — the Tizen widget package. It is
+              **unsigned**: sign it with your author + distributor certificates
+              via Tizen Studio or the `tizen` CLI before installing on a TV.
+          prerelease: true
           files: artifacts/phlix-tizen-unsigned.wgt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

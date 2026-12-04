@@ -3,7 +3,7 @@
 <widget xmlns="http://www.w3.org/ns/widgets"
         xmlns:tizen="http://tizen.org/ns/widgets"
         id="http://phlix.app/phlixtizen"
-        version="1.0.0"
+        version="1.1.0"
         viewmodes="maximized">
 
     <!-- M-TIZEN-38 (W-min170): the platform twin of the index.html CSP egress

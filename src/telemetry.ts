@@ -14,13 +14,19 @@
  * in the vendored 412-tuple manifest @ server `758f9149`). We add no route,
  * so the fixture stays byte-identical and no contracts cascade fires. The
  * server 400s before parsing
- * unless `consent === true`; we never even reach the network when unconsented,
- * and the handler `record()` never throws → the client treats any non-2xx as a
- * swallow-and-retry-later, never an error path.
+ * unless the BODY carries `consent === true`. The gate is local (an
+ * unconsented device never reaches the network) AND on the wire: a payload
+ * assembled here always carries `consent: true` because the ONLY call path
+ * runs behind the stored-consent gate — before S-tizen-16 the body omitted
+ * the field entirely, so every consented send came back
+ * `consent_required` 400 and NOTHING ever landed server-side (the swallowed
+ * retry-every-hour theater). The handler `record()` never throws → the client
+ * treats any non-2xx as a swallow-and-retry-later, never an error path.
  *
  * The payload is the server's BOUNDED field set only — a device id (from the
  * EXISTING `deviceId.ts` seam, so there is no second install identity), the
- * client type/platform, and the shipped build version. ZERO PII: no titles, no
+ * client type/platform, the shipped build version, and the build identity the
+ * packaging step stamps (`build_token`, when known). ZERO PII: no titles, no
  * account, no free text. We deliberately do NOT reuse `@phlix/contracts`'
  * server→hub `HeartbeatDto` (that is a different, richer registry the survey
  * forbids borrowing).
@@ -45,13 +51,74 @@ export const LAST_SENT_KEY = 'phlix.telemetry.lastSentAt';
 
 /**
  * Shipped client build version — the value every opted-in TV POSTs to the
- * server as `version` AND `build` on the heartbeat. Stamped from package.json
- * (single source) by scripts/version-sync.mjs — which runs FIRST in the
- * package chain so the built bundle carries it too — and drift-pinned by
+ * server as `version` on the heartbeat. Stamped from package.json (single
+ * source) by scripts/version-sync.mjs — which runs FIRST in the package chain
+ * so the built bundle carries it too — and drift-pinned by
  * tests/unit/versionStamping.test.ts (equality vs package.json + the trailing
  * generated marker). Do not hand-edit; bump package.json and run the sync.
+ * The PER-BUILD identity is a separate axis (S-tizen-16): the git SHA rides
+ * the server's optional `build_token` field, never this one — the version
+ * stays the ≤32-char semver release floor, the token carries the build.
  */
-export const CLIENT_VERSION = '1.0.0'; // generated: stamped from package.json by scripts/version-sync (single source); do not hand-edit
+export const CLIENT_VERSION = '1.1.0'; // generated: stamped from package.json by scripts/version-sync (single source); do not hand-edit
+
+/**
+ * Build identity (S-tizen-16 / phlix-tizen-019). scripts/package.js drops an
+ * UNTRACKED `build-info.json` at the widget root beside index.html, carrying
+ * the exact git SHA CI built from (`git-<full40>`); the widget root is the
+ * document base, so a bare relative fetch finds it. Dev trees, pre-stamp
+ * installs and unsigned repacks have no such file — `buildToken` then stays
+ * `''` and the body OMITS the field, which is exactly what the server's
+ * contract declares legitimate ("a release build legitimately has none; this
+ * field is census, not gate" — QuickConnectController::heartbeat, max 64).
+ */
+let buildToken = '';
+
+/** Module singleton for the once-per-session best-effort identity load. */
+let buildIdentityLoad: Promise<void> | null = null;
+
+/** Current build token ('' when unknown — test seam + loader both go here). */
+export function getBuildToken(): string {
+  return buildToken;
+}
+
+/**
+ * Test/diagnostic seam: set the build token directly (what the boot load
+ * would have resolved). Marking the load requested keeps a slow later fetch
+ * from clobbering an explicitly-set identity.
+ */
+export function setBuildToken(token: string): void {
+  buildIdentityLoad ??= Promise.resolve();
+  buildToken = token;
+}
+
+/**
+ * Read the widget-root stamp once per session. Never rejects and never
+ * surfaces: any missing file, non-OK response, parse failure or non-string
+ * field leaves the identity unknown (''). Only the FIRST value seen is
+ * applied, so an explicit seam value always wins.
+ */
+export function ensureBuildIdentity(): Promise<void> {
+  buildIdentityLoad ??= (async () => {
+    try {
+      const res = await fetch('build-info.json');
+      if (!res.ok) return;
+      const info: unknown = await res.json();
+      const candidate =
+        typeof info === 'object' && info !== null
+          ? (info as { build?: unknown }).build
+          : undefined;
+      // The server rejects a >64-char build_token; a non-whitelist value is
+      // treated as "no identity" rather than sent as a guaranteed 400.
+      if (typeof candidate === 'string' && /^[A-Za-z0-9._+-]{1,64}$/.test(candidate)) {
+        buildToken ||= candidate;
+      }
+    } catch {
+      // Unknown identity — the honest default. Telemetry stays quiet.
+    }
+  })();
+  return buildIdentityLoad;
+}
 
 /** Coarse wake cadence for the throttle check (survey-c: "hourly tick"). */
 export const HEARTBEAT_TICK_MS = 60 * 60 * 1000;
@@ -75,11 +142,19 @@ export interface HeartbeatTransport {
 
 /** The bounded, zero-PII heartbeat body — the server's pattern-checked field set. */
 export interface TelemetryHeartbeatPayload {
+  /**
+   * Wire mirror of the local consent gate (S-tizen-16): the server 400s
+   * `consent_required` unless this is `true`, and this payload is only ever
+   * assembled on the consented tick path — the field records the decision, it
+   * never makes one.
+   */
+  consent: true;
   instance_id: string;
   version: string;
   client_type: string;
   platform: string;
-  build: string;
+  /** Optional per-build identity ('' when unknown → key omitted). */
+  build_token?: string;
 }
 
 type ConsentStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -106,13 +181,20 @@ export function setConsent(storage: ConsentStorage, granted: boolean): void {
 
 /** Build the bounded payload from the install-stable device id. No PII added. */
 export function buildHeartbeatPayload(instanceId: string): TelemetryHeartbeatPayload {
-  return {
+  const payload: TelemetryHeartbeatPayload = {
+    consent: true,
     instance_id: instanceId,
     version: CLIENT_VERSION,
     client_type: CLIENT_TYPE,
     platform: PLATFORM,
-    build: CLIENT_VERSION,
   };
+  // The `build` field this used to carry duplicated CLIENT_VERSION and was
+  // never read by the server (S-tizen-16 / phlix-tizen-019): the per-build
+  // identity now rides `build_token` ONLY when the packaging stamp is known —
+  // an empty token would send as '' server-side anyway, so we omit it.
+  const token = buildToken;
+  if (token !== '') payload.build_token = token;
+  return payload;
 }
 
 /**
@@ -167,6 +249,10 @@ export function createHeartbeat(deps: TelemetryDeps): TelemetryHandle {
     if (Number.isFinite(last) && deps.now() - last < HEARTBEAT_MIN_INTERVAL_MS) {
       return; // throttled — nothing this tick.
     }
+
+    // Resolve the widget's build stamp at most once before sending (never
+    // rejects; leaves the identity unknown when the file is absent).
+    await ensureBuildIdentity();
 
     try {
       await postHeartbeat(deps.transport, buildHeartbeatPayload(deps.instanceId));
@@ -278,6 +364,8 @@ export function rebindTelemetry(input: TelemetryBaseInput): TelemetryHandle | nu
 export function __resetTelemetryForTests(): void {
   controller = null;
   controllerBase = null;
+  buildToken = '';
+  buildIdentityLoad = null;
 }
 
 /**

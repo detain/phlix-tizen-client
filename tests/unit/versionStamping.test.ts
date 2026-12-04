@@ -8,10 +8,20 @@
  * (scripts/version-sync.mjs). (2) The committed package/config.xml freshness
  * mirror must carry the same stamped bytes. (3) src/telemetry.ts's
  * CLIENT_VERSION — the version every opted-in TV POSTs to the server as
- * `version` AND `build` — must equal the SSOT and carry its own marker on the
- * stamped line. (4) The package chain must run version-sync FIRST, before
+ * `version` — must equal the SSOT and carry its own marker on the stamped
+ * line. (4) The package chain must run version-sync FIRST, before
  * `npm run build` (so the Vite bundle carries the stamped constant, not a
  * stale one) and before scripts/package.js assembles the mirror.
+ *
+ * S-tizen-16 ADDED THE PER-BUILD IDENTITY CHAIN (finding phlix-tizen-019):
+ * the release FLOOR (CLIENT_VERSION) and the per-build token are separate
+ * axes — scripts/package.js stamps package/build-info.json with `git-<sha>`
+ * (from PHLIX_BUILD_SHA in CI, else `git rev-parse HEAD` locally, else
+ * omitted outside a git tree), the heartbeat carries it as the server-read
+ * `build_token` field (the old `build` key duplicated the version and the
+ * server never read it), and build.yml threads the CI SHA plus cuts
+ * immutable v<version> tags alongside the rolling `latest` float. The
+ * second describe below pins that whole chain end-to-end.
  *
  * The CLIENT_VERSION equality reads the literal from the FILE TEXT by regex —
  * it never imports src/telemetry.ts (that would drag @phlix/ui runtime deps
@@ -103,5 +113,54 @@ describe('version stamping — single source is package.json (M-TIZEN-05)', () =
     // (so the bundle compiled from src carries the stamped CLIENT_VERSION).
     expect(syncAt).toBeLessThan(assembleAt);
     expect(syncAt).toBeLessThan(buildAt);
+  });
+});
+
+describe('per-build identity chain — build-info drop, token, CI tags (S-tizen-16)', () => {
+  const packageJs = readFileSync(path.join(REPO, 'scripts', 'package.js'), 'utf8');
+  const buildYml = readFileSync(path.join(REPO, '.github', 'workflows', 'build.yml'), 'utf8');
+  const gitignore = readFileSync(path.join(REPO, '.gitignore'), 'utf8');
+  const telemetrySrc = readFileSync(path.join(REPO, 'src', 'telemetry.ts'), 'utf8');
+
+  it('scripts/package.js stamps the build-identity drop from env or git', () => {
+    // The docblock's promise, made real: PHLIX_BUILD_SHA preferred, `git
+    // rev-parse HEAD` fallback, written to package/build-info.json.
+    expect(packageJs).toContain('PHLIX_BUILD_SHA');
+    expect(packageJs).toContain('build-info.json');
+    expect(packageJs).toContain('git rev-parse HEAD');
+    expect(packageJs).toMatch(/\[0-9a-f\]\{40\}/); // full-SHA shape gate
+  });
+
+  it('the drop stays untracked so the package/ freshness gate holds', () => {
+    expect(gitignore).toContain('package/build-info.json');
+  });
+
+  it('build.yml threads the CI commit SHA into the package step', () => {
+    expect(buildYml).toContain('PHLIX_BUILD_SHA: ${{ github.sha }}');
+  });
+
+  it('build.yml cuts an immutable v<version> tag via git refs', () => {
+    expect(buildYml).toContain('git/refs');
+    expect(buildYml).toMatch(/ref="refs\/tags\/v\$\{VERSION\}"/);
+    expect(buildYml).toContain('steps.rel.outputs.cut');
+  });
+
+  it('v<version> tags are never force-moved (only the latest float is)', () => {
+    // The 'Move "latest"' step legitimately uses force=true; the immutable
+    // per-release tag must NOT be patched with a force within its own call.
+    expect(buildYml).not.toMatch(/refs\/tags\/v\$\{VERSION\}[\s\S]{0,200}force=true/);
+  });
+
+  it('src/telemetry.ts heartbeat carries consent + build_token (server-read keys)', () => {
+    // Server SSOT: consent!==true 400s BEFORE parsing; build_token is the
+    // optional census field; `platform`/`build` are read by nobody — the old
+    // `build: CLIENT_VERSION` duplicate is gone (finding phlix-tizen-019).
+    expect(telemetrySrc).toContain('consent: true');
+    expect(telemetrySrc).toContain('build_token');
+    expect(telemetrySrc).not.toMatch(/^\s+build: CLIENT_VERSION,$/m);
+  });
+
+  it('the token channel fits the server 64-char build_token gate', () => {
+    expect(telemetrySrc).toContain('{1,64}');
   });
 });

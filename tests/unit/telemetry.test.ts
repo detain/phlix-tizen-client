@@ -17,11 +17,14 @@ import {
   CLIENT_VERSION,
   CONSENT_KEY,
   createHeartbeat,
+  ensureBuildIdentity,
+  getBuildToken,
   getConsent,
   HEARTBEAT_MIN_INTERVAL_MS,
   HEARTBEAT_TICK_MS,
   LAST_SENT_KEY,
   rebindTelemetry,
+  setBuildToken,
   setConsent,
   startTelemetry,
   stopTelemetry,
@@ -149,18 +152,23 @@ describe('telemetry — bounded, zero-PII payload on the existing route', () => 
     const h = createHeartbeat(deps);
     await h.tick();
     expect(transport.posts[0].endpoint).toBe('/api/v1/telemetry/heartbeat');
+    // S-tizen-16 wire mirror: the server 400s every heartbeat that does not
+    // carry consent === true (QuickConnectController), so the tick — which
+    // only POSTs once consent is granted locally — now says so on the wire.
+    // build_token is ABSENT here: no packaging drop in the test environment,
+    // and the field is omitted (never empty-stamped) when unknown.
     expect(transport.posts[0].data).toEqual({
+      consent: true,
       instance_id: 'tizen-inst-1',
       version: CLIENT_VERSION,
       client_type: 'samsung-tizen',
       platform: 'tizen',
-      build: CLIENT_VERSION,
     });
   });
 
   it('buildHeartbeatPayload carries ONLY the bounded fields — zero PII, no server→hub HeartbeatDto keys', () => {
     const p = buildHeartbeatPayload('inst-x');
-    expect(Object.keys(p).sort()).toEqual(['build', 'client_type', 'instance_id', 'platform', 'version']);
+    expect(Object.keys(p).sort()).toEqual(['client_type', 'consent', 'instance_id', 'platform', 'version']);
     // The forbidden server→hub DTO surface must be entirely absent.
     for (const hubKey of ['libraries', 'hostnames', 'uptime', 'server_id', 'timestamp', 'version_major']) {
       expect(p).not.toHaveProperty(hubKey);
@@ -173,6 +181,42 @@ describe('telemetry — bounded, zero-PII payload on the existing route', () => 
     const b = buildTelemetryDeps({ storage: s, baseUrl: 'http://tv:8096' });
     expect(a.instanceId).toBe(b.instanceId);
     expect(a.instanceId).toMatch(/^tizen-/); // the deviceId.ts shape
+  });
+});
+
+// S-tizen-16 (phlix-tizen-019) — the per-build identity channel. The packaging
+// step writes an ephemeral build-info drop and the module publishes its value
+// on the heartbeat as `build_token`; absent stamp → field omitted (the server
+// treats the token as census, never a gate). These cases drive the seam that
+// makes two builds of the SAME version distinguishable server-side.
+describe('telemetry — per-build identity channel (S-tizen-16)', () => {
+  it('a stamped token rides the payload as build_token', () => {
+    setBuildToken('git-0123456789abcdef0123456789abcdef01234567');
+    const p = buildHeartbeatPayload('inst-x');
+    expect(Object.keys(p).sort()).toEqual([
+      'build_token',
+      'client_type',
+      'consent',
+      'instance_id',
+      'platform',
+      'version',
+    ]);
+    expect(p.build_token).toBe('git-0123456789abcdef0123456789abcdef01234567');
+    __resetTelemetryForTests();
+  });
+
+  it('unknown identity stays OFF the payload — never an empty stamp', () => {
+    const p = buildHeartbeatPayload('inst-x');
+    expect(p).not.toHaveProperty('build_token');
+    __resetTelemetryForTests();
+  });
+
+  it('ensureBuildIdentity resolves the drop once and never rejects without one', async () => {
+    // jsdom venue: no dev server serves build-info.json — the fetch rejects
+    // and the token stays unknown. An empty drop must NEVER gate a heartbeat.
+    await expect(ensureBuildIdentity()).resolves.toBeUndefined();
+    expect(getBuildToken()).toBe('');
+    __resetTelemetryForTests();
   });
 });
 
