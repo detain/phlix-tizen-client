@@ -789,13 +789,14 @@ describe('buildMenu', () => {
 describe('buildExtraRoutes', () => {
   it('registers the admin section + the library-scan route', async () => {
     // S517 T-10: admin routes are flag-gated; run ON to preserve this pin.
+    // S-tizen-19: the builder is async (admin graph loads behind the gate).
     vi.stubEnv('VITE_PHLIX_TV_ADMIN', '1');
     const { buildExtraRoutes } = await import('@/main');
-    const names = buildExtraRoutes().map((r) => r.name);
+    const names = (await buildExtraRoutes()).map((r) => r.name);
     expect(names).toContain('admin-dashboard');
     expect(names).toContain('library-scan');
     // L-4 follow-up: the scan route is admin-gated (see library-scan-route.test.ts).
-    expect(buildExtraRoutes().find((r) => r.name === 'library-scan')?.meta).toEqual({
+    expect((await buildExtraRoutes()).find((r) => r.name === 'library-scan')?.meta).toEqual({
       requiresAdmin: true
     });
     vi.unstubAllEnvs();
@@ -804,7 +805,7 @@ describe('buildExtraRoutes', () => {
   it('S517 T-10 default (flag OFF): buildAdminRoutes() is omitted from the table', async () => {
     vi.stubEnv('VITE_PHLIX_TV_ADMIN', '');
     const { buildExtraRoutes } = await import('@/main');
-    const routes = buildExtraRoutes();
+    const routes = await buildExtraRoutes();
     const names = routes.map((r) => r.name);
     expect(names).not.toContain('admin-dashboard');
     expect(routes.some((r) => String(r.path).startsWith('/app/admin'))).toBe(false);
@@ -824,7 +825,7 @@ describe('buildExtraRoutes', () => {
 
   it('S407: registers BOTH track-picker pages — audio AND the new subtitle consumer', async () => {
     const { buildExtraRoutes } = await import('@/main');
-    const routes = buildExtraRoutes();
+    const routes = await buildExtraRoutes();
     const names = routes.map((r) => r.name);
     expect(names).toContain('audio-tracks');
     expect(names).toContain('subtitle-tracks');

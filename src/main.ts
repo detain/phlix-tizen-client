@@ -10,7 +10,11 @@ import { createApp, watch } from 'vue';
 import type { Pinia } from 'pinia';
 import type { MenuItem, MediaItem } from '@phlix/ui';
 import type { RouteRecordRaw } from 'vue-router';
-import { createPhlixApp, buildAdminRoutes, LibraryScanPage, ApiClient, LocalStorageTokenStore, usePlayerStore, useToastStore, useAuthStore } from '@phlix/ui';
+// S-tizen-19 (phlix-tizen-022): `buildAdminRoutes` and `LibraryScanPage` are NO
+// LONGER statically imported. The runtime flag used to gate only their ROUTE
+// registration while the static import kept the admin graph a boot-time module
+// dependency; both are now reached behind the gate / as a lazy route component.
+import { createPhlixApp, ApiClient, LocalStorageTokenStore, usePlayerStore, useToastStore, useAuthStore } from '@phlix/ui';
 import { buildPhlixHeaders } from '@phlix/contracts';
 import '@phlix/ui/style.css';
 import '@phlix/ui/fonts.css';
@@ -113,10 +117,21 @@ export function buildMenu(): MenuItem[] {
  * Routes carry the full `/app` prefix (the router's history base is '/').
  * S517 T-10: the admin spread is omitted entirely unless the flag is on —
  * with it off, `/app/admin/*` has NO matching route on the TV.
+ * S-tizen-19 (phlix-tizen-022): the gate now governs LOADING, not just
+ * registration — `buildAdminRoutes` is pulled through a dynamic
+ * `import('@phlix/ui')` that only runs when the flag is on, and the
+ * library-scan page is a lazy route component. Honest disclosure: the pinned
+ * `@phlix/ui` barrel statically imports its admin-graph bindings itself (the
+ * shell's label lookup — see the S517 note above and ACCEPT-TV-COST below), so
+ * a client-side edit cannot evict every admin-adjacent chunk from the boot
+ * modulepreload set; full exclusion is the upstream `/admin` subpath-export
+ * matter routed separately. What this step removes is the tizen-side static
+ * request for the admin route factory + scan page (dead edge when the flag is
+ * off, which is the shipping default).
  */
-export function buildExtraRoutes(): RouteRecordRaw[] {
+export async function buildExtraRoutes(): Promise<RouteRecordRaw[]> {
   return [
-    ...(tvAdminEnabled() ? buildAdminRoutes() : []),
+    ...(tvAdminEnabled() ? (await import('@phlix/ui')).buildAdminRoutes() : []),
     {
       // ADMIN-ONLY (estate L-4 follow-up, mirrors server web-ui 114c9aaf).
       // /api/v1/libraries strips absolute-fs `paths` for non-admins, and the
@@ -125,10 +140,12 @@ export function buildExtraRoutes(): RouteRecordRaw[] {
       // a logged-in non-admin bounces to browse pre-render, an anonymous
       // visitor gets login. The marker must equal the admin section routes'
       // own meta — pinned in tests/unit/library-scan-route.test.ts.
+      // S-tizen-19: component is lazy through the same barrel (flag-off TV
+      // boots never fetch the scan page payload as a boot dependency).
       path: '/app/library/scan',
       name: 'library-scan',
       meta: { requiresAdmin: true },
-      component: LibraryScanPage
+      component: () => import('@phlix/ui').then((m) => m.LibraryScanPage)
     },
     // TIZ-S19 ruling: the three picker routes below are KEPT registered but
     // have NO in-app entry point — the sealed @phlix/ui panels that would
@@ -706,7 +723,7 @@ export async function boot(fetchImpl?: typeof fetch): Promise<void> {
     // Top-bar nav (incl. the admin-gated "Admin" entry) + the admin section,
     // mirroring the server web-ui. Without these the shell shows no nav at all.
     menu: buildMenu(),
-    extraRoutes: buildExtraRoutes(),
+    extraRoutes: await buildExtraRoutes(),
     playerHlsConfig: TIZEN_HLS_CONFIG,
     // i18n seam (config-time, @phlix/ui R6.5c): the client-resolved locale's
     // override map flows into ui's mergeMessages OVER its English defaults.
