@@ -12,7 +12,7 @@
  *  2. The privilege surface stays EXACTLY two (TizenCapability — the AC-1
  *     no-smuggling law already asserted from the screensaver side; this is
  *     the whole-manifest twin).
- *  3. The decided-egress `<access origin="*" subdomains="*">` row is named
+ *  3. The decided-egress `<access origin="*">` row is named
  *     beside its posture comment (M-TIZEN-38) — the CSP block in index.html
  *     cross-references it, so the comment must exist where it points.
  *
@@ -107,7 +107,13 @@ describe('widgetSecurityPolicy — config.xml manifest (M-TIZEN-23 / M-TIZEN-38)
     });
 
     it(`${carrier}: the decided-egress <access> row ships with the posture note beside it`, () => {
-      expect(source).toContain('<access origin="*" subdomains="*"></access>');
+      expect(source).toContain('<access origin="*"></access>');
+      // phlix-tizen-045: `subdomains` is a boolean flag; the scaffold-era
+      // `subdomains="*"` was invalid and is dropped for good. Comments are
+      // stripped first — the manifest's own cure note names the old value in
+      // prose (scan-the-CODE doctrine, as on the encryption leg above).
+      const code = source.replace(/<!--[\s\S]*?-->/g, '');
+      expect(code, 'no subdomains attribute in the shipped manifest').not.toContain('subdomains');
       // The row is deliberate (index.html's CSP block cross-references it);
       // the manifest must keep the honest reasoning where the pointer lands:
       const accessIndex = source.indexOf('<access origin="*"');
@@ -121,7 +127,7 @@ describe('widgetSecurityPolicy — config.xml manifest (M-TIZEN-23 / M-TIZEN-38)
 /**
  * phlix-tizen-024 (WEB-XSS R-001) — the navigation-sink walk.
  *
- * app/config.xml carries `<access origin="*" subdomains="*">` and its own
+ * app/config.xml carries `<access origin="*">` and its own
  * posture comment justifies the wildcard by the widget NEVER NAVIGATING.
  * That premise is load-bearing for the whole egress law: a single sink WRITE
  * (window.open / location.href assignment / location.assign / location.replace

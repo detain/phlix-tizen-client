@@ -12,8 +12,11 @@
          file:// origin. The decision and its backstop (http(s) scheme
          allow-list at the storage boundary, TLS-mandatory bearer relay dial)
          are recorded in the CSP block comment there — narrowing this row
-         first would break the product's premise, not the attack. -->
-    <access origin="*" subdomains="*"></access>
+         first would break the product's premise, not the attack.
+         phlix-tizen-045: the scaffold-era subdomains="*" carried beside this
+         row was an invalid (non-boolean) value; the attribute is dropped —
+         origin="*" alone is the decided egress allow. -->
+    <access origin="*"></access>
     <!-- TIZEN-017 (S-tizen-14): the row below is an install gate, not a
          runtime claim — required_version is a Tizen platform version and this
          repo refuses to map platform versions to engine versions (fabricated
