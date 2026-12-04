@@ -78,7 +78,10 @@ export const SYNC_PLAY_WS_PATH = '/syncplay';
  * `'waiting-visible'` (S510) is the dormant state reached when the capped
  * reconnect ladder is spent: no background attempt is armed, and the next
  * foreground edge (`visibilitychange` → `visible`) re-asks once under the same
- * bounded ladder. Treat it as "paused, will resume when you look again".
+ * bounded ladder. Since phlix-tizen-008 the network-recovery (`online`) edge
+ * discharges the wait too — but only while the page reports `'visible'` (a
+ * backgrounded panel stays paused; recovery must not wake a socket nobody can
+ * see). Treat it as "paused, will resume when you look again".
  */
 export type HubRelayStatus = 'connecting' | 'open' | 'reconnecting' | 'closed' | 'waiting-visible';
 
@@ -93,6 +96,18 @@ export interface HubRelayVisibilitySource {
   readonly visibilityState: string;
   addEventListener(type: 'visibilitychange', listener: () => void): void;
   removeEventListener(type: 'visibilitychange', listener: () => void): void;
+}
+
+/**
+ * phlix-tizen-008 — the minimal `window` surface the S510 spent-ladder wait and
+ * the phlix-tizen-012 liveness watch listen on for network recovery. A TV that
+ * never sleeps still loses its route when a router restarts, and that edge is
+ * `online`, not `visibilitychange`. Structural (not `Window`) for the same
+ * fake-injection doctrine as {@link HubRelayVisibilitySource}.
+ */
+export interface HubRelayOnlineSource {
+  addEventListener(type: 'online', listener: () => void): void;
+  removeEventListener(type: 'online', listener: () => void): void;
 }
 
 /**
@@ -150,6 +165,16 @@ export interface HubRelayConfig {
    */
   visibilitySource?: HubRelayVisibilitySource | null;
   /**
+   * phlix-tizen-008 — the network-recovery source listened on alongside the
+   * S510 foreground wait and the phlix-tizen-012 liveness watch, defaulted to
+   * the global `window`. Pass a fake in tests; pass `null` to disable the
+   * `online` edge only. Note the precedence: an explicit `visibilitySource:
+   * null` still opts the WHOLE wait out (classic silent-`'closed'` give-up —
+   * no online arm on a host that has opted out of page-visibility entirely);
+   * this field only supplements a wait that is live.
+   */
+  onlineSource?: HubRelayOnlineSource | null;
+  /**
    * Hub base origin — MUST be `https:` for a live relay dial (M-TIZEN-06: the
    * bearer subprotocol must not ride plaintext; a plaintext base is refused
    * at connect with a named, actionable error, and only the build-time dev
@@ -170,6 +195,25 @@ const MAX_RECONNECT_ATTEMPTS = 5;
 
 /** Base delay in ms for the exponential backoff ladder. */
 const RECONNECT_BASE_DELAY_MS = 1000;
+
+/**
+ * phlix-tizen-012 — the standby-liveness threshold for the relay socket, tied to
+ * the hub's OWN reap window: `SyncPlayRelayWorker` sets
+ * `LIVENESS_REAP_AFTER_SILENCE_SECONDS = 90` (any inbound frame refreshes the
+ * budget; beyond it the hub closes 1013). The hub's keepalives are RFC 6455
+ * ping frames (M-HUB-18, every 30s) whose pongs the webview answers INSIDE the
+ * socket layer — JavaScript never sees them, so an open-yet-dead-after-
+ * power-cycle socket is indistinguishable from a healthy idle one from frame
+ * traffic alone. Consequence, framed honestly: silence is treated as
+ * PROOF-OF-LIFE only (bytes stamp the clock; nothing else does), and the
+ * staleness check runs exclusively on a resume edge (hidden→visible, or
+ * `online`). A socket idle past this window on such an edge is force-closed so
+ * the normal capped ladder re-dials — for a healthy-but-idle no-room consumer
+ * that is a BOUNDED RE-DIAL (cost: one fresh dial ± one mint POST), not death
+ * detection. What it caps is the dead-open exposure: a relay killed by the hub
+ * reboot is never noticed later than the next resume edge after the window.
+ */
+const HUB_RELAY_LIVENESS_SILENCE_MS = 90_000;
 
 /**
  * m11 (review) — one bounded rung of a reconnect ladder, de-synchronised.
@@ -519,6 +563,16 @@ let hubReconnectTimer: ReturnType<typeof setTimeout> | null = null;
  * "already armed" latch: {@link armVisibleWindowRetry} never double-listens.
  */
 let hubVisibilityCleanup: (() => void) | null = null;
+/**
+ * phlix-tizen-012 — `Date.now()` of the last byte the relay socket received
+ * (0 before the first open; `onopen` stamps too, the handshake completing is
+ * itself a beat). Only {@link armHubLivenessWatch}'s resume-edge check reads it.
+ */
+let hubLastFrameAt = 0;
+/** phlix-tizen-012 — teardown of the liveness edge listeners, or null (never double-listens). */
+let hubLivenessCleanup: (() => void) | null = null;
+/** phlix-tizen-012 — a REAL hidden beat is required before the visible edge counts (mirrors RT-104). */
+let hubLivenessWasHidden = false;
 
 function setStatus(status: HubRelayStatus): void {
   hubConfig?.onStatusChange?.(status);
@@ -566,6 +620,7 @@ export function openHubRelayConnection(config: HubRelayConfig): void {
   // hubConfig — leaving it open would deliver the new config's frames to the
   // old socket and leak it.
   if (hubWs) {
+    disarmHubLivenessWatch(); // phlix-tizen-012 — the old dial's watch ends with it
     hubWs.onclose = null;
     hubWs.close();
     hubWs = null;
@@ -660,10 +715,13 @@ function connectHubRelaySocket(): void {
   socket.onopen = () => {
     hubReconnectAttempts = 0;
     disarmVisibleWindowRetry(); // recovered — drop any dormant wait (defensive; S510)
+    hubLastFrameAt = Date.now(); // phlix-tizen-012 — the handshake completing is a beat
+    armHubLivenessWatch(); // phlix-tizen-012 — watch this socket for standby silence
     setStatus('open');
   };
 
   socket.onmessage = (event: MessageEvent) => {
+    hubLastFrameAt = Date.now(); // phlix-tizen-012 — bytes prove the link; malformed included
     if (!hubConfig) return;
     let raw: unknown;
     try {
@@ -687,6 +745,7 @@ function connectHubRelaySocket(): void {
   };
 
   socket.onclose = () => {
+    disarmHubLivenessWatch(); // phlix-tizen-012 — the watch dies with its socket
     hubWs = null;
     scheduleHubReconnect();
   };
@@ -708,6 +767,77 @@ function resolveVisibilitySource(): HubRelayVisibilitySource | null {
 }
 
 /**
+ * Resolve the phlix-tizen-008 network-recovery source: an explicit config value
+ * wins (including `null` = online edge disabled); otherwise the global `window`
+ * when one exists, else `null`. Read at arm-time like {@link resolveVisibilitySource}.
+ */
+function resolveOnlineSource(): HubRelayOnlineSource | null {
+  const configured = hubConfig?.onlineSource;
+  if (configured !== undefined) return configured;
+  return typeof window !== 'undefined' ? (window as unknown as HubRelayOnlineSource) : null;
+}
+
+/**
+ * phlix-tizen-012 — arm the standby-liveness watch for the just-opened socket.
+ *
+ * Listens on the same resume edges as the rest of this module: a REAL
+ * hidden→visible transition on the visibility source (mirroring the store's
+ * RT-104) and any `online` event on the network source (the network-recovery
+ * edge IS the event — no transition to track). On each edge, if the socket has
+ * received no bytes for {@link HUB_RELAY_LIVENESS_SILENCE_MS}, it is force-closed
+ * so the normal capped ladder re-dials (see that constant's honest framing:
+ * a bounded re-dial for an idle link, the fix for a power-cycle-dead-open one).
+ *
+ * Never double-listens (the presence of `hubLivenessCleanup` is the latch), and
+ * needs at least one source — a headless host with neither simply never arms.
+ */
+function armHubLivenessWatch(): void {
+  if (hubLivenessCleanup !== null) return; // already watching — never double-listen
+  const visibility = resolveVisibilitySource();
+  const online = resolveOnlineSource();
+  if (!visibility && !online) return;
+  const check = () => {
+    if (hubWs === null) return; // no live socket — the wait/ladder lanes own that state
+    if (Date.now() - hubLastFrameAt <= HUB_RELAY_LIVENESS_SILENCE_MS) return; // the link is talking
+    hubWs.close(4000, 'liveness-silence'); // onclose runs the capped ladder (real stack fires it)
+  };
+  const cleanups: Array<() => void> = [];
+  if (visibility) {
+    const onVisibilityChange = () => {
+      if (visibility.visibilityState !== 'visible') {
+        hubLivenessWasHidden = true;
+        return;
+      }
+      if (!hubLivenessWasHidden) return; // only a REAL hidden→visible edge counts
+      hubLivenessWasHidden = false;
+      check();
+    };
+    visibility.addEventListener('visibilitychange', onVisibilityChange);
+    cleanups.push(() => visibility.removeEventListener('visibilitychange', onVisibilityChange));
+  }
+  if (online) {
+    const onOnline = () => check(); // the online event itself is the edge (route restored)
+    online.addEventListener('online', onOnline);
+    cleanups.push(() => online.removeEventListener('online', onOnline));
+  }
+  hubLivenessCleanup = () => {
+    for (const fn of cleanups) fn();
+  };
+}
+
+/**
+ * phlix-tizen-012 — release the standby watch. Idempotent; called from every
+ * point the watched socket ceases to be the live one (its onclose, a caller-
+ * initiated re-open/close, and the module reset) so a listener can never
+ * outlive the socket it watched (house listener-paired law).
+ */
+function disarmHubLivenessWatch(): void {
+  hubLivenessCleanup?.();
+  hubLivenessCleanup = null;
+  hubLivenessWasHidden = false;
+}
+
+/**
  * Release the armed `visibilitychange` listener, if any. Idempotent — safe to
  * call from every reset point (open, open-on-success, close, and the handler
  * itself) so a listener can never outlive the wait it was armed for (house
@@ -720,26 +850,48 @@ function disarmVisibleWindowRetry(): void {
 
 /**
  * S510 — after the capped ladder is spent, stop background hammering and wait
- * for ONE edge back into the foreground, then re-ask under the same bounded
- * ladder. Surfaces the transient `'waiting-visible'` status; with no visibility
- * source available it falls back to the classic silent `'closed'` give-up.
+ * for ONE recovery edge, then re-ask under the same bounded ladder. Surfaces
+ * the transient `'waiting-visible'` status; with no visibility source available
+ * it falls back to the classic silent `'closed'` give-up.
+ *
+ * phlix-tizen-008 added the second edge: a TV panel that never sleeps does not
+ * produce a hidden→visible transition when the route comes back (a router
+ * restart, a hub re-dial after standby — the panel stays foreground the whole
+ * time), so the S510 wait could sleep forever. The `online` event discharges
+ * the same wait — but only while the page reports `'visible'`: a backgrounded
+ * panel keeps waiting for its foreground edge (a recovery hammer behind the
+ * scene is exactly what S510 exists to prevent). Precedence kept: an explicit
+ * `visibilitySource: null` still means the classic silent close — the online
+ * edge only supplements a wait that is live.
  */
 function armVisibleWindowRetry(): void {
   if (hubVisibilityCleanup !== null) return; // already waiting — never double-listen
   const source = resolveVisibilitySource();
   if (!source) {
-    setStatus('closed');
+    setStatus('closed'); // classic opt-out — no wait, no edges (see config docs)
     return;
   }
+  const online = resolveOnlineSource();
   setStatus('waiting-visible');
-  const onVisibilityChange = () => {
-    if (source.visibilityState !== 'visible') return; // only a hidden→visible edge re-asks
+  const discharge = () => {
     disarmVisibleWindowRetry();
     if (!hubConfig || hubWs !== null) return; // a newer connection superseded this wait
-    connectHubRelaySocket(); // one bounded ladder per visible window
+    connectHubRelaySocket(); // one bounded ladder per recovery window
+  };
+  const onVisibilityChange = () => {
+    if (source.visibilityState !== 'visible') return; // only a hidden→visible edge re-asks
+    discharge();
+  };
+  const onOnline = () => {
+    if (source.visibilityState !== 'visible') return; // panel still away — the visible edge stays the gate
+    discharge();
   };
   source.addEventListener('visibilitychange', onVisibilityChange);
-  hubVisibilityCleanup = () => source.removeEventListener('visibilitychange', onVisibilityChange);
+  online?.addEventListener('online', onOnline);
+  hubVisibilityCleanup = () => {
+    source.removeEventListener('visibilitychange', onVisibilityChange);
+    online?.removeEventListener('online', onOnline);
+  };
 }
 
 function scheduleHubReconnect(): void {
@@ -769,6 +921,7 @@ function scheduleHubReconnect(): void {
  */
 export function closeHubRelayConnection(): void {
   disarmVisibleWindowRetry(); // S510 — release any dormant foreground wait
+  disarmHubLivenessWatch(); // phlix-tizen-012 — release any standby watch
   if (hubReconnectTimer !== null) {
     clearTimeout(hubReconnectTimer);
     hubReconnectTimer = null;

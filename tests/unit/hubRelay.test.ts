@@ -139,6 +139,39 @@ function visSource(over: Partial<FakeVisibilitySource> = {}): FakeVisibilitySour
   return s;
 }
 
+/**
+ * phlix-tizen-008 — fake `window` network-state emitter for the online edge of
+ * the dormant wait / liveness watch. Same pairing census as the visibility
+ * fake: `addCount`/`removeCount` prove one listener armed and released, and
+ * `goOnline()` fires the edge.
+ */
+class FakeOnlineSource {
+  listeners: Array<() => void> = [];
+  addCount = 0;
+  removeCount = 0;
+
+  addEventListener(_type: 'online', listener: () => void): void {
+    this.listeners.push(listener);
+    this.addCount++;
+  }
+
+  removeEventListener(_type: 'online', listener: () => void): void {
+    this.listeners = this.listeners.filter((l) => l !== listener);
+    this.removeCount++;
+  }
+
+  /** Simulate the network-recovery ('online') edge. */
+  goOnline(): void {
+    for (const l of [...this.listeners]) l();
+  }
+}
+
+function onlineSource(over: Partial<FakeOnlineSource> = {}): FakeOnlineSource {
+  const s = new FakeOnlineSource();
+  Object.assign(s, over);
+  return s;
+}
+
 function pendingCommand(over: Partial<PendingPlayMediaCommand> = {}): PendingPlayMediaCommand {
   return {
     type: 'pending_command',
@@ -1071,6 +1104,194 @@ describe('openHubRelayConnection — S510 visible-window retry', () => {
     const { onStatusChange } = exhaust(source, { visibilitySource: null });
     expect(onStatusChange).toHaveBeenLastCalledWith('closed');
     expect(source.addCount).toBe(0);
+  });
+});
+
+// ── S-tizen-08 / phlix-tizen-008 — the online edge of the dormant wait ────────
+
+describe('openHubRelayConnection — S510 online edge (phlix-tizen-008)', () => {
+  /** Exhaust the bounded ladder against faked visibility AND online sources. */
+  function exhaustBoth(source: FakeVisibilitySource, online: FakeOnlineSource, over: Record<string, unknown> = {}) {
+    const tokenProvider = vi.fn(() => null);
+    const canRetryToken = () => true;
+    const onStatusChange = vi.fn();
+    openHubRelayConnection(config({ tokenProvider, canRetryToken, onStatusChange, visibilitySource: source, onlineSource: online, ...over }));
+    for (const ms of [1000, 2000, 4000, 8000, 16000]) vi.advanceTimersByTime(ms);
+    return { tokenProvider, canRetryToken, onStatusChange };
+  }
+
+  it('exhaustion arms the online edge once alongside the foreground edge', () => {
+    vi.useFakeTimers();
+    const source = visSource();
+    const online = onlineSource();
+    const { tokenProvider, onStatusChange } = exhaustBoth(source, online);
+    expect(onStatusChange).toHaveBeenLastCalledWith('waiting-visible');
+    expect(source.addCount).toBe(1);
+    expect(online.addCount).toBe(1); // phlix-tizen-008: the network edge rides the same wait
+    expect(source.listeners).toHaveLength(1);
+    expect(online.listeners).toHaveLength(1);
+    vi.advanceTimersByTime(600_000); // still passive — no edge, no re-ask
+    expect(tokenProvider).toHaveBeenCalledTimes(6);
+    expect(FakeWebSocket.instances).toHaveLength(0);
+  });
+
+  it('an online edge while the panel is foreground re-asks once and releases BOTH listeners', () => {
+    vi.useFakeTimers();
+    let foreground = false;
+    const source = visSource({ visibilityState: 'visible' }); // never dispatches a visibilitychange
+    const online = onlineSource();
+    const tokenProvider = vi.fn(() => (foreground ? 'tok-live' : null));
+    const onStatusChange = vi.fn();
+    openHubRelayConnection(config({ tokenProvider, canRetryToken: () => true, onStatusChange, visibilitySource: source, onlineSource: online }));
+    for (const ms of [1000, 2000, 4000, 8000, 16000]) vi.advanceTimersByTime(ms);
+    expect(onStatusChange).toHaveBeenLastCalledWith('waiting-visible');
+
+    foreground = true;
+    online.goOnline(); // the TV stayed awake — only the network edge fires
+    expect(tokenProvider).toHaveBeenCalledTimes(7); // +1 re-ask on the online edge
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(online.removeCount).toBe(1);
+    expect(source.removeCount).toBe(1); // both edges discharged together
+  });
+
+  it('an online edge while the panel is hidden keeps waiting; the visible edge still re-asks', () => {
+    vi.useFakeTimers();
+    const source = visSource(); // hidden
+    const online = onlineSource();
+    const { tokenProvider } = exhaustBoth(source, online);
+    const before = tokenProvider.mock.calls.length;
+    online.goOnline(); // network is back but nobody is watching the screen
+    expect(tokenProvider).toHaveBeenCalledTimes(before);
+    expect(online.removeCount).toBe(0);
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    source.becomeVisible(); // the panel finally wakes — re-ask as ever
+    expect(tokenProvider).toHaveBeenCalledTimes(before + 1);
+  });
+
+  it('onlineSource:null disables only the online edge — the foreground wait still discharges', () => {
+    vi.useFakeTimers();
+    const source = visSource();
+    const { tokenProvider } = exhaustBoth(source, null as unknown as FakeOnlineSource, { onlineSource: null });
+    expect(source.addCount).toBe(1); // the visibility edge is armed regardless
+    source.becomeVisible();
+    expect(tokenProvider).toHaveBeenCalledTimes(7); // +1 re-ask via the classic edge
+  });
+
+  it('a spent re-ask re-arms exactly ONE online listener (pairing census)', () => {
+    vi.useFakeTimers();
+    const source = visSource();
+    const online = onlineSource();
+    exhaustBoth(source, online); // addCount 1/1
+    source.becomeVisible(); // discharge via the visible edge → both released
+    expect(online.removeCount).toBe(1);
+    for (const ms of [1000, 2000, 4000, 8000, 16000]) vi.advanceTimersByTime(ms); // second ladder spent
+    expect(online.addCount).toBe(2); // armed a second single listener
+    expect(online.listeners).toHaveLength(1); // never two live
+    expect(online.removeCount).toBe(1);
+  });
+
+  it('closing during the wait releases BOTH edges; a later online event resurrects nothing', () => {
+    vi.useFakeTimers();
+    const source = visSource({ visibilityState: 'visible' });
+    const online = onlineSource();
+    const { tokenProvider } = exhaustBoth(source, online);
+    closeHubRelayConnection();
+    expect(source.removeCount).toBe(1);
+    expect(online.removeCount).toBe(1);
+    const before = tokenProvider.mock.calls.length;
+    online.goOnline();
+    expect(tokenProvider).toHaveBeenCalledTimes(before);
+    expect(FakeWebSocket.instances).toHaveLength(0);
+  });
+});
+
+// ── S-tizen-08 / phlix-tizen-012 — hubRelay standby-liveness revalidation ─────
+
+describe('phlix-tizen-012 — hubRelay standby-liveness revalidation', () => {
+  /** Open a real (fake) relay socket with BOTH edge sources faked. */
+  function openWatched(over: Record<string, unknown> = {}) {
+    const source = visSource();
+    const online = onlineSource();
+    const onStatusChange = vi.fn();
+    const cfg = config({ visibilitySource: source, onlineSource: online, onStatusChange, ...over });
+    openHubRelayConnection(cfg);
+    return { source, online, onStatusChange, onPendingCommand: cfg.onPendingCommand };
+  }
+
+  it('an open socket arms one listener on each edge', () => {
+    vi.useFakeTimers();
+    const { source, online } = openWatched();
+    socket().connect();
+    expect(source.listeners).toHaveLength(1); // liveness watch, foreground half
+    expect(online.listeners).toHaveLength(1); // liveness watch, online half
+  });
+
+  it('a real hidden→visible edge over a 91s silent socket force-closes into the ladder', () => {
+    vi.useFakeTimers();
+    const { source, onStatusChange } = openWatched();
+    socket().connect();
+    vi.advanceTimersByTime(91_000); // past the hub reap-window threshold
+    source.visibilityState = 'hidden';
+    for (const l of [...source.listeners]) l(); // a hidden beat — not an edge yet
+    expect(socket().closeCalls).toBe(0);
+    source.becomeVisible();
+    expect(socket().closeCalls).toBe(1); // the stale-open survivor is forced down
+    socket().onclose?.(); // the real stack fires close — the capped ladder takes over
+    expect(onStatusChange).toHaveBeenLastCalledWith('reconnecting');
+  });
+
+  it('a recently-answered socket survives the return edge', () => {
+    vi.useFakeTimers();
+    const { source } = openWatched();
+    socket().connect();
+    vi.advanceTimersByTime(60_000);
+    socket().deliverRaw('{not json'); // ANY bytes re-stamp — malformed included
+    vi.advanceTimersByTime(30_000); // 30s since the stamp — inside the threshold
+    source.visibilityState = 'hidden';
+    for (const l of [...source.listeners]) l();
+    source.becomeVisible();
+    expect(socket().closeCalls).toBe(0); // silence was inconclusive; the link talked
+  });
+
+  it('the online edge alone force-closes a stale-open socket (no visibility dance)', () => {
+    vi.useFakeTimers();
+    const { online } = openWatched();
+    socket().connect();
+    vi.advanceTimersByTime(91_000);
+    online.goOnline();
+    expect(socket().closeCalls).toBe(1);
+  });
+
+  it('the watch dies with the socket — no listeners outlive onclose', () => {
+    vi.useFakeTimers();
+    const { source, online } = openWatched();
+    socket().connect();
+    socket().onclose?.();
+    expect(source.listeners).toHaveLength(0);
+    expect(online.listeners).toHaveLength(0);
+  });
+
+  it('healthy traffic defers the check: a consumed command re-stamps the link', () => {
+    vi.useFakeTimers();
+    const { source, onPendingCommand } = openWatched();
+    socket().connect();
+    vi.advanceTimersByTime(61_000);
+    // The hub writes the SNAKE_CASE PendingCommandDispatcher frame on the wire.
+    socket().deliver({
+      type: 'pending_command',
+      command: 'play_media',
+      server_id: SERVER_ID,
+      media_id: 'media-9',
+      title: 'Inception',
+      issued_at: 1_700_000_000,
+      source: 'alexa',
+    }); // a live command lands and is consumed
+    vi.advanceTimersByTime(30_000); // 91s total but only 30s since the stamp
+    source.visibilityState = 'hidden';
+    for (const l of [...source.listeners]) l();
+    source.becomeVisible();
+    expect(onPendingCommand).toHaveBeenCalledTimes(1);
+    expect(socket().closeCalls).toBe(0);
   });
 });
 

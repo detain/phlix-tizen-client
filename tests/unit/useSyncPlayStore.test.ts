@@ -1407,6 +1407,142 @@ describe('useSyncPlayStore', () => {
       expect(src.handlers).toHaveLength(0);
     });
   });
+
+  // ── S-tizen-08 / phlix-tizen-008 — the online edge of the spent-ladder wait ──
+  // The store half of the relay-side cure: a router restart that never sleeps
+  // the panel loses the socket WITHOUT a visibilitychange. The same single
+  // listener wait must also discharge on the network-recovery ('online') edge,
+  // gated on the page still reporting 'visible' (the TV being away keeps the
+  // old restraint: re-asking for nobody is background hammering).
+  describe('phlix-tizen-008 — the spent-ladder wait also discharges on the online edge', () => {
+    function fakeVisibility() {
+      const src = {
+        visibilityState: 'hidden' as string,
+        handlers: [] as Array<() => void>,
+        addEventListener(_t: 'visibilitychange', cb: () => void) { src.handlers.push(cb); },
+        removeEventListener(_t: 'visibilitychange', cb: () => void) {
+          const i = src.handlers.indexOf(cb);
+          if (i >= 0) src.handlers.splice(i, 1);
+        },
+        fire(state: string) {
+          src.visibilityState = state;
+          src.handlers.slice().forEach((h) => h());
+        },
+      };
+      return src;
+    }
+    function fakeOnline() {
+      const src = {
+        handlers: [] as Array<() => void>,
+        addEventListener(_t: 'online', cb: () => void) { src.handlers.push(cb); },
+        removeEventListener(_t: 'online', cb: () => void) {
+          const i = src.handlers.indexOf(cb);
+          if (i >= 0) src.handlers.splice(i, 1);
+        },
+        fire() {
+          src.handlers.slice().forEach((h) => h());
+        },
+      };
+      return src;
+    }
+    function walkToExhaustion(): void {
+      for (let rung = 0; rung < 5; rung += 1) {
+        lastSocket().onclose?.({ code: 1006 });
+        vi.advanceTimersByTime(1000 * 2 ** rung + 1);
+      }
+      lastSocket().onclose?.({ code: 1006 });
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      const store = useSyncPlayStore();
+      store.setSyncPlayVisibilitySource(undefined); // seams are module-level — never leak
+      store.setSyncPlayOnlineSource(undefined);
+      vi.useRealTimers();
+    });
+
+    function enterRoom(store: ReturnType<typeof useSyncPlayStore>): void {
+      store.connectWs('https://api.example.com', 'room-1', 'token-abc');
+      // @ts-expect-error - setting directly for test
+      store.currentRoom = { group_id: 'room-1' };
+      // @ts-expect-error - setting directly for test
+      store.currentSession = { id: 'session-1', state: 'playing' };
+    }
+
+    it('exhaustion arms BOTH edges once; an online event in the foreground re-dials exactly once', () => {
+      const src = fakeVisibility();
+      src.visibilityState = 'visible'; // the panel never slept — no visibilitychange will fire
+      const online = fakeOnline();
+      const store = useSyncPlayStore();
+      store.setSyncPlayVisibilitySource(src);
+      store.setSyncPlayOnlineSource(online);
+      enterRoom(store);
+      walkToExhaustion();
+      const resting = MockWebSocket.instances.length;
+      expect(resting).toBe(6);
+      expect(store.wsError).toBeNull(); // waiting, not the terminal give-up
+      expect(src.handlers).toHaveLength(1);
+      expect(online.handlers).toHaveLength(1); // phlix-tizen-008: the network edge rides the same wait
+      online.fire();
+      expect(MockWebSocket.instances.length).toBe(resting + 1); // ONE fresh dial
+      expect(MockWebSocket.instances.at(-1)!.url).toBe('wss://api.example.com:8097?room=room-1');
+      expect(store.reconnectVisibilityReset).toBe(false);
+      expect(src.handlers).toHaveLength(0); // both edges discharged together
+      expect(online.handlers).toHaveLength(0);
+      store.disconnectWs();
+    });
+
+    it('an online edge while the panel is hidden keeps waiting; the visible edge still re-dials', () => {
+      const src = fakeVisibility();
+      const online = fakeOnline();
+      const store = useSyncPlayStore();
+      store.setSyncPlayVisibilitySource(src);
+      store.setSyncPlayOnlineSource(online);
+      enterRoom(store);
+      walkToExhaustion();
+      const resting = MockWebSocket.instances.length;
+      online.fire(); // network is back but nobody is watching the screen
+      expect(MockWebSocket.instances.length).toBe(resting); // the visible-edge gate holds
+      expect(src.handlers).toHaveLength(1);
+      expect(online.handlers).toHaveLength(1); // still one listener per edge
+      src.fire('visible'); // the panel finally wakes
+      expect(MockWebSocket.instances.length).toBe(resting + 1);
+      expect(src.handlers).toHaveLength(0);
+      expect(online.handlers).toHaveLength(0);
+      store.disconnectWs();
+    });
+
+    it('visibilitySource:null stays the TERMINAL give-up even with an online source present (null keeps priority)', () => {
+      const online = fakeOnline();
+      const store = useSyncPlayStore();
+      store.setSyncPlayVisibilitySource(null); // explicit opt-out
+      store.setSyncPlayOnlineSource(online);
+      enterRoom(store);
+      walkToExhaustion();
+      expect(store.wsError).toBe('Failed to reconnect after multiple attempts');
+      expect(store.wsReconnecting).toBe(false);
+      expect(store.reconnectVisibilityReset).toBe(false);
+      expect(online.handlers).toHaveLength(0); // the terminal branch runs before any online arming
+      store.disconnectWs();
+    });
+
+    it('disconnectWs releases BOTH armed edge listeners', () => {
+      const src = fakeVisibility();
+      const online = fakeOnline();
+      const store = useSyncPlayStore();
+      store.setSyncPlayVisibilitySource(src);
+      store.setSyncPlayOnlineSource(online);
+      enterRoom(store);
+      walkToExhaustion();
+      expect(src.handlers).toHaveLength(1);
+      expect(online.handlers).toHaveLength(1);
+      store.disconnectWs();
+      expect(src.handlers).toHaveLength(0);
+      expect(online.handlers).toHaveLength(0);
+    });
+  });
 });
 
 /**

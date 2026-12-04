@@ -120,7 +120,7 @@ import type {
 } from '@phlix/contracts';
 import { SyncPlayClient, serializeMessage } from '@phlix/syncplay';
 import { jitteredReconnectDelayMs } from '../api/hubRelay';
-import type { PendingPlayMediaCommand, HubRelayVisibilitySource } from '../api/hubRelay';
+import type { PendingPlayMediaCommand, HubRelayVisibilitySource, HubRelayOnlineSource } from '../api/hubRelay';
 import { syncPlayPortOverride } from '../endpointOverrides';
 import { tTizen } from '../i18n/tizen';
 
@@ -659,6 +659,8 @@ export {
 
 /** The room socket reuses the relay's visibility-source contract verbatim. */
 type SyncPlayVisibilitySource = HubRelayVisibilitySource;
+/** phlix-tizen-008 — and likewise the network-recovery source contract. */
+type SyncPlayOnlineSource = HubRelayOnlineSource;
 
 export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
   // ---- State ---------------------------------------------------------------
@@ -1011,7 +1013,11 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
   // when the TV woke back into the foreground (the reviewer's dead-socket
   // scenario: router reboot past the ladder while the panel was off). Now the
   // budget resets and the store waits for ONE hidden→visible edge to re-ask
-  // under a fresh capped ladder. Same shapes as the relay half: injectable
+  // under a fresh capped ladder (S-tizen-08 / phlix-tizen-008 added the network
+  // `online` edge alongside it: a TV that never sleeps gets a spent ladder
+  // re-asked when the route returns while the panel stays foreground — gated
+  // on the page still reporting 'visible', so recovery never hammers behind the
+  // scene). Same shapes as the relay half: injectable
   // source (null = opted out → the classic terminal message, rendered since
   // S-tizen-13 through `syncplay.reconnectFailed` and byte-identical in the en
   // catalog), never double-listens, and every reset point disarms
@@ -1020,6 +1026,7 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
 
   let reconnectVisibilityCleanup: (() => void) | null = null;
   let syncPlayVisibilitySource: SyncPlayVisibilitySource | null | undefined;
+  let syncPlayOnlineSource: SyncPlayOnlineSource | null | undefined;
 
   // ---- RT-104 (w13-L4, crossfe#3): standby black-hole liveness ----------------
   //
@@ -1083,33 +1090,53 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
       : null;
   }
 
+  function resolveSyncPlayOnlineSource(): SyncPlayOnlineSource | null {
+    if (syncPlayOnlineSource !== undefined) return syncPlayOnlineSource;
+    return typeof window !== 'undefined' ? (window as unknown as SyncPlayOnlineSource) : null;
+  }
+
   function disarmVisibleWindowRetry(): void {
     reconnectVisibilityCleanup?.();
     reconnectVisibilityCleanup = null;
     reconnectVisibilityReset.value = false;
   }
 
-  function armVisibleWindowRetry(apiBase: string, roomId: string, token: string): void {    if (reconnectVisibilityCleanup !== null) return; // already waiting — never double-listen
+  function armVisibleWindowRetry(apiBase: string, roomId: string, token: string): void {
+    if (reconnectVisibilityCleanup !== null) return; // already waiting — never double-listen
     const source = resolveSyncPlayVisibilitySource();
     if (!source) {
       // No visibility signal in this context: the pre-cure terminal give-up
       // (pinned by the fallback test). S-tizen-13 localized the message; the
       // en catalog keeps the original bytes so the pin still renders identical.
+      // phlix-tizen-008 precedence KEPT: an explicit visibility opt-out stays
+      // the classic terminal path — the online edge only supplements a live wait.
       wsError.value = tTizen('syncplay.reconnectFailed');
       wsReconnecting.value = false;
       return;
     }
+    const online = resolveSyncPlayOnlineSource();
     reconnectVisibilityReset.value = true;
-    const onVisibilityChange = () => {
-      if (source.visibilityState !== 'visible') return; // only a hidden→visible edge re-asks
+    const discharge = () => {
       disarmVisibleWindowRetry();
       if (!isInRoom.value || wsConnection.value !== null) return; // superseded or left
       // Fresh capped ladder, live credential — the same dial shape the timer
       // rung would have taken one step later.
       connectWs(apiBase, roomId, reconnectTokenForAttempt(token));
     };
+    const onVisibilityChange = () => {
+      if (source.visibilityState !== 'visible') return; // only a hidden→visible edge re-asks
+      discharge();
+    };
+    const onOnline = () => {
+      if (source.visibilityState !== 'visible') return; // panel still away — the visible edge stays the gate
+      discharge();
+    };
     source.addEventListener('visibilitychange', onVisibilityChange);
-    reconnectVisibilityCleanup = () => source.removeEventListener('visibilitychange', onVisibilityChange);
+    online?.addEventListener('online', onOnline);
+    reconnectVisibilityCleanup = () => {
+      source.removeEventListener('visibilitychange', onVisibilityChange);
+      online?.removeEventListener('online', onOnline);
+    };
   }
 
   /**
@@ -1119,6 +1146,17 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
    */
   function setSyncPlayVisibilitySource(source: SyncPlayVisibilitySource | null | undefined): void {
     syncPlayVisibilitySource = source;
+  }
+
+  /**
+   * phlix-tizen-008 — the network-recovery seam mirroring the relay's
+   * `onlineSource` option: a source object to observe, `null` to disable the
+   * `online` edge only (an explicit visibility opt-out still keeps priority as
+   * the classic terminal give-up), `undefined` for the default (`window` when
+   * one exists).
+   */
+  function setSyncPlayOnlineSource(source: SyncPlayOnlineSource | null | undefined): void {
+    syncPlayOnlineSource = source;
   }
 
   function scheduleReconnect(apiBase: string, roomId: string, token: string): void {
@@ -1491,6 +1529,9 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
     // wait flag (tests drive a fake source; UI may show 'waiting' semantics).
     reconnectVisibilityReset,
     setSyncPlayVisibilitySource,
+    // phlix-tizen-008 — online-edge seam; tests drive it beside the
+    // visibility seam; nothing else reads it.
+    setSyncPlayOnlineSource,
     // RT-104 (w13-L4): the liveness stamp is exported as the test/ops seam —
     // tests drive it beside setSyncPlayVisibilitySource; nothing else reads it.
     lastServerFrameAt,
