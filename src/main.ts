@@ -555,7 +555,71 @@ function wireHubRelayConsumer(
   };
 }
 
+/**
+ * S-tizen-48 (phlix-tizen-059) — boot-failure teardown list.
+ *
+ * Before this, every hook boot installed (media observer, Tizen bridge,
+ * gamepad rAF poll, hub-relay consumer, identity watch) had its returned
+ * teardown discarded at the call site. A HEALTHY boot is fine — the app
+ * lives for the widget session and the hooks are the app's. But an ABORTED
+ * boot (any throw landing on `void boot().catch(renderBootFailure)`) left
+ * them armed behind the failure screen: the gamepad bridge keeps polling
+ * `navigator.getGamepads()` on requestAnimationFrame forever, the relay
+ * socket keeps its reconnect ladder, the watcher keeps firing — a pure
+ * battery/thermal tax on a dead renderer with no surface to stop it from.
+ *
+ * Shape: the single-aggregate-release idiom the tizenBridge voice bridge
+ * already demonstrates (one closure fanning out to every installed release),
+ * generalized to the whole boot list:
+ * `bootInto` installs everything through a LIST it is handed; this wrapper
+ * owns the list's life. Success retires it unconsumed (the hooks stay
+ * live — no healthy boot tears anything down); failure drains it LIFO
+ * (last installed, first released) before rethrowing the ORIGINAL fatal,
+ * swallowing per-teardown errors so a broken release can never mask the
+ * boot failure it is cleaning up after. Every entry is idempotent by
+ * construction: the installers return single-shot closures (gamepad
+ * release self-deregisters, media restores its global once, the relay
+ * teardown carries its `torn` flag, Vue watch stops are no-ops on the
+ * second call), so draining a wiring that the identity watch already
+ * rewired or re-installs that returned the shared release stay safe.
+ *
+ * The diagnostics capture surface (installRuntimeFailureCapture) is
+ * deliberately NOT on the list: it opens no polling loop — two window
+ * listeners — and an aborted boot's ring is the evidence trail; it must
+ * stay armed to record the failures that follow the abort (support export
+ * + next-launch quote at renderBootFailure). Disposing it on abort would
+ * delete the very telemetry this finding's fix is about.
+ */
 export async function boot(fetchImpl?: typeof fetch): Promise<void> {
+  const bootTeardowns: Array<() => void> = [];
+  try {
+    // Called without await-in-between so the synchronous boot prefix (probe,
+    // reconcile, media install) still runs synchronously through this export,
+    // exactly as the pre-S-tizen-48 body did.
+    await bootInto(bootTeardowns, fetchImpl);
+    // Healthy exit: retire the RECORD, not the hooks — the live app owns
+    // them now (dropping the closures lets nothing else release them either).
+    bootTeardowns.length = 0;
+  } catch (fatal) {
+    // Aborted exit: release in reverse install order so dependers go before
+    // their dependencies (identity watch before the relay wiring it rewires).
+    for (let i = bootTeardowns.length - 1; i >= 0; i--) {
+      try {
+        bootTeardowns[i]?.();
+      } catch {
+        // A release that throws is collateral noise, never the cause: the
+        // rethrown `fatal` below stays the surfaced boot failure.
+      }
+    }
+    bootTeardowns.length = 0;
+    throw fatal;
+  }
+}
+
+async function bootInto(
+  bootTeardowns: Array<() => void>,
+  fetchImpl?: typeof fetch,
+): Promise<void> {
   const storage = probeStorage();
 
   // M-TIZEN-37: drop a host-owned hub credential that outlived its ui session
@@ -576,12 +640,18 @@ export async function boot(fetchImpl?: typeof fetch): Promise<void> {
   // the same bounded-localStorage idiom as the S529 address history. Zero
   // network, zero request sites (routeManifest scan unchanged); a healthy boot
   // writes NOTHING (pin-tested). renderBootFailure is the surfacing leg.
+  // S-tizen-48 keeps this OUT of the boot teardown list on purpose: it is
+  // listeners, not a loop, and the aborted boot's ring is the evidence trail —
+  // the capture must stay armed to record what fails AFTER the abort. See the
+  // boot() wrapper docblock.
   const diagnostics = installRuntimeFailureCapture({ storage });
 
   // M-TIZEN-30: observe sealed-bundle MUSIC playback before any ui chunk can
   // create an Audio element (lazy route chunks load long after boot — this is
   // still strictly first). Observer-only; see src/mediaActivity.ts.
-  installMediaActivityProbe();
+  // S-tizen-48: the returned release is LISTED, not dropped — an aborted boot
+  // restores the pre-boot Audio constructor through it.
+  bootTeardowns.push(installMediaActivityProbe());
 
   // M-TIZEN-35: TV-era motion posture (default lite — backdrop blur off;
   // localStorage phlix.tvMotion='full' opts back in). Class-only, zero
@@ -787,14 +857,19 @@ export async function boot(fetchImpl?: typeof fetch): Promise<void> {
 
   application.mount('#phlix-app');
 
-  installTizenBridge(application);
+  // S-tizen-48: the bridge's aggregate release joins the list — on an aborted
+  // boot the installed webapis/tizen handlers must not outlive the failure
+  // screen they were registered for.
+  bootTeardowns.push(installTizenBridge(application));
 
   // S522 AD-20 — the gamepad→synthetic-keyboard bridge (dev / manual-QA input).
   // It feeds the SAME `document` key seam RemoteManager + @phlix/ui's spatial-nav
   // already read, so it needs no other wiring and touches no key table. It
   // installs idempotently and is a silent no-op where there is no Gamepad API
   // (a real TV, and every existing test) — so boot stays byte-identical there.
-  installGamepadBridge();
+  // S-tizen-48: THIS is the finding's namesake loop — the rAF poll keeps
+  // burning frames forever if an abort strands the bridge un-released.
+  bootTeardowns.push(installGamepadBridge());
 
   // The main app's pinia/router, shared with the overlay apps below.
   const pinia = application.config.globalProperties.$pinia;
@@ -807,6 +882,13 @@ export async function boot(fetchImpl?: typeof fetch): Promise<void> {
   // wiring instead of leaving it frozen at the boot-time base.
   relayPinia = pinia;
   relayTeardown = wireHubRelayConsumer(pinia, relayBase, storage, deviceHeaders);
+  // S-tizen-48: a LIVE-REFERENCE shim, not the raw handle — if the identity
+  // watch rewires before an abort, relayTeardown points at the CURRENT
+  // wiring and that is the one the drain must retire (the shim fires for a
+  // later rewire too; the consumer's `torn` flag makes the replay a no-op).
+  bootTeardowns.push(() => {
+    relayTeardown?.();
+  });
 
   // S-tizen-03 (phlix-tizen-009) — identity reconciliation. The sealed ui
   // bundle still owns the logout ACTION (no hook seam), but its RESULT is
@@ -823,7 +905,9 @@ export async function boot(fetchImpl?: typeof fetch): Promise<void> {
   // phlix.hubAccessToken is still owed per M-TIZEN-37 — with no token row the
   // resolve returns null and this is a no-op).
   const auth = useAuthStore(pinia);
-  watch(
+  // S-tizen-48: the watcher stop is captured and listed (it was discarded);
+  // an aborted boot must not leave it replaying resets against dead state.
+  const stopIdentityWatch = watch(
     () => (auth.isLoggedIn ? (auth.user?.id ?? 'session') : null),
     (next: string | null, prev: string | null) => {
       if (next === prev) return;
@@ -841,6 +925,7 @@ export async function boot(fetchImpl?: typeof fetch): Promise<void> {
       }
     },
   );
+  bootTeardowns.push(stopIdentityWatch);
 
   // Mount the spatial-nav host as a SECOND app sharing the main app's pinia +
   // router, so it observes the same preferences + route state. createPhlixApp

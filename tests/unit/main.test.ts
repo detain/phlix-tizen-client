@@ -96,6 +96,17 @@ vi.mock('@/remote/gamepadBridge', () => ({
   installGamepadBridge: (...args: unknown[]) => installGamepadBridge(...args)
 }));
 
+// S-tizen-48 (phlix-tizen-059) — boot now LISTENS the media probe's release on
+// the teardown list; mock the module so the drain tests can watch that exact
+// closure (the real probe swaps the global Audio constructor — pointless and
+// fiddly under jsdom), and keep the ScreenSaverOverlay import of
+// hasActiveAudioPlayback resolvable inside the mocked graph.
+const installMediaActivityProbe = vi.fn(() => () => {});
+vi.mock('@/mediaActivity', () => ({
+  installMediaActivityProbe: (...args: unknown[]) => installMediaActivityProbe(...args),
+  hasActiveAudioPlayback: () => false
+}));
+
 // S298 — the hub-relay consumer boot wiring: resolve → open → dispatch.
 // S-tizen-03 adds the close leg the rewire/identity paths drive.
 const resolveHubRelayConfigMock = vi.fn();
@@ -1648,5 +1659,150 @@ describe('enforceIdleSessionCap (shared-TV idle re-auth belt, phlix-tizen-048)',
     } finally {
       warnSpy.mockRestore();
     }
+  });
+});
+
+// S-tizen-48 (phlix-tizen-059) — the boot-failure teardown list. Boot installs
+// a gamepad rAF poll, the media-activity probe, the Tizen bridge, the hub-relay
+// consumer and an identity watcher; their releases now ride a list the boot()
+// wrapper owns: a HEALTHY boot retires the record unconsumed (hooks stay live),
+// an ABORTED boot drains it LIFO and rethrows the ORIGINAL fatal. These tests
+// bind fresh release spies BEFORE the import, so the implicit module-load boot
+// and the explicit boot under test share them — and only the explicit one is
+// ever made to fail, so any release call observed below can only be a drain.
+describe('S-tizen-48 — boot-failure teardown list (phlix-tizen-059)', () => {
+  // A truthy relay config makes the consumer wiring REAL (a null resolve would
+  // return the no-op teardown and the relay leg could never be observed).
+  const relayConfig = { hubUrl: 'http://hub.test:8803', serverId: 'hub-1' };
+  beforeEach(() => {
+    vi.resetModules();
+    createPhlixApp.mockClear().mockReturnValue(fakeApp);
+    mountSpy.mockClear();
+    buildPhlixHeaders.mockClear().mockReturnValue(FAKE_HEADERS);
+    installTizenBridge.mockClear().mockReturnValue(() => {});
+    installGamepadBridge.mockClear().mockReturnValue(() => {});
+    installMediaActivityProbe.mockClear().mockReturnValue(() => {});
+    secondMount.mockClear();
+    secondUse.mockClear().mockReturnValue(secondApp);
+    resolveHubRelayConfigMock.mockClear().mockReturnValue(relayConfig);
+    openHubRelayConnectionMock.mockClear();
+    localStorageTokenStoreMock.mockClear();
+    closeHubRelayConnectionMock.mockClear();
+    trackPrefReset.mockClear();
+    musicReset.mockClear();
+    watchMock.mockClear().mockReturnValue(() => {});
+    fakeAuth.isLoggedIn = false;
+    fakeAuth.user = null;
+    toastWarning.mockClear().mockReturnValue(4242);
+    toastDismiss.mockClear();
+    wirePendingPlayMediaDispatcherMock.mockClear().mockReturnValue(() => {});
+    applyPendingPlayMediaMock.mockClear();
+    probeServerMock.mockReset().mockImplementation(async () => true);
+    routerBeforeEach.mockClear().mockReturnValue(routerUnregister);
+    routerUnregister.mockClear();
+    vi.unstubAllEnvs();
+    globalThis.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('healthy boot: the list retires UNCONSUMED — every installed hook stays live', async () => {
+    const tizenRelease = vi.fn();
+    const gamepadRelease = vi.fn();
+    const mediaRelease = vi.fn();
+    const stopWatch = vi.fn();
+    const dispatcherRelease = vi.fn();
+    installTizenBridge.mockReturnValue(tizenRelease);
+    installGamepadBridge.mockReturnValue(gamepadRelease);
+    installMediaActivityProbe.mockReturnValue(mediaRelease);
+    watchMock.mockReturnValue(stopWatch);
+    wirePendingPlayMediaDispatcherMock.mockReturnValue(dispatcherRelease);
+    const mod = await import('@/main');
+    await mod.boot();
+    // Implicit (module-load) + explicit boot: both installers ran, both were
+    // healthy — the wrapper must NOT have touched a single release. The live
+    // app owns these hooks; tearing anything down here would BE the bug.
+    expect(installTizenBridge).toHaveBeenCalledTimes(2);
+    expect(installGamepadBridge).toHaveBeenCalledTimes(2);
+    expect(installMediaActivityProbe).toHaveBeenCalledTimes(2);
+    expect(tizenRelease).not.toHaveBeenCalled();
+    expect(gamepadRelease).not.toHaveBeenCalled();
+    expect(mediaRelease).not.toHaveBeenCalled();
+    expect(stopWatch).not.toHaveBeenCalled();
+    expect(dispatcherRelease).not.toHaveBeenCalled();
+    expect(closeHubRelayConnectionMock).not.toHaveBeenCalled();
+  });
+
+  it('aborted boot: every installed release drains in LIFO install order and the ORIGINAL fatal rethrows', async () => {
+    const order: string[] = [];
+    const tizenRelease = vi.fn(() => order.push('tizen'));
+    const gamepadRelease = vi.fn(() => order.push('gamepad'));
+    const mediaRelease = vi.fn(() => order.push('media'));
+    const stopWatch = vi.fn(() => order.push('watch'));
+    const dispatcherRelease = vi.fn(() => order.push('relay'));
+    installTizenBridge.mockReturnValue(tizenRelease);
+    installGamepadBridge.mockReturnValue(gamepadRelease);
+    installMediaActivityProbe.mockReturnValue(mediaRelease);
+    watchMock.mockReturnValue(stopWatch);
+    wirePendingPlayMediaDispatcherMock.mockReturnValue(dispatcherRelease);
+    const mod = await import('@/main');
+    // The explicit boot's FIRST secondMount is the spatial-nav host — every
+    // installer has pushed its release by then, so this throw lands on the
+    // wrapper's catch with the full list loaded.
+    secondMount.mockImplementationOnce(() => {
+      throw new Error('s-tizen-48-abort-marker');
+    });
+    const closesBefore = closeHubRelayConnectionMock.mock.calls.length;
+    await expect(mod.boot()).rejects.toThrow('s-tizen-48-abort-marker');
+    // Install order is media→tizen→gamepad→relay→watch; LIFO drain is its
+    // exact mirror — dependers first (the identity watch goes before the
+    // relay wiring it rewires).
+    expect(order).toEqual(['watch', 'relay', 'gamepad', 'tizen', 'media']);
+    // The relay leg's socket-close half rode the same teardown.
+    expect(closeHubRelayConnectionMock).toHaveBeenCalledTimes(closesBefore + 1);
+  });
+
+  it('a release that THROWS cannot mask the fatal: the drain continues and the original still reaches renderBootFailure', async () => {
+    document.body.innerHTML = '<div id="phlix-app"></div>';
+    const order: string[] = [];
+    const tizenRelease = vi.fn(() => order.push('tizen'));
+    const gamepadRelease = vi.fn(() => {
+      order.push('gamepad-throws');
+      throw new Error('gamepad-release-broke');
+    });
+    const mediaRelease = vi.fn(() => order.push('media'));
+    const stopWatch = vi.fn(() => order.push('watch'));
+    const dispatcherRelease = vi.fn(() => order.push('relay'));
+    installTizenBridge.mockReturnValue(tizenRelease);
+    installGamepadBridge.mockReturnValue(gamepadRelease);
+    installMediaActivityProbe.mockReturnValue(mediaRelease);
+    watchMock.mockReturnValue(stopWatch);
+    wirePendingPlayMediaDispatcherMock.mockReturnValue(dispatcherRelease);
+    const mod = await import('@/main');
+    secondMount.mockImplementationOnce(() => {
+      throw new Error('s-tizen-48-mask-check');
+    });
+    let surfaced: Error | null = null;
+    try {
+      await mod.boot();
+    } catch (e) {
+      surfaced = e as Error;
+    }
+    // The wrapper rethrew the ORIGINAL fatal — the broken release never
+    // escaped. (Production surfaces exactly this object through the
+    // `void boot().catch(renderBootFailure)` caller leg, mirrored below.)
+    expect(surfaced?.message).toBe('s-tizen-48-mask-check');
+    // The broken gamepad release sits mid-drain — the watch/relay legs went
+    // first, and tizen + media STILL released after it: one bad teardown can
+    // never strand the rest of the list (or the finding recurs).
+    expect(order).toEqual(['watch', 'relay', 'gamepad-throws', 'tizen', 'media']);
+    // The failure screen shows the boot fatal, not the swallowed release error.
+    mod.renderBootFailure(surfaced as Error);
+    const screen = document.getElementById('phlix-app')?.textContent ?? '';
+    expect(screen).toContain('s-tizen-48-mask-check');
+    expect(screen).not.toContain('gamepad-release-broke');
   });
 });
