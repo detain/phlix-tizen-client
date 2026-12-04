@@ -153,7 +153,19 @@ jobs:
         id: facts
         run: |
           echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-          echo "build_token=$(node -p "try{require('./package/build-info.json').build}catch{return ''}")" >> "$GITHUB_OUTPUT"
+          # S-tizen-16 r1 (verdict major): the old eval-flag form was DOUBLY dead -
+          # a top-level bare-return inside that flag's eval context is illegal
+          # syntax (a SyntaxError) on the Node 24 runner, and the stamp drop file
+          # is deliberately untracked (the package/ freshness gate stays clean),
+          # so this fresh checkout never has it. The identity token is read FROM
+          # THE SHIPPED ARTIFACT instead: the packaging step writes the drop at
+          # the zip root of the downloaded .wgt. An absent or corrupt drop falls
+          # back to the commit's own git token (GITHUB_SHA, lowercased) - the
+          # same value the packaging step stamps from the CI SHA thread.
+          # versionStamping.test.ts EXECUTES this block against a fixture artifact.
+          build_token=$(unzip -p artifacts/phlix-tizen-unsigned.wgt build-info.json 2>/dev/null | node -e 'let s = ""; process.stdin.on("data", (d) => { s += d }).on("end", () => { try { process.stdout.write(JSON.parse(s).build ?? "") } catch { process.stdout.write("") } })')
+          if [ -z "$build_token" ]; then build_token="git-$(printf '%s' "$GITHUB_SHA" | tr '[:upper:]' '[:lower:]')"; fi
+          echo "build_token=$build_token" >> "$GITHUB_OUTPUT"
           echo "sha256=$(sha256sum artifacts/phlix-tizen-unsigned.wgt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Move "latest" tag to this commit (atomic — no delete window)

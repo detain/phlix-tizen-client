@@ -21,7 +21,11 @@
  * `build_token` field (the old `build` key duplicated the version and the
  * server never read it), and build.yml threads the CI SHA plus cuts
  * immutable v<version> tags alongside the rolling `latest` float. The
- * second describe below pins that whole chain end-to-end.
+ * second describe below pins that whole chain end-to-end — including arms
+ * that EXECUTE the release-latest facts step against a temp fixture (r1
+ * review: the drop is gitignored, so the release job reads the token from
+ * the shipped .wgt at zip root; a string pin alone missed both killers of
+ * the first form).
  *
  * The CLIENT_VERSION equality reads the literal from the FILE TEXT by regex —
  * it never imports src/telemetry.ts (that would drag @phlix/ui runtime deps
@@ -32,9 +36,16 @@
  * manifest drift) and phlix-windows-client build.yml version-check job
  * (tag == package.json). Both sides read-only cited in the fix report.
  *
- * TEETH (honest disclosure): every carrier is EQUAL at 1.0.0 today — the repo
- * has never shipped a version bump (only the rolling `latest` tag exists) —
- * so this suite is the FUTURE-drift detector, not a red-on-parent cure.
+ * TEETH (honest disclosure): every carrier was EQUAL at 1.0.0 for the whole
+ * repo history — S-tizen-16 shipped the FIRST bump (1.1.0) by rotating the
+ * SSOT and re-running version-sync, not by editing around this suite — so it
+ * is the FUTURE-drift detector, not a red-on-parent cure. The r1 review
+ * sharpened the cure: the release-facts arms EXECUTE the workflow step body
+ * against a temp fixture (a token stamped `git-eee…` inside the .wgt must
+ * come back verbatim, a missing one must fall back to git-<lower SHA>),
+ * because the first facts command was dead twice over (an illegal top-level
+ * `return` in `node -p`, plus a gitignored drop the checkout never has) and
+ * the string-only arms around it caught neither killer.
  * Mutation-proven at the fix lanes: bumping package.json without running sync
  * reddens the manifest equality, mirror and telemetry arms; stripping a
  * marker reddens its arm; editing the version out of package/ reddens the
@@ -46,7 +57,9 @@
  * @license   MIT
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { GENERATED_MARKER, TELEMETRY_MARKER } from '../../scripts/version-sync.mjs';
 
@@ -162,5 +175,91 @@ describe('per-build identity chain — build-info drop, token, CI tags (S-tizen-
 
   it('the token channel fits the server 64-char build_token gate', () => {
     expect(telemetrySrc).toContain('{1,64}');
+  });
+
+  /**
+   * The raw bash body of the release-latest 'Stamp release facts' step,
+   * extracted verbatim from build.yml. r1 law: string pins on shell snippets
+   * are decorative — the first facts command was dead twice over while every
+   * string arm stayed green, so the arms below EXECUTE the real body.
+   */
+  function factsStepBody(): string {
+    const lines = buildYml.split('\n');
+    const at = lines.findIndex((l) => l.includes('Stamp release facts'));
+    expect(at).toBeGreaterThanOrEqual(0);
+    let i = at;
+    while (i < lines.length && lines[i].trim() !== 'run: |') i += 1;
+    expect(i).toBeLessThan(lines.length);
+    i += 1;
+    const body: string[] = [];
+    while (i < lines.length && (lines[i].startsWith('          ') || lines[i].trim() === '')) {
+      body.push(lines[i].slice(10));
+      i += 1;
+    }
+    return body.join('\n');
+  }
+
+  /** Run the extracted facts body against a temp widget-artifact fixture. */
+  function runFactsStep(opts: { shipDrop: boolean }): Record<string, string> {
+    const fixture = mkdtempSync(path.join(tmpdir(), 's-tizen-16-facts-'));
+    try {
+      writeFileSync(path.join(fixture, 'package.json'), JSON.stringify({ version: '9.9.9' }));
+      const staging = path.join(fixture, 'staging');
+      const artifacts = path.join(fixture, 'artifacts');
+      mkdirSync(staging);
+      mkdirSync(artifacts);
+      // The packaging step zips from inside package/, so build-info.json sits
+      // at the ZIP ROOT; the fixture mirrors that layout exactly.
+      writeFileSync(
+        path.join(staging, opts.shipDrop ? 'build-info.json' : 'widget.xml'),
+        JSON.stringify({ version: '9.9.9', build: `git-${'e'.repeat(40)}` }),
+      );
+      execFileSync(
+        'zip',
+        ['-q', '-X', path.join(artifacts, 'phlix-tizen-unsigned.wgt'), opts.shipDrop ? 'build-info.json' : 'widget.xml'],
+        { cwd: staging },
+      );
+      const outFile = path.join(fixture, 'github_output');
+      writeFileSync(outFile, '');
+      // GITHUB_SHA is uppercase here on purpose: the fallback must lowercase
+      // it, exactly like scripts/package.js normalizes PHLIX_BUILD_SHA.
+      execFileSync('bash', ['-c', factsStepBody()], {
+        cwd: fixture,
+        env: { ...process.env, GITHUB_OUTPUT: outFile, GITHUB_SHA: 'A'.repeat(40) },
+      });
+      const out: Record<string, string> = {};
+      for (const line of readFileSync(outFile, 'utf8').split('\n')) {
+        const eq = line.indexOf('=');
+        if (eq > 0) out[line.slice(0, eq)] = line.slice(eq + 1);
+      }
+      return out;
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  }
+
+  it('the facts step EXECUTES and reads the token from the shipped .wgt', () => {
+    // The artifact carries git-eee…40 while GITHUB_SHA is AAAA…40: an output
+    // equal to the ARTIFACT value proves the zip-root read works (killer 2:
+    // the drop is untracked, so this fresh checkout has no copy anywhere);
+    // any output at all proves the command parses (killer 1: an illegal
+    // top-level `return` inside node -p). Both r1 killers redden this arm.
+    const out = runFactsStep({ shipDrop: true });
+    expect(out.version).toBe('9.9.9');
+    expect(out.build_token).toBe(`git-${'e'.repeat(40)}`);
+    expect(out.sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('a missing drop falls back to git-<lowercased GITHUB_SHA>', () => {
+    // Same normalization the packaging step stamps from the CI SHA thread,
+    // so the release note names the real build even without the artifact copy.
+    const out = runFactsStep({ shipDrop: false });
+    expect(out.build_token).toBe(`git-${'a'.repeat(40)}`);
+  });
+
+  it('the facts body never reintroduces the doubly-dead -p form', () => {
+    const body = factsStepBody();
+    expect(body).not.toMatch(/catch\s*\{\s*return/); // no top-level return in the eval flag
+    expect(body).not.toMatch(/node\s+-p[^\n]*build-info\.json/); // no checkout-time drop read
   });
 });
