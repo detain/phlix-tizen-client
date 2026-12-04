@@ -42,19 +42,27 @@ jobs:
           PHLIX_BUILD_SHA: ${{ github.sha }}
         run: npm run package
 
-      - name: Assert committed package/ is fresh
+      - name: Assert committed package/ and version carriers are fresh
         # shipped == audited (audit W105 T-02). `npm run package` rebuilt package/
         # from the current source; if the committed copy matches, the working tree
         # is clean under package/. Any modification / deletion / untracked file here
         # means the widget that ships to TVs drifted from src — rebuild and commit.
+        # phlix-tizen-065: the same command chain runs scripts/version-sync.mjs
+        # FIRST, which rewrites TWO tracked carriers — app/config.xml's <widget
+        # version> (what the TV and the store read) and src/telemetry.ts's
+        # CLIENT_VERSION (what every opted-in TV POSTs). Inspecting only package/
+        # let a version bump land with uncommitted regenerated carriers: CI
+        # re-stamped them mid-build, the gate passed, and the repo kept lying
+        # about its own stamp. Both carrier paths join the porcelain check; the
+        # sync is idempotent, so a repo that committed its carriers stays green.
         run: |
-          status="$(git status --porcelain -- package/)"
+          status="$(git status --porcelain -- package/ app/config.xml src/telemetry.ts)"
           if [ -n "$status" ]; then
-            echo "::error::package/ is stale vs a fresh build (audit W105 T-02). Run \`npm run package\` and commit the result."
+            echo "::error::package/ or a stamped version carrier (app/config.xml, src/telemetry.ts) is stale vs a fresh build (audit W105 T-02, phlix-tizen-065). Run \`npm run package\` and commit the result."
             echo "$status"
             exit 1
           fi
-          echo "package/ is fresh (matches a clean build of this commit)."
+          echo "package/ and the stamped version carriers are fresh (match a clean build of this commit)."
 
 
       - name: Zip the widget (UNSIGNED .wgt)
