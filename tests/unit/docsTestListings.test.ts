@@ -5,7 +5,8 @@
  *
  * WHAT IT PINS:
  *  (a) every `*.test.ts` FILE NAME cited by the human-facing docs
- *      (README.md, DEVELOPER.md, AGENTS.md, CLAUDE.md, .claude/rules/*.md)
+ *      (README.md, DEVELOPER.md, AGENTS.md, CLAUDE.md,
+ *      docs/store-submission.md, .claude/rules/*.md)
  *      exists under tests/ — a doc may not instruct `vitest run` on a suite
  *      that no longer ships, nor list a deleted file in its tree walkthrough;
  *      globs (`tests/unit/*.test.ts`) are not names and are never matched by
@@ -64,7 +65,18 @@ const read = (rel: string) => readFileSync(path.join(REPO, rel), 'utf8');
 /** A cited test-suite FILE NAME: real stem + `.test.ts` (globs never match). */
 const TEST_NAME_RE = /[A-Za-z0-9_-][A-Za-z0-9._-]*\.test\.ts/g;
 
-const DOC_SURFACES = ['README.md', 'DEVELOPER.md', 'AGENTS.md', 'CLAUDE.md'];
+// docs/store-submission.md joined the cited-NAMES surface set when S-tizen-27
+// landed it (phlix-tizen-036): a checklist that names guard suites must name
+// real ones. It is NOT in arm (b)'s `npx vitest run` sweep (that requires >=1
+// run command per swept file; the checklist deliberately carries no argv) and
+// NOT in the arm (e) AGENTS/CLAUDE census or docsPinConsistency's pin set.
+const DOC_SURFACES = [
+  'README.md',
+  'DEVELOPER.md',
+  'AGENTS.md',
+  'CLAUDE.md',
+  'docs/store-submission.md',
+];
 
 /** Doc surfaces whose prose cites suite paths as live examples. */
 function allDocs(): Array<[string, string]> {

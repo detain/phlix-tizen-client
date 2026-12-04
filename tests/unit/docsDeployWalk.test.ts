@@ -25,7 +25,11 @@
  *      `-- <dir>` the directory holding the widget copy — never the tracked,
  *      CI-freshness-gated `package/` root itself (the official TV CLI writes
  *      the signed .wgt INTO the `--` directory), and no `sdb capability` /
- *      fabricated Google-Cloud SDK URL survives anywhere in either file.
+ *      fabricated Google-Cloud SDK URL survives anywhere in the swept docs
+ *      (README.md, docs/signing.md, and — since S-tizen-27 landed the
+ *      checklist — docs/store-submission.md; docs (f) still sweeps only the
+ *      two argv-carrying files, because the store doc deliberately carries
+ *      none and a presence assert would demand a duplicated command).
  *
  * Zero runtime imports (docsPinConsistency/versionStamping idiom): reads FILE
  * TEXT and the filesystem only, never src/ or node_modules, so the pin cannot
@@ -92,6 +96,7 @@ function allCliLines(text: string, verb: string): string[] {
 describe('Deployment-to-TV walk is runnable for a first-timer (M-TIZEN-15)', () => {
   const readme = read('README.md');
   const signing = read(path.join('docs', 'signing.md'));
+  const sub = read(path.join('docs', 'store-submission.md'));
   const section = deploySection(readme);
 
   it('never instructs selecting the nonexistent `phlix-tizen` directory', () => {
@@ -168,6 +173,7 @@ describe('Deployment-to-TV walk is runnable for a first-timer (M-TIZEN-15)', () 
     for (const [name, text] of [
       ['README.md', readme],
       ['docs/signing.md', signing],
+      ['docs/store-submission.md', sub],
     ] as const) {
       for (const line of allCliLines(text, 'install').filter((l) => l.includes('-n'))) {
         const argv = argvSkeleton(line);

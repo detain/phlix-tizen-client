@@ -422,7 +422,9 @@ sdb connect <TV_IP>:26101
 
 The app id `phlix.app.phlixtizen` comes from `app/config.xml` (authoritative).
 See [`docs/signing.md`](docs/signing.md) for signing details, the TV-as-device
-walk, and install failure modes.
+walk, and install failure modes. If the self-distribution posture below ever
+flips, [`docs/store-submission.md`](docs/store-submission.md) is the go/no-go
+checklist a Samsung Apps submission must clear.
 
 ### Updating an installed widget
 
@@ -562,6 +564,7 @@ phlix-tizen-client/
 │       └── main.test.ts
 ├── docs/
 │   ├── signing.md           # certificate + .wgt signing guide
+│   ├── store-submission.md  # Samsung Apps go/no-go checklist
 │   ├── runtime-floor.md     # engine-floor contract (syntax target vs runtime)
 │   ├── i18n.md              # locale catalogs + vendored ui-locale story
 │   └── ui-port-divergence.md # local ports of sealed @phlix/ui surfaces
