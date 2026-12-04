@@ -2,16 +2,29 @@
 
 **The repo's supported runtime contract is Chromium ≥ 85.**
 
-This is the single canonical statement of the Tizen widget's engine floor
-(M-TIZEN-03 / review `tizen__crossfe.md` M1). Everything below was **measured
-from the committed bundle** (`package/assets/*.js`, 97 JS chunks + `index.html`
-— re-counted 2026-11-11 at the vite 8 wave: rolldown emits finer-grained
-chunks than the esbuild-era 35 measured at `1d37585`; no surface change — every
-pinned per-token census below held or moved only in the attributed way its row
-records)
-at master `1d37585` on 2026-10-29 — not from marketing tables or remembered
-spec history — and is re-asserted on every CI run by the tripwire test
-[`tests/unit/distApiFloor.test.ts`](../tests/unit/distApiFloor.test.ts).
+This document is the single canonical statement of the Tizen widget's engine
+floor (M-TIZEN-03 / review `tizen__crossfe.md` M1). Every figure below was
+**measured from the committed bundle** (`package/assets/` + `index.html`), not
+from marketing tables or remembered spec history. The enforceable version of
+the contract is the tripwire test
+[`tests/unit/distApiFloor.test.ts`](../tests/unit/distApiFloor.test.ts), which
+re-asserts these figures on every CI run.
+
+**Current anchor.** The API and CSS censuses are re-stamped at the current pin
+era — `@phlix/ui` `github:detain/phlix-ui#v1.0.3` (with `@phlix/contracts`
+`#v0.5.8` and `@phlix/syncplay` `#v0.1.8`) — re-grepped 2026-12-03 at master
+`dc6f401`: **161 JS chunks and 7 CSS files** in `package/assets/`
+(`git ls-files package/assets | grep '\.js$' | wc -l`; zero `.js.map` are
+committed). The bundle grew from the esbuild-era 35 JS chunks measured at the
+syntax baseline `1d37585` (2026-10-29) to 97 at the 2026-11-11 vite 8 wave
+(rolldown emits finer-grained chunks — no surface change), and to the current
+161 through the lazy-route/locale re-vendor waves since.
+
+**Reading this document.** Table cells state the current claim only. Every
+per-wave movement — each number change, its date, and its attribution,
+including the full RT-107 `color-mix()` adjudication — is recorded in
+**Appendix A: Re-measurement log**. No figure in a cell is self-standing
+history; history is the appendix's job.
 
 ## Why the three old artifacts did not triangulate
 
@@ -26,29 +39,37 @@ actually calls**, pinned by census below. Chromium ≥ 85 sits below every webvi
 the repo has ever admitted to fielding support for, and above the 2020-era
 engines the dist provably does not use.
 
-## Measured census (master 1d37585, 2026-10-29)
+## Measured census
 
 ### Parse level (syntax)
 
+These figures are the baseline measurement (master `1d37585`, 2026-10-29). The
+tripwire pins the three rows that set the floor as **inequalities** (≥100 / ≥0
+/ =0), so bundle growth never silently rotates them; the two below-floor rows
+carry no pin by design. Movement is attributed in Appendix A.
+
 | Marker | Engine | Count in dist | Status |
 |---|---|---|---|
-| `\|\|=` / `&&=` / `??=` (logical assignment) | Chrome **85** | 530 / 37 / 1 | **Sets the real parse floor.** Present by design; esbuild's chrome100 ceiling does not lower them. |
-| class static blocks `static {}` | Chrome 94 | 0 | Absent — pinned |
-| BigInt literals `10n` | Chrome 104-era | 0 | Absent — pinned |
-| private brand check `#x in y` | Chrome 84 | 0 | Absent — pinned |
-| `?.` / binary `??` | Chrome 80 | 804 / 548 (own grep `?\.` and `??` not followed by `=`) | Below floor — no pin needed |
+| `\|\|=` / `&&=` / `??=` (logical assignment) | Chrome **85** | 530 / 37 / 1 (baseline) | **Sets the real parse floor.** Present by design; esbuild's chrome100 ceiling does not lower them. |
+| class static blocks `static {}` | Chrome 94 | 0 | Absent — pinned exact. |
+| BigInt literals `10n` | Chrome 104-era | 0 | Absent — pinned exact. |
+| private brand check `#x in y` | Chrome 84 | 0 | Absent — pinned exact. |
+| `?.` / binary `??` | Chrome 80 | 804 / 548 (baseline; own grep `?\.` and `??` not followed by `=`) | Below floor — no pin needed. |
 
 ### Runtime APIs above 85
 
+Sites/Treatment cells state the current (#v1.0.3) claim; the waves each figure
+crossed are in Appendix A.
+
 | API | Engine | Sites | Treatment |
 |---|---|---|---|
-| `Array.prototype.at` | Chrome 92 | **3 live calls** — all `.at(-1)` in the vendored ui `PosterPicker` chunk | **Polyfilled** in `src/polyfills.ts` (guard + `defineProperty`, non-enumerable). The call sites are vendored minified JS; the client-side polyfill point is the only place they can be cured — same precedent that installed the first one caught this class by hand. |
-| `crypto.randomUUID` | Chrome 92 | **8 tokens** in dist (re-measured 2026-11-11 at the vite 8 wave; esbuild era was entry 7 + hls 1): entry 6 = 4 web-/tizen-deviceId guarded ternaries + 2 shim-install tokens; `Menu-` lazy chunk 1 = **1 UNGUARDED live call** (vendored ui `Menu.vue` setup — `const baseId = crypto.randomUUID()`, still unguarded upstream at #v0.99.26); hls chunk 1 = try/catch-guarded with a Blob-URL fallback | **Polyfilled** in `src/polyfills.ts` — RT-106. On the admitted 85–91 population the unguarded Menu TypeError unmounts every Menu subtree (player quality/captions/speed, UserMenu, MediaCard context menus, Libraries), so the `.at` precedent applies: vendored call sites cannot be edited client-side, the shim (RFC 4122 v4 over `crypto.getRandomValues`, which Chrome has had since v1) installs at the sanctioned point. Census pinned per chunk (2026-11-11 wave: entry 6 = 4 vendored + 2 install tokens; Menu 1; hls 1; the esbuild-era split was entry 7 with the Menu call entry-resident) plus the exact unguarded-Menu discriminator `/crypto\.randomUUID\(\),/` count=1 — if upstream ever guards that call, the pin reddens for retirement. |
-| `structuredClone` | Chrome 98 | 2 tokens — **both are the install guard itself** in the entry chunk; zero raw call sites | Polyfilled in `src/polyfills.ts`. |
-| `toSorted` / `toReversed` / `toSpliced` | Chrome 110 | 2 tokens each, all in ONE shared lazy chunk (the `Icon-*` chunk since the 2026-11-11 vite 8 wave; entry-resident in the esbuild era): one Vue 3.5 reactive-array patcher **def** + its internal native call on the `Fa(this)` (toRaw-clone) receiver | **Inert** — zero external callers (`\.NAME\(` outside the def body = 0). Pinned def-shape + one-chunk location law by the tripwire (host resolved by content, hash-agnostic); a future live caller reddens the census. |
-| `findLast` / `findLastIndex` | Chrome 97 | 4 / 2 tokens — Vue patcher defs (string-delegating, no dotted native call form) | **Inert** — pinned identically. |
-| `Error(msg,{cause})` options bag | Chrome 93 | **2 live sites** — the hls.js chunk (error-formatting helper) and the SyncPlay REST timeout error (`useSyncPlayStore`, added with ESLint 10 `preserve-caught-error`) | **Graceful-degradation exception**: below 93 the constructor ignores the options argument — the `Error` still constructs; only the cause chain is lost. Non-crashing, non-control-flow. Pinned count=2 (hls chunk = 1); an increase means a new cause site arrived → re-adjudicate. |
-| `Object.hasOwn` | Chrome 93 | **3 live calls** — inside pinia 4's shipped dist (2 in the reactive-object state merge, 1 in the store-symbol membership check; re-measured 2026-11-11 at the vite 8 wave: all 3 calls in the `pinia-` lazy chunk, the entry carries only the call-free install-guard token; the esbuild-era RT-087 rebuild had all 4 tokens entry-resident). Was **0 — absent by accident** (pinia 3 used `Object.prototype.hasOwnProperty.call`) until the RT-087 manual bump `pinia ^3.0.0 → ^4.1.0` (owner ruling (a), 2026-11-10) turned it live. | **Polyfilled** in `src/polyfills.ts` — RT-087. Call sites are dependency-minified JS (same constraint as `.at`/`randomUUID`), so the shim installs at the sanctioned point: `Object.defineProperty(Object, 'hasOwn', …)` delegating to `hasOwnProperty.call` — ES1 building block, spec-equivalent own-property answer, identical TypeError domain (`null`/`undefined` target). Census + install shape pinned by the two RT-087 tests in the tripwire. |
+| `Array.prototype.at` | Chrome 92 | **3 live calls** — all `.at(-1)` in the vendored ui `PosterPicker` chunk. | **Polyfilled** in `src/polyfills.ts` (guard + `defineProperty`, non-enumerable). The call sites are vendored minified JS; the client-side polyfill point is the only place they can be cured. |
+| `crypto.randomUUID` | Chrome 92 | **8 tokens** at the #v1.0.3 pin: entry 6 (4 web-/tizen-deviceId guarded ternaries + 2 shim-install tokens), `Menu-` lazy chunk 1, hls chunk 1. The Menu one is the **1 UNGUARDED live call** (vendored ui `Menu.vue` setup — `const baseId = crypto.randomUUID()`); the hls one is try/catch-guarded with a Blob-URL fallback. | **Polyfilled** in `src/polyfills.ts` — RT-106. On the admitted 85–91 population the unguarded Menu TypeError unmounts every Menu subtree (player quality/captions/speed, UserMenu, MediaCard context menus, Libraries), so the `.at` precedent applies: vendored call sites cannot be edited client-side, the shim (RFC 4122 v4 over `crypto.getRandomValues`, which Chrome has had since v1) installs at the sanctioned point. The tripwire pins the per-chunk census plus the exact unguarded-Menu discriminator `/crypto\.randomUUID\(\),/` count=1; the call is **still unguarded at the #v1.0.3 pin**, and if upstream ever guards it, the pin reddens for retirement. |
+| `structuredClone` | Chrome 98 | 2 tokens — **both are the install guard itself** in the entry chunk; zero raw call sites. | Polyfilled in `src/polyfills.ts`. |
+| `toSorted` / `toReversed` / `toSpliced` | Chrome 110 | 2 tokens each, all in ONE shared lazy chunk (the `Icon-*` chunk): one Vue 3.5 reactive-array patcher **def** + its internal native call on the raw-clone receiver. | **Inert** — zero external callers (`\.NAME\(` outside the def body = 0). Pinned def-shape + one-chunk location law by the tripwire (host resolved by content, hash-agnostic); a future live caller reddens the census. |
+| `findLast` / `findLastIndex` | Chrome 97 | 4 / 2 tokens — Vue patcher defs (string-delegating, no dotted native call form). | **Inert** — pinned identically. |
+| `Error(msg,{cause})` options bag | Chrome 93 | **2 live sites** — the hls.js chunk (error-formatting helper) and the SyncPlay REST timeout error (`useSyncPlayStore`). | **Graceful-degradation exception**: below 93 the constructor ignores the options argument — the `Error` still constructs; only the cause chain is lost. Non-crashing, non-control-flow. Pinned count=2 (hls chunk = 1); an increase means a new cause site arrived → re-adjudicate. Arrival history: Appendix A. |
+| `Object.hasOwn` | Chrome 93 | **3 live calls** — all inside pinia 4's shipped dist, in the `pinia-` lazy chunk; the entry carries only the call-free install-guard token. | **Polyfilled** in `src/polyfills.ts` — RT-087. Call sites are dependency-minified JS (same constraint as `.at`/`randomUUID`), so the shim installs at the sanctioned point: `Object.defineProperty(Object, 'hasOwn', …)` delegating to `hasOwnProperty.call` — ES1 building block, spec-equivalent own-property answer, identical TypeError domain (`null`/`undefined` target). Census + install shape pinned by the two RT-087 tests; how it went live: Appendix A. |
 
 The `toSorted`-class Vue defs delegate to the **native** method on a raw clone,
 so if any code ever calls them on a reactive array below 110 the call throws
@@ -58,56 +79,28 @@ that turns one live cannot pass green.
 ### CSS features above 85 (review M9)
 
 The same floor applies to the shipped stylesheet — an unsupported selector or
-property in modern CSS drops **the whole rule**, silently. Census measured
-2026-11-03 (batch-3 rebuild, review-lane `e2995a7` successor) over the single
-committed stylesheet `package/assets/index-*.css` (hash-agnostic read — the
-whole bundle emitted exactly one CSS file until the TIZ-S21 lazy-route split; it now emits one entry `index-*.css` plus per-lazy-page sidecar `.css` files, and the census sums across all of them), all figures re-derived from disk;
-re-measured 2026-11-06 after the `@phlix/ui` #v0.99.22 re-vendor — the ambient
-canvas cure (`.player__ambient`) emits one more `inset:` site (41→42, the two
-negative-inset declarations of the new keyframed layers minus one media-query
-rule hoisted at build time); re-measured again 2026-11-06 at tip 1c09f99 —
-dropping the two host `:focus-visible:focus-visible` redundant double arms
-(AudioTrackList / SubtitleTrackList, mirroring the ChapterList m14 cure)
-removed 4 `:focus-visible` tokens (157→153; then 153→152 at RT-100/RT-101/RT-103, then 152→154 at the TIZ-S8 stale-package rebuild, then 154→155 at the ui v0.99.28 re-pin (+1 `.device-sessions-page__card-title:focus:not(:focus-visible)`) — the current table figure); the deletion of the dead
-`@media (max-width:640px)` density fallbacks, reviewed in the same round,
-removed no above-floor token, so every other figure held; the `100dvh` row
-is added this wave; re-measured again 2026-11-09 at the `@phlix/ui`
-#v0.99.25 re-vendor — the vendored `.album-card__link` overlay (anchor-music-
-nav cure ui `c7f96bc7`) adds one `inset:` site (42→43, attributed by a
-scoped-hash-stripped selector-set diff; every other pinned figure held), and
-the `color-mix()` census that the same re-vendor jumped 1→49 is PINNED here
-for the first time (RT-107, adjudicated 2026-11-09) — see its row and note
-below the table:
+property in modern CSS drops **the whole rule**, silently. The census reads the
+committed stylesheets hash-agnostically: exactly one `index-*.css` until the
+TIZ-S21 lazy-route split, now the entry stylesheet plus per-lazy-page sidecar
+`.css` files, summed across all of them. Current figures were re-measured
+2026-12-03 at the #v1.0.3 pin and every pinned count held through the
+v0.99.28 → v1.0.3 waves; the full walk (the 157→153→152→154→155
+`:focus-visible` trail, the 41→42→43 `inset:` trail, the 1→49→51
+`color-mix()` trail and its RT-107 adjudication) is Appendix A, not these
+cells.
 
 | Feature | Engine | Occurrences | Degradation on a Chrome-85 webview |
 |---|---|---|---|
-| `:focus-visible` | Chrome **86** | 155 | Its rules drop — focus rings would vanish **except** for the vendored TV fallback below, which uses plain `:focus`. (157→153 by collapsing two host `:focus-visible:focus-visible` double arms.) |
+| `:focus-visible` | Chrome **86** | 155 | Its rules drop — focus rings would vanish **except** for the vendored TV fallback below, which uses plain `:focus`. |
 | `inset:` | Chrome **87** | 43 | Positioned elements fall back to their `top/left` (or static) geometry — layouts shift, nothing throws. |
 | `aspect-ratio` | Chrome **88** | 36 | Boxes size from content/height instead of the ratio — cards may stretch. |
 | `accent-color` | Chrome **93** | 7 | Form controls keep UA default colors — cosmetic only. |
-| `:has()` | Chrome **105** | 1 | The one rule (`.register-form__segment:has(input:checked)`, a segmented-control highlight) drops — the state stays unstyled. Upstream cosmetic half (ui repo), pinned here so its arrival/movement is visible. |
-| `100dvh` | Chrome **108** | 7 | All vendored `@phlix/ui`. 5 GUARDED: the two theater-mode heights ride `@supports not (height:100dvh){…100vh}` fallbacks (token appears in each guarded rule + each `@supports` condition = 3+2) → they degrade to `100vh` on ≤ 107, no clamp loss. 2 UNGUARDED: `.phlix-menu__list` / `.usermenu__panel` `max-height:calc(100dvh …)` have no vh fallback → on ≤ 107 the clamp drops and long menus overflow (cosmetic, no crash). Cure is an upstream `@phlix/ui` double-declare (out of this repo's pin scope); pinned count=7 so any reshaping vendored menu/theater CSS shows up here. |
-| `color-mix()` | Chrome **111** | 51 (15 probes + 36 sites) | Adjudicated RT-107 (was the Info "unpinned" note under this table). Machine-checked classification: all 36 declaration sites ride a plain-color twin of the SAME selector inside an `@supports not (color:color-mix(in srgb,red,blue))` guard body — zero same-rule double-declares, ZERO unguarded sites. On ≤ 110 the whole population renders the guard-body colors: tint/gradient loss (cosmetic), no rule loss — color-mix is a VALUE, its drop granularity is the single declaration. Pinned by the census + guard-completeness asserts in the tripwire; an unguarded arrival upstream reddens the suite instead of silently degrading the field. |
+| `:has()` | Chrome **105** | 1 | The one rule (`.register-form__segment:has(input:checked)`, a segmented-control highlight) drops — the state stays unstyled. Upstream cosmetic half (ui repo); pinned so its arrival/movement is visible. |
+| `100dvh` | Chrome **108** | 7 | All vendored `@phlix/ui`. 5 GUARDED: the two theater-mode heights ride `@supports not (height:100dvh){…100vh}` fallbacks (the token appears in each guarded rule and each `@supports` condition, 3+2), so they degrade to `100vh` on ≤ 107 with no clamp loss. 2 UNGUARDED: `.phlix-menu__list` / `.usermenu__panel` `max-height:calc(100dvh …)` have no vh fallback — on ≤ 107 the clamp drops and long menus overflow (cosmetic, no crash). Cure is an upstream `@phlix/ui` double-declare, out of this repo's pin scope. Count=7 pinned so any reshaping of the vendored menu/theater CSS shows up here. |
+| `color-mix()` | Chrome **111** | 51 (15 probes + 36 sites) | All 36 declaration sites ride a plain-color twin of the SAME selector inside an `@supports not (color:color-mix(in srgb,red,blue))` guard body — zero same-rule double-declares, ZERO unguarded sites. On ≤ 110 the whole population renders the guard-body colors: tint/gradient loss (cosmetic), no rule loss — `color-mix` is a VALUE, so its drop granularity is the single declaration. Pinned by the census + guard-completeness asserts in the tripwire; an unguarded arrival upstream reddens the suite instead of silently degrading the field. Adjudication history: Appendix A. |
 
-**`color-mix()` note (RT-107, adjudicated 2026-11-09 — history kept verbatim).**
-The stylesheet's `color-mix()` sites jumped 1→49 with the ui .23-era
-"color-mix CSS floor fallbacks" cure (ui `c7f96bc7`, riding #v0.99.25). The
-provisional same-rule scan from the re-vendor wave found "38 sites without a
-preceding fallback declaration" and left the census unpinned — RT-107
-(review `tizen__crossfe.md` M2) convicted exactly that gap: the floor doc
-claimed completeness while the newest, highest-engine feature carried no pin.
-Adjudication (measured 2026-11-09 at cc8a40f8, single stylesheet, hash-
-agnostic): the 49 `color-mix(` tokens split into 14 `@supports` PROBE
-conditions and 35 declaration sites, and a machine walk of every guard body
-shows all 35 sites have same-selector plain-color twins — the provisional
-"38 without a preceding fallback" figure counted only the same-RULE
-double-declaration form and missed the @supports-block form; it is superseded
-by the classification above. The census is now pinned (counts + guard
-completeness) in `tests/unit/distApiFloor.test.ts` under the same rotation
-law as every other figure.
-
-The load-bearing cure is the vendored 10-foot fallback carried in the same
-stylesheet:
+**The load-bearing cure** is the vendored 10-foot focus fallback carried in the
+same stylesheet:
 
 ```css
 [data-tv] :focus,[data-tv] [data-focusable]:focus{box-shadow:…;outline:none}
@@ -129,7 +122,8 @@ fallback and the suite reddens on the same law that admits them today.
    A human adjudicates each case — polyfill it in `src/polyfills.ts` (and extend
    this table), keep it inert-pinned (if the def/call-shape analysis holds), or
    raise the ≥ 85 floor **with evidence**. Silent number rotation is forbidden;
-   every moved pin carries attribution in the test file and this table.
+   every moved pin carries attribution in the test file, in this table's cell,
+   **and as a dated row in Appendix A**.
 3. The polyfill module stays the single sanctioned install point and stays
    first in `src/main.ts` (before any `@phlix/ui` evaluation) — both asserted by
    the test.
@@ -149,3 +143,26 @@ fallback and the suite reddens on the same law that admits them today.
    `--accent-ring` (ui theme), so this is a tizen-surface scale decision, not
    a palette one. Final weight awaits a real-TV eyeball (device-test-pending);
    5/4px sits inside the 4-6px TV convention band.
+
+## Appendix A — Re-measurement log
+
+Every rotation of every figure in the tables above, in date order, verbatim.
+The numbers are cited from the commits/waves that moved them; read this
+appendix before touching any pin.
+
+| When | Figure | Movement | Attribution / evidence |
+|---|---|---|---|
+| 2026-10-29 (`1d37585`) | whole document | First census: 35 JS chunks (esbuild era); parse-level 530/37/1 and `?.`/`??` 804/548; every API row as originally shipped. | The review that minted the ≥ 85 contract (M-TIZEN-03 / `tizen__crossfe.md` M1). The logical-assignment trio and below-floor rows keep their baseline figures deliberately under inequality/exemption — growth cannot fake a cure. |
+| 2026-11-03 | CSS census | First measured (batch-3 rebuild, review-lane `e2995a7` successor) over the single committed stylesheet, all figures from disk; `100dvh` row added this wave. | The hash-agnostic read law was born here (one stylesheet until TIZ-S21; sidecars summed after). |
+| 2026-11-06 (#v0.99.22 re-vendor) | `inset:` | 41→42. | The ambient canvas cure (`.player__ambient`): the two negative-inset declarations of the new keyframed layers minus one media-query rule hoisted at build time. |
+| 2026-11-06 (tip `1c09f99`) | `:focus-visible` | 157→153. | Dropping the two host `:focus-visible:focus-visible` redundant double arms (AudioTrackList / SubtitleTrackList, mirroring the ChapterList m14 cure) removed 4 tokens. The same round's deletion of the dead `@media (max-width:640px)` density fallbacks moved no above-floor token — every other figure held. |
+| RT-100/RT-101/RT-103 wave; TIZ-S8 wave; v0.99.28 re-pin; held since | `:focus-visible` | 153→152, then 152→154 (TIZ-S8 stale-package rebuild), then 154→155 at the ui v0.99.28 re-pin (+1 `.device-sessions-page__card-title:focus:not(:focus-visible)`). | 155 held through v1.0.0 → v1.0.3; re-grepped 2026-12-03. |
+| 2026-11-09 (#v0.99.25 re-vendor) | `inset:` | 42→43. | The vendored `.album-card__link` overlay (anchor-music-nav cure, ui `c7f96bc7`); attributed by a scoped-hash-stripped selector-set diff; every other pinned figure held. |
+| 2026-11-09 (#v0.99.25 re-vendor; RT-107, adjudicated at `cc8a40f8`) | `color-mix()` | 1→49, first pinned. | The jump came with the ui .23-era "color-mix CSS floor fallbacks" cure (ui `c7f96bc7`, riding #v0.99.25). The provisional same-rule scan from the re-vendor wave reported "38 sites without a preceding fallback declaration" and left the census UNPINNED — RT-107 (review `tizen__crossfe.md` M2) convicted exactly that gap: the floor doc claimed completeness while the newest, highest-engine feature carried no pin. Adjudication (measured 2026-11-09, single stylesheet, hash-agnostic): the 49 `color-mix(` tokens split into 14 `@supports` PROBE conditions and 35 declaration sites, and a machine walk of every guard body shows all 35 sites have same-selector plain-color twins — the provisional "38 without a preceding fallback" figure counted only the same-RULE double-declaration form and missed the @supports-block form; it is superseded by the classification above. Census then pinned (counts + guard completeness) in `tests/unit/distApiFloor.test.ts` under the same rotation law as every other figure. |
+| 2026-11-10 (RT-087) | `Object.hasOwn` | 0 live → **3 live calls**. | Was **0 — absent by accident** (pinia 3 used `Object.prototype.hasOwnProperty.call`) until the RT-087 manual bump `pinia ^3.0.0 → ^4.1.0` (owner ruling (a), 2026-11-10) turned it live: 2 sites in the reactive-object state merge, 1 in the store-symbol membership check. The rebuild re-hashed the widget entry to `index-DgueOqPh.js` with all 4 tokens entry-resident. |
+| 2026-11-11 (vite 8 wave) | JS chunk count | 35→97. | rolldown emits finer-grained chunks than esbuild — no surface change; every pinned per-token census held or moved only in the attributed ways logged in this table. |
+| 2026-11-11 (vite 8 wave) | `crypto.randomUUID` | 8 tokens re-split: esbuild era was entry 7 (Menu call entry-resident) + hls 1 → now entry 6 + `Menu-` chunk 1 + hls 1. The unguarded-Menu discriminator held count=1. | Re-measurement at the wave; entry 6 = 4 guarded ternaries + 2 shim-install tokens. |
+| 2026-11-11 (vite 8 wave) | `Object.hasOwn`; `toSorted`-class defs | hasOwn: all 3 calls re-attributed to the `pinia-` lazy chunk, entry keeps only the call-free install-guard token. toSorted/toReversed/toSpliced defs: moved from entry-resident (esbuild era) to the one shared `Icon-*` chunk. | Re-measurement at the wave; inert analyses unchanged (zero external callers both eras). |
+| v1.0.2 wave (`b1e9d07`) | `color-mix()` | 49→**51** (14→15 probes, 35→36 sites; zero unguarded retained). | Re-measured at the ui v1.0.2 vendored bytes; guard-completeness machine walk still passes — every site keeps its plain-color twin. |
+| v1.0.2-era re-adjudication (`c51b20e`) | `Error(msg,{cause})` | Re-adjudicated to **2** live sites as shipped (hls chunk + the SyncPlay REST timeout error, the latter added with ESLint 10 `preserve-caught-error`). | Count pin kept=2 (hls chunk = 1); the second site is the REST timeout — a shape the degradation law covers. |
+| 2026-12-03 (S-tizen-06) | whole document re-stamp at #v1.0.3 | 161 JS chunks / 7 CSS files (was 97 at the last stamp). Every pinned figure re-grepped from the committed bytes and HELD: CSS 155 / 43 / 36 / 7 / 1 / 7 / 51 (15+36); JS `.at` 3, randomUUID entry 6 + Menu 1 + hls 1 with discriminator=1 — the Menu call is still unguarded upstream at the #v1.0.3 pin — hasOwn 3 (`pinia-` chunk), structuredClone 2 (guards only), toSorted-class 2+2+2 in the single `Icon-*` host, findLast 4 / findLastIndex 2, Error-cause 2, static 0, BigInt 0, brand-check 0, polyfills-first import, `[data-tv] :focus` hard-assert present. | `git ls-files package/assets` census + targeted `distApiFloor.test.ts` run at master `dc6f401`. |

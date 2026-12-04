@@ -2,12 +2,13 @@
 
 **What this document is.** The Tizen client renders its app UI from the vendored
 `@phlix/ui` bundle, but three behaviors could not ride that bundle because
-`@phlix/ui` does not export them (as of the pin at time of writing, v0.99.27).
-They are therefore **re-implemented locally** in this repo. Local ports drift:
-every ui release can change the thing being ported while the port stands still.
-This ledger names every port, what it is sealed behind, and the known
-mirror-lag at the time of writing. It exists so a re-pin lane cannot silently
-leave a port behind.
+`@phlix/ui` does not export them (as of the current pin, `#v1.0.3`). They are
+therefore **re-implemented locally** in this repo. Local ports drift: every ui
+release can change the thing being ported while the port stands still. This
+ledger names every port, what it is sealed behind, and the mirror-lag state at
+the current pin — one row, one state claim. The per-wave re-verification trail
+lives verbatim in the **Re-anchor log appendix** at the bottom: the table tells
+you where each item stands today, the appendix tells you how it got there.
 
 | Local port | Ports the ui surface of | Why it could not ride the bundle |
 |---|---|---|
@@ -15,166 +16,43 @@ leave a port behind.
 | `src/api/hubRelay.ts` | the ui's hub-relay pending-command consumer (ui S298 half) | boot glue differs (tizen config resolution, S2a token mint); documented as a faithful port in its header |
 | `src/syncplayDispatch.ts` | the ui's `Player.vue` pending-media load path (`resolvePendingMedia` prop era) | the player page lives inside the sealed bundle; this is the host-side watcher driving the shared player store |
 
-## Mirror-lag list (as of writing — ui `github:detain/phlix-ui#v0.99.27`)
+## Mirror-lag state — current at ui `github:detain/phlix-ui#v1.0.3`
 
-**Current-bytes re-anchor (TIZ-S22, 2026-11-12, v0.99.27 pin, final widget
-re-vendor).** `package/` was regenerated from the final `src/` (TIZ-S21 lazy
-route components + lazy locale bundles landed). Every chunk NAME cited in the
-historical prose below (the `.26`-era `index-BD26Z3-N.js`, `index-DgueOqPh.js`,
-`index-CEKJyz_J.js`, `index-D1c6SPMk.js`, `PlayerPage-5onGq7ES-*`,
-`MusicLibraryPage-DyAzEjsj-*`, `index-BVpuTFMB.css`, ...) is a SUPERSEDED
-anchor and no longer exists in `package/assets/` — read the facts, not the
-hashes. Current carriers, re-grepped on the committed bytes: widget entry
-`index-DLZJSzc2.js` (+ entry stylesheet `index-BlbRqpum.css`; lazy host pages
-now emit their own sidecar `.css`); `wsUrl` greps `socketHint-C0yqQROO-*`,
-`SyncPlayModal-ClJp4uF_-*` and the entry (1 widget-entry site); `invite-links`
-greps `hubHelpLinks-BNMhK6oW-*`; `redeem` rides the entry only; `playlist_url`
-rides the player carrier `PlayerPage-CHLjXsKa-*`; `mediaSession` rides
-`usePlayerStore-BpohCwDP-*`; the music carrier is `MusicLibraryPage-nFxBYf88-*`
-(album card in `MusicAlbumCard-D5Sictor-*`). Hash suffixes after the
-`<Name>-<uihash>-` pair rotate with every host rebuild; the leading
-`<Name>-<uihash>` stays stable per ui pin. Re-pin checklist: this file is part
-of the cascade — re-grep these carriers onto the committed `package/` at every
-`@phlix/ui` re-pin and every `package/` rebuild.
+Re-anchored from the committed bytes 2026-12-03 (S-tizen-06, master `dc6f401`).
+Every chunk NAME cited anywhere in this file rotates with every host rebuild;
+the leading `<Name>-<uihash>` pair stays stable per ui pin. Re-pin checklist:
+this file is part of the cascade — re-grep these carriers onto the committed
+`package/` at every `@phlix/ui` re-pin and every `package/` rebuild, update the
+state column, and append a dated row to the Re-anchor log.
 
-Verified against the vendored bundle in `package/assets/` and the local sources
-at this commit, not from memory (rows re-grepped at the 2026-11-10 v0.99.26
-re-pin onto the v0.99.26 bytes — four pins crossed since .21: the .22 perf
-release (ambient-canvas fps cure), the .23 syncplay-pin erratum cycle
-(v0.99.23 landed red-CI riding #v0.1.8; erratum `1a9f5472` reverted the ride —
-a truthful orphan, NEVER pin it — and .24 re-cut clean), the .23–.25
-feature set (login guidance, anchor music nav, catalog-rails i18n, color-mix
-theming, stacked-overlay focus routing, SyncPlay reconnect park ladder),
-and the .26 auth wave (cookie token custody seam, 401 single-flight refresh,
-pinia peer widening, PageHint root-barrel export — no port-surface moves);
-every row re-attested FACT-UNCHANGED at v0.99.26 — the three .25-era
-chunk-ATTRIBUTION corrections (invite DTO, hand-rolled escape, picker-literal
-dist-side movement) all STAND, with widget-side renames only: 31 of 39 asset
-files renaming (the eight byte-stable: episode-order/hls/recommendations/
-useMediaItemCache chunks + three fonts + the entry stylesheet
-`index-BVpuTFMB.css`, HELD this wave — the .26 payload moves zero CSS),
-the player carrier `PlayerPage-Bp-fkb06-*` → `PlayerPage-5onGq7ES-*`
-(matching the .26 release register: the Bp-fkb06/BtnPW08u pair ROTATED at
-`8852c14a`, ui dist hash `708772c4…`), the widget entry chunk re-anchoring
-to `index-BD26Z3-N.js` (this doc's previous cite `index-D1c6SPMk.js` was one
-era stale — the RT-106 landing moved it via `index-CEKJyz_J.js`), and the
-`playlist_url`/`_master.m3u8` signed-URL cure law re-greps live on the new
-carrier bytes):
+**Current carriers (re-grepped on the committed bytes at the v1.0.3 pin).**
+Widget entry `index-BbqAfOpJ.js`; entry stylesheet `index-iMM2uDR9.css` (plus
+per-lazy-page sidecar `.css` files; 7 CSS files, 161 JS chunks total).
+`wsUrl`/`wsPath` ride `socketHint-C0yqQROO-*.js`, `SyncPlayModal-CTCQA-m5-*.js`
+and the entry (8 `wsUrl` + 2 `wsPath` tokens in the entry, one line);
+`invite-links` rides `hubHelpLinks-BNMhK6oW-*.js` with `redeem` entry-only;
+`playlist_url` rides `PlayerPage-fiqoanRk-*.js`; `mediaSession` rides
+`usePlayerStore-DWLuFZi5-*.js` (video path); the music `new Audio` site rides
+the standalone `MusicAlbumCard-CCO4Db5b-*.js` chunk; the hand-rolled escape
+pattern rides `MetadataMatchModal-wBigBGTX-*.js` + `LogsPage-CjZsYSD9-*.js`;
+the bare `access_token` literal still ships (entry, `client-Bmlfq3Uy-*.js`,
+`useAuthStore-umb3Xeps-*.js`, `useProfileStore-dAv2SX3N-*.js`) — grep the
+LITERAL, never a hoisted var name (minifier churn) and never a
+`setItem('access_token` spelling (minification never emits it).
 
-- **SyncPlay socket hint seam (`wsUrl` / `wsPath`).** The ui gained a
-  `socketHint` seam so hosts can point the player's SyncPlay dial at
-  a custom URL/path; it SHIPS at the pinned v0.99.25 (re-grepped at the 2026-11-06 v0.99.21 wave → `SyncPlayModal-*.js` + `index-*.js` chunks; at the 2026-11-09 v0.99.25 re-pin the dist graph names it `socketHint-*.js` + `SyncPlayModal-*.js` + the `phlix-ui.js`/`player.js` entries; keys still typed in the bundle's `app/types.d.ts` (`wsUrl?`/`wsPath?`); re-attested at the 2026-11-10 v0.99.26 re-pin — dist names UNCHANGED (`socketHint-C0yqQROO.js` + `SyncPlayModal-hRQmGRs_.js` + both entries present), `wsUrl?`/`wsPath?` still typed in `app/types.d.ts`, and `wsUrl` re-greps 1 site in the widget entry `index-BD26Z3-N.js`; re-attested at the 2026-11-10 RT-087 pinia-4 rebuild — the widget entry re-hashes to `index-DgueOqPh.js` (pinia-4 dist relink + the RT-087 `Object.hasOwn` polyfill install; the three `@phlix/*` pins stay byte-identical, so no ui-graph mover rode this wave), `wsUrl` still exactly 1 widget site there (13 tokens, era-stable; the `.d.ts`/`.map` recursive count unchanged) + 2 tokens in `SyncPlayModal-hRQmGRs_*.js`. The host-side seam (M-TIZEN-07,
-  W-min171)
-  `src/endpointOverrides.ts` — validating `phlix.syncplayPort` /
-  `phlix.relayPort` / `phlix.relayPath` storage rows at every dial —
-  therefore does NOT retire: both of tizen's dial lanes are HOST-owned code
-  (`useSyncPlayStore.ts` `buildWsUrl` for the :8097 direct socket and
-  `hubRelay.ts` `buildHubRelayUrl` for the :8804 relay), which the bundle's
-  socket never owns, and the vocabularies differ — one `wsUrl`/`wsPath` pair
-  cannot carry tizen's split port/relay-path override set while the hub
-  origin stays slot-owned. OWED FOLLOW-UP (registered here, deliberately not
-  taken in a pin-bump lane): forward the validated overrides into the
-  `PhlixAppConfig` `wsUrl`/`wsPath` at app creation so the BUNDLE socket obeys
-  the same dial-time law the host sockets already do — behavior change, needs
-  its own measured wave.
-- **Playlist manageability gating (`canManagePlaylist`, ui v0.99.11 era,
-  `playlistPermissions.ts`).** CLOSED by this re-pin — the gate ships in the
-  pinned bytes (grep `canManagePlaylist` → 5 sites in the installed
-  `@phlix/ui` dist; `PlaylistDetailPage-*.js` + `PlaylistsPage-*.js` chunks
-  now carry it in `package/assets/`). Methodology notes: from the v0.99.14
-  re-grep the 23-site figure was a RECURSIVE dist count over `.map`/`.d.ts`
-  too — the identifier never survives in the minified `.js` bodies; at the
-  v0.99.15 re-pin (2026-11-04) that recursive count read 5 (1 `.d.ts` + 4
-  `.map` sourcesContent) purely from bundler map granularity — RE-MEASURED 5 at the v0.99.16 re-pin (2026-11-04), 5 again at the v0.99.17 re-pin, 5 again at the v0.99.19 re-pin, 5 again at the v0.99.20 re-pin and 5 again at the v0.99.21 re-pin (2026-11-06) and 5 again at the v0.99.25
-  re-pin (2026-11-09) and 5 again at the v0.99.26 re-pin (2026-11-10) — so re-attest via the shipped
-  `(shared — read-only)` picker literal — at v0.99.25 the dist graph emits a
-  STANDALONE `MediaCard-*.js` chunk carrying it again, while this widget build
-  still folds the literal into the committed `index-*.js` chunk
-  (package/assets grep → `index-BD26Z3-N.js`, re-grepped 1 site in the RT-087
-  era's `index-DgueOqPh.js`; no standalone `MediaCard-*.js`
-  in the widget graph — the .26 re-pin re-greps the literal in exactly one dist
-  `MediaCard-*.js` and exactly one widget chunk, gate proven live).
-  Row kept as the closed bookend; delete
-  it in the next touch that has other business in this file.
-- **Invite create-token DTO.** NOT lagged — the two-leg create-token invite
-  shape already ships (re-verified at the v0.99.21 re-pin (2026-11-06) — the
-  `invite-links` path plus the `invite_link_not_found` /
-  `invite_expired_or_exhausted` codes and the `redeem` leg ride the committed
-  bundle — `invite-links` greps to the `McpTokensPage-*.js` chunk, the codes
-  and `redeem` to `index-*.js`; at the 2026-11-09 v0.99.25 re-pin this
-  attribution MOVES (FACT-CHANGED): `invite-links` now greps to the dist
-  `hubHelpLinks-*.js` chunk plus entry-inline in `phlix-ui.js`, the two codes
-  to `client-*.js` + `player.js`, and `redeem` to `phlix-ui.js` — the
-  `McpTokensPage-*.js` chunk still builds but carries none of it (re-attested at the 2026-11-10 v0.99.26 re-pin: attribution UNCHANGED — `invite-links` greps to `hubHelpLinks-BNMhK6oW.js` + `phlix-ui.js`, the codes to `client-CdNyEcUJ.js` + `player.js`, `redeem` to `phlix-ui.js`; in the widget graph `redeem` still rides the entry only); the wording at v0.99.16 additionally listed
-  `index-*.js` for `invite-links`, imprecise even at those bytes — count 0 —
-  corrected from this wave's grep). Recorded so nobody re-audits
-  it twice; it re-enters the list only if the DTO moves again.
-- **Music playback state (M-TIZEN-30 probe).** ui's music player
-  (`useMusicPlayer`) keeps playing-state as PAGE-INSTANCE refs on detached
-  `new Audio()` elements, exports no store, and sets no `navigator.mediaSession`
-  for the music path — the host cannot observe "a track is playing" through any
-  legitimate seam. Tizen's `src/mediaActivity.ts` is therefore an OBSERVER-ONLY
-  decoration of the global `Audio` constructor feeding the screensaver veto.
-  **Retirement:** when ui exports music playback state (a shared store, or
-  mediaSession parity with the video path), DELETE the probe and its test +
-  this row; the probe's reappearance pin (bundle grep `new Audio` in
-  `package/assets/Music*.js`) reddens on any re-pin that moves the
-  construction site first. Re-verified at the v0.99.21 re-pin (2026-11-06): the `MusicLibraryPage-*.js` chunk still builds it (1 site) and `mediaSession`
-  still appears only in the video-path `index-*.js` chunk. Re-verified again
-  at the 2026-11-09 v0.99.25 re-pin: the construction site is still exactly 1;
-  in the dist graph it MOVES to `MusicAlbumCard-*.js` (`MusicLibraryPage-*.js`
-  carries 0 hits there — attribution FACT-CHANGED), while the widget build
-  still folds it into the committed `MusicLibraryPage-*.js` chunk
-  (package/assets grep → 1 site, `MusicLibraryPage-7wf4WY0X-*.js`); re-verified
-  again at the 2026-11-10 v0.99.26 re-pin — widget fold now
-  `MusicLibraryPage-DyAzEjsj-*.js` (content hash moved: the .26 payload touched
-  the music-page bundle; still EXACTLY 1 `new Audio` site) and the dist site
-  still `MusicAlbumCard-ujKoQiZr.js` (1), so the
-  `package/assets/Music*.js` watch glob stays green; `mediaSession` still
-  rides the video path only (dist: `player.js` + `usePlayerStore-*.js`;
-  widget: entry) — observer posture unchanged, watch pin green.
-- **Vendored `MetadataMatchModal` hand-rolled innerHTML escape (M-TIZEN-22
-  backstop).** The bundle escapes `&,"<>` per string then assigns innerHTML —
-  a hand-rolled sanitizer in frozen bytes this repo cannot edit. Carried as an
-  UPSTREAM item: replace with a text binding in @phlix/ui. Meanwhile the client
-  hardened its own boundary: `script-src 'self'` (no 'unsafe-inline') makes any
-  future escape regression non-executable inline (tests/unit/cspPolicy.test.ts). Re-verified at the v0.99.21 re-pin (2026-11-06): the pattern STILL ships
-  (grep `replace(/&/g` → `useItemInspector-*.js` chunk); re-verified again at
-  the 2026-11-09 v0.99.25 re-pin it STILL ships — at .25 dist the pattern
-  greps to `MetadataMatchModal-*.js` + `LogsPage-*.js` (the .21-era
-  `useItemInspector-*.js` dist attribution is FACT-CHANGED by bundler
-  regrouping) while the committed widget bytes still ride
-  `useItemInspector-CC5nNuXm-*.js`; re-verified again at the 2026-11-10
-  v0.99.26 re-pin — dist attribution UNCHANGED (`MetadataMatchModal-p3cAYdBc.js`
-  + `LogsPage-BeadsInZ.js` carry the pattern) and the widget bytes still ride
-  `useItemInspector-CC5nNuXm-DoFVbEpT.js` (content hash HELD through the .26
-  re-vendor; only its import-reference suffix rotated) — so the row stands and the strict CSP
-  stays load-bearing. The row retires only when a future
-  bundle loses the pattern — grep it at every re-pin.
-- **Bare token storage keys in the ui auth store (M-TIZEN-23 note).** The
-  widget's webdata (now encrypted at rest via config.xml `encryption="enable"`)
-  contains the vendored store's UNPREFIXED rows `access_token`, `refresh_token`,
-  `user` beside this app's namespaced `phlix.*` keys. Harmless under the
-  per-app-id sandbox, but they break the namespace convention every other key
-  keeps, and renaming them is a STORE-LEVEL migration only ui can make.
-  Carried upstream: prefix (or consolidate) the auth store's storage keys;
-  re-verified at the v0.99.21 re-pin (2026-11-06): the bare literals still ship in the committed bundle (grep `"access_token"` → `index-*.js` chunk,
-  hoisted as `var Xr="access_token"` at the v0.99.21 build — `var Zr=` across the v0.99.15, v0.99.16, v0.99.17, v0.99.19 and v0.99.20 builds — `var Hr=` at v0.99.14; re-verified again at the
-  2026-11-09 v0.99.25 re-pin the bare literals STILL ship: the widget bytes
-  hoist `var Pi="access_token"` in the committed `index-*.js` chunk, and the
-  .25 dist graph carries `var M = "access_token"` (`client-*.js`) plus
-  `var yt = "access_token"` (`player.js`); re-verified again at the 2026-11-10
-  v0.99.26 re-pin the bare literals STILL ship: the widget bytes hoist
-  `var Ni="access_token"` in the committed `index-*.js` chunk (the .25-era `Pi`
-  name rotated with the minifier), and the .26 dist graph carries
-  `var k = "access_token"` (`client-*.js`) plus `var vt = "access_token"`
-  (`player.js`); re-verified again at the 2026-11-10 RT-087 pinia-4 rebuild:
-  the widget bytes hoist `var Ri="access_token"` in the committed `index-*.js`
-  chunk (the .26-era `Ni` name rotated with the minifier on the pinia-4 relink;
-  the `@phlix/*` trees stayed byte-identical this wave, so the `client-*.js`
-  `var k` / `player.js` `var vt` aliases hold unrotated);
-  the hoist NAME is minifier churn, grep the LITERAL, not a
-  `setItem('access_token` spelling, which minification never emits).
+| # | Ledger item | State at the v1.0.3 pin (one claim) | Retirement / trigger |
+|---|---|---|---|
+| 1 | SyncPlay socket hint seam (`wsUrl` / `wsPath`) — M-TIZEN-07 / W-min171 | The seam SHIPS in the pinned bytes, but the host seam does NOT retire: both of tizen's dial lanes are host-owned code (`useSyncPlayStore.ts` `buildWsUrl` for the :8097 direct socket, `hubRelay.ts` `buildHubRelayUrl` for the :8804 relay, each validated at every dial by `src/endpointOverrides.ts` over the `phlix.syncplayPort` / `phlix.relayPort` / `phlix.relayPath` storage rows), and one `wsUrl`/`wsPath` pair cannot carry tizen's split port/relay-path override set while the hub origin stays slot-owned. | OWED FOLLOW-UP (registered here, deliberately not taken in a pin-bump lane): forward the validated overrides into the `PhlixAppConfig` `wsUrl`/`wsPath` at app creation so the BUNDLE socket obeys the same dial-time law the host sockets already do — behavior change, needs its own measured wave. |
+| 2 | Invite create-token DTO | NOT lagged — the two-leg create-token shape rides the committed bytes: `invite-links` in `hubHelpLinks-BNMhK6oW-*`, `redeem` entry-only. | Re-enters the list only if the DTO moves again. |
+| 3 | Music playback state — M-TIZEN-30 probe | STILL NEEDED — ui's music player (`useMusicPlayer`) keeps playing-state as PAGE-INSTANCE refs on detached `new Audio()` elements, exports no store, and sets no `navigator.mediaSession` for the music path, so `src/mediaActivity.ts` stays an OBSERVER-ONLY decoration of the global `Audio` constructor feeding the screensaver veto. | When ui exports music playback state (a shared store, or mediaSession parity with the video path), DELETE the probe, its test, and this row. Watch pin: grep `new Audio` in `package/assets/Music*.js` = exactly 1 (re-attested at v1.0.3 on the standalone `MusicAlbumCard-*` chunk — the site's movement history is in the appendix). |
+| 4 | Vendored `MetadataMatchModal` hand-rolled innerHTML escape — M-TIZEN-22 backstop | STILL SHIPS at v1.0.3 (carriers above): the bundle escapes `&,"<>` per string then assigns innerHTML — a hand-rolled sanitizer in frozen bytes this repo cannot edit. | Carried UPSTREAM: replace with a text binding in @phlix/ui. The row retires only when a future bundle loses the pattern — grep it at every re-pin. Meanwhile the client hardened its own boundary: `script-src 'self'` (no 'unsafe-inline') makes any future escape regression non-executable inline (`tests/unit/cspPolicy.test.ts`). |
+| 5 | Bare token storage keys in the ui auth store — M-TIZEN-23 note | STILL SHIPS at v1.0.3 — the widget's webdata contains the vendored store's UNPREFIXED rows `access_token`, `refresh_token`, `user` beside this app's namespaced `phlix.*` keys. | Carried UPSTREAM: prefixing/consolidating is a STORE-LEVEL migration only ui can make. Harmless under the per-app-id sandbox (webdata is encrypted at rest via config.xml `encryption="enable"`), but it breaks the namespace convention every other key keeps. |
+| 6 | Quality-menu DOM-click driver — R-006 (routed, added 2026-12-03) | The wrapper opens/closes the ui `QualityMenu` by DOM-clicking `.quality-menu .phlix-select__trigger` (`src/tizenBridge.ts` `createDomQualityMenu`) because @phlix/ui exports no programmatic open/close seam for it. | UPSTREAM ASK: a programmatic quality-menu open/close seam in @phlix/ui retires the DOM-click driver — delete driver, test and this row when it ships. |
+
+*(The playlist-gating closed bookend row was deleted at this touch per its own
+standing instruction — "delete it in the next touch that has other business in
+this file". Its full record, including the recursive-count methodology, moved
+to the appendix row marked BOOKEND.)*
 
 ## The law
 
@@ -186,3 +64,17 @@ carrier bytes):
 3. **When `@phlix/ui` exports a surface this repo has ported, the port must
    retire** in favor of the export (that is the whole point of pinning tags).
    A retired port is deleted, and its ledger row says so with the sha.
+
+## Appendix — Re-anchor log (history verbatim; facts govern, hashes are pointers)
+
+| Wave | What was re-verified / what moved |
+|---|---|
+| v0.99.21 re-pin (2026-11-06) | wsUrl re-grepped → `SyncPlayModal-*.js` + `index-*.js` chunks. Invite shape re-verified: `invite-links` path plus `invite_link_not_found` / `invite_expired_or_exhausted` codes and the `redeem` leg ride the committed bundle — `invite-links` grepped to the `McpTokensPage-*.js` chunk, codes + `redeem` to `index-*.js` (the v0.99.16-era wording had listed `index-*.js` for `invite-links`, imprecise even at those bytes — count 0 — corrected from this wave's grep). Music: `new Audio` still 1 site, `MusicLibraryPage-*.js` widget fold; `mediaSession` still only in the video-path `index-*.js`. Escape: pattern STILL ships, `replace(/&/g` → `useItemInspector-*.js`. Bare keys: `access_token` literals still ship in the committed bundle (hoisted `var Xr="access_token"` at the v0.99.21 build; `var Zr=` across the v0.99.15/.16/.17/.19/.20 builds; `var Hr=` at .14). |
+| Pins crossed .21→.26 (context) | The .22 perf release (ambient-canvas fps cure); the .23 syncplay-pin erratum cycle (v0.99.23 landed red-CI riding #v0.1.8; erratum `1a9f5472` reverted the ride — a truthful orphan, NEVER pin it — and .24 re-cut clean); the .23–.25 feature set (login guidance, anchor music nav, catalog-rails i18n, color-mix theming, stacked-overlay focus routing, SyncPlay reconnect park ladder); the .26 auth wave (cookie token custody seam, 401 single-flight refresh, pinia peer widening, PageHint root-barrel export — no port-surface moves). |
+| v0.99.25 re-pin (2026-11-09) | Dist graph names `socketHint-*.js` + `SyncPlayModal-*.js` + the `phlix-ui.js`/`player.js` entries; `wsUrl?`/`wsPath?` still typed in the bundle's `app/types.d.ts`. Invite attribution MOVED (FACT-CHANGED): `invite-links` now greps to the dist `hubHelpLinks-*.js` chunk plus entry-inline in `phlix-ui.js`, the two codes to `client-*.js` + `player.js`, `redeem` to `phlix-ui.js`; the `McpTokensPage-*.js` chunk still builds but carries none of it. Music: construction site still exactly 1; dist-side it MOVES to `MusicAlbumCard-*.js` (`MusicLibraryPage-*.js` carries 0 hits there — FACT-CHANGED) while the widget build still folds it into `MusicLibraryPage-7wf4WY0X-*.js` (1 site). Escape: pattern still ships; dist-side the pattern greps to `MetadataMatchModal-*.js` + `LogsPage-*.js` (bundler regrouping FACT-CHANGES the .21-era `useItemInspector-*.js` dist attribution) while the committed widget bytes still ride `useItemInspector-CC5nNuXm-*.js`. Bare keys: widget bytes hoist `var Pi="access_token"`; .25 dist carries `var M` (`client-*.js`) + `var yt` (`player.js`). |
+| v0.99.26 re-pin (2026-11-10) | Every row re-attested FACT-UNCHANGED — the three .25-era chunk-ATTRIBUTION corrections (invite DTO, hand-rolled escape, picker-literal) all STAND, with widget-side renames only: 31 of 39 asset files renaming; the eight byte-stable were the episode-order/hls/recommendations/useMediaItemCache chunks + three fonts + the entry stylesheet `index-BVpuTFMB.css` (the .26 payload moves zero CSS); the player carrier `PlayerPage-Bp-fkb06-*` → `PlayerPage-5onGq7ES-*` (matching the .26 release register: that pair ROTATED at `8852c14a`, ui dist hash `708772c4…`); the widget entry chunk re-anchored to `index-BD26Z3-N.js` (this doc's previous cite `index-D1c6SPMk.js` was one era stale — the RT-106 landing had moved it via `index-CEKJyz_J.js`); the `playlist_url`/`_master.m3u8` signed-URL cure law re-greps live on the new carrier bytes. Dist names UNCHANGED for wsUrl (`socketHint-C0yqQROO.js` + `SyncPlayModal-hRQmGRs_.js` + both entries), `wsUrl` re-greps 1 site in the widget entry; invite unchanged (`hubHelpLinks-BNMhK6oW.js` + `phlix-ui.js`; codes `client-CdNyEcUJ.js` + `player.js`). Escape carriers unchanged dist-side (`MetadataMatchModal-p3cAYdBc.js` + `LogsPage-BeadsInZ.js`); widget bytes still `useItemInspector-CC5nNuXm-DoFVbEpT.js` — content hash HELD through the .26 re-vendor, only its import-reference suffix rotated. Music: widget fold now `MusicLibraryPage-DyAzEjsj-*.js` (content hash moved — the .26 payload touched the music-page bundle; still EXACTLY 1 `new Audio` site); dist site still `MusicAlbumCard-ujKoQiZr.js` (1); `mediaSession` still rides the video path only (dist: `player.js` + `usePlayerStore-*.js`; widget: entry) — observer posture unchanged, watch pin green. Bare keys: widget hoist `var Ni="access_token"` (the .25-era `Pi` name rotated with the minifier); .26 dist carries `var k` (`client-*.js`) + `var vt` (`player.js`). Law recorded here: the hoist NAME is minifier churn — grep the LITERAL. |
+| RT-087 pinia-4 rebuild (2026-11-10) | The widget entry re-hashes to `index-DgueOqPh.js` (pinia-4 dist relink + the RT-087 `Object.hasOwn` polyfill install; the three `@phlix/*` pins stay byte-identical, so no ui-graph mover rode this wave). `wsUrl` still exactly 1 widget site there (13 tokens, era-stable; the `.d.ts`/`.map` recursive count unchanged) + 2 tokens in `SyncPlayModal-hRQmGRs_*.js`. Bare-key hoist rotates again: `var Ri="access_token"` (the .26-era `Ni` name rotated with the minifier on the pinia-4 relink; the `client-*.js` `var k` / `player.js` `var vt` aliases hold unrotated because the `@phlix/*` trees stayed byte-identical this wave). |
+| BOOKEND — playlist manageability gating (`canManagePlaylist`, ui v0.99.11 era, `playlistPermissions.ts`) — CLOSED at the .21 wave, full record, row deleted here 2026-12-03 | The gate shipped in the pinned bytes (grep `canManagePlaylist` → 5 sites in the installed `@phlix/ui` dist; `PlaylistDetailPage-*.js` + `PlaylistsPage-*.js` carried it in `package/assets/`). Methodology preserved: from the v0.99.14 re-grep the "23-site" figure was a RECURSIVE dist count over `.map`/`.d.ts` — the identifier never survives in minified `.js` bodies; at the v0.99.15 re-pin (2026-11-04) that recursive count read 5 (1 `.d.ts` + 4 `.map` sourcesContent) purely from bundler map granularity — RE-MEASURED 5 at .16, .17, .19, .20, .21, .25 and .26. The attestation therefore rode the shipped `(shared — read-only)` picker literal: at .25 the dist graph emitted a STANDALONE `MediaCard-*.js` chunk carrying it while the widget build folded the literal into the committed entry chunk (package/assets grep → `index-BD26Z3-N.js`; 1 site re-grepped in the RT-087 era's `index-DgueOqPh.js`; no standalone `MediaCard-*.js` in the widget graph then); at the .26 re-pin the literal re-grepped in exactly one dist `MediaCard-*.js` and exactly one widget chunk — gate proven live. Kept as the closed bookend with its own deletion instruction, exercised at this touch: at the v1.0.3 re-anchor the widget `.js` bytes no longer carry the picker literal as a greppable string (only unrelated `read-only` prose in help/messages chunks) — bundler regrouping of a ui-internal gate this repo never owned. Bookend deleted. |
+| TIZ-S22 final widget re-vendor (2026-11-12, v0.99.27 pin) | `package/` regenerated from the final `src/` (TIZ-S21 lazy route components + lazy locale bundles landed). Every chunk NAME cited by the historical rows above (the .26-era `index-BD26Z3-N.js`, `index-DgueOqPh.js`, `index-CEKJyz_J.js`, `index-D1c6SPMk.js`, `PlayerPage-5onGq7ES-*`, `MusicLibraryPage-DyAzEjsj-*`, `index-BVpuTFMB.css`, …) declared a SUPERSEDED anchor, no longer in `package/assets/` — read the facts, not the hashes. Carriers re-grepped then: widget entry `index-DLZJSzc2.js` (+ entry stylesheet `index-BlbRqpum.css`; lazy host pages now emit their own sidecar `.css`); `wsUrl` greps `socketHint-C0yqQROO-*`, `SyncPlayModal-ClJp4uF_-*` and the entry (1 widget-entry site); `invite-links` greps `hubHelpLinks-BNMhK6oW-*`; `redeem` rides the entry only; `playlist_url` rides `PlayerPage-CHLjXsKa-*`; `mediaSession` rides `usePlayerStore-BpohCwDP-*`; the music carrier is `MusicLibraryPage-nFxBYf88-*` (album card in `MusicAlbumCard-D5Sictor-*`). |
+| v0.99.28 era → v1.0.0–v1.0.3 | No exported-surface change touched any ledger row across these pins (stamp-era waves for this ledger). The runtime-floor side recorded the `color-mix()` 49→51 move (ui `b1e9d07`) and the Error-cause 2-site re-adjudication (ui `c51b20e`) — see the floor doc's Appendix A. |
+| S-tizen-06 re-anchor (2026-12-03, #v1.0.3 pin, master `dc6f401`) | Current carriers re-grepped (block above the state table): entry `index-BbqAfOpJ.js` + entry CSS `index-iMM2uDR9.css`; `SyncPlayModal` rotated `ClJp4uF_` → `CTCQA-m5` while the stable ui-hash pairs held (`socketHint-C0yqQROO`, `hubHelpLinks-BNMhK6oW`); `playlist_url` → `PlayerPage-fiqoanRk-B1nzC01N.js`; `mediaSession` → `usePlayerStore-DWLuFZi5-BSAiJUMb.js`. FACT-CHANGED this wave: the music `new Audio` site now rides the standalone `MusicAlbumCard-CCO4Db5b-*.js` widget chunk (EXACTLY 1; `MusicLibraryPage-BUmS__tg-*.js` carries 0) — the widget build has regrouped the way the dist graph has since .25, and the `package/assets/Music*.js` watch glob stays green; the escape pattern's widget bytes moved to `MetadataMatchModal-wBigBGTX-C1QdPXWT.js` + `LogsPage-CjZsYSD9-DDaReQyf.js` (`useItemInspector-DhvJunI8-*` still builds without it). Bare `access_token` literal confirmed still shipping (var-name grep refused per the LITERAL law; four chunks hit). Rows 1–5 re-attested at v1.0.3; row 6 (R-006 quality-menu DOM-click upstream ask) added; playlist bookend deleted. |
