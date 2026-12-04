@@ -1423,3 +1423,193 @@ describe('reconcileHostCredentialRows (logout orphan JWT)', () => {
     }
   });
 });
+
+// ── S-tizen-38 (phlix-tizen-048) — shared-TV belt: idle session age cap ─────
+// The wrapper-side defense against an abandoned install keeping its bearer
+// forever: a boot that finds `phlix.lastActiveAt` older than the cap clears
+// the custody set BEFORE the sealed bundle can hydrate it. Law + honest scope
+// (boot-anchored, fail-open rollout) are documented on enforceIdleSessionCap
+// in src/main.ts; these tests pin each arm.
+describe('enforceIdleSessionCap (shared-TV idle re-auth belt, phlix-tizen-048)', () => {
+  function fakeStorage(initial: Record<string, string> = {}) {
+    const map = new Map<string, string>(Object.entries(initial));
+    const removed: string[] = [];
+    return {
+      removed,
+      storage: {
+        getItem: (key: string) => map.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          map.set(key, value);
+        },
+        removeItem: (key: string) => {
+          map.delete(key);
+          removed.push(key);
+        },
+      },
+    };
+  }
+
+  // Seed shape for every expired case: a full signed-in TV, last seen past the cap.
+  const LIVE = {
+    access_token: 'old-bearer',
+    refresh_token: 'old-refresh',
+    user: '{"id":"u-1"}',
+    'phlix.hubAccessToken': 'old-hub-jwt',
+  };
+
+  beforeEach(() => {
+    // Same harness the boot describe uses (:176) — the two boot-integration
+    // tests below rely on every sealed-app seam being mocked; the unit tests
+    // merely tolerate it (cached-module imports fire no implicit boot).
+    vi.resetModules();
+    createPhlixApp.mockClear().mockReturnValue(fakeApp);
+    mountSpy.mockClear();
+    secondMount.mockClear();
+    secondUse.mockClear().mockReturnValue(secondApp);
+    resolveHubRelayConfigMock.mockClear().mockReturnValue(null);
+    openHubRelayConnectionMock.mockClear();
+    localStorageTokenStoreMock.mockClear();
+    closeHubRelayConnectionMock.mockClear();
+    watchMock.mockClear().mockReturnValue(() => {});
+    fakeAuth.isLoggedIn = false;
+    fakeAuth.user = null;
+    probeServerMock.mockReset().mockImplementation(async () => true);
+    routerBeforeEach.mockClear().mockReturnValue(routerUnregister);
+    vi.unstubAllEnvs();
+    globalThis.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('expired stamp clears the FULL custody set — ui trio + host hub JWT — and re-stamps the anchor', async () => {
+    const { enforceIdleSessionCap, LAST_ACTIVE_AT_KEY, IDLE_REAUTH_MAX_AGE_MS } = await import('@/main');
+    const now = 1_800_000_000_000;
+    const h = fakeStorage({
+      [LAST_ACTIVE_AT_KEY]: String(now - IDLE_REAUTH_MAX_AGE_MS - 1),
+      ...LIVE,
+      'phlix.serverUrl': 'http://s:8096',
+      'phlix.deviceId': 'tv-1',
+    });
+    expect(enforceIdleSessionCap(h.storage, now)).toBe(true);
+    expect(h.removed).toEqual(['access_token', 'refresh_token', 'user', 'phlix.hubAccessToken']);
+    expect(h.storage.getItem(LAST_ACTIVE_AT_KEY)).toBe(String(now));
+    // M-TIZEN-37 preference law: connection prefs SURVIVE the belt.
+    expect(h.storage.getItem('phlix.serverUrl')).toBe('http://s:8096');
+    expect(h.storage.getItem('phlix.deviceId')).toBe('tv-1');
+  });
+
+  it('within-cap boot keeps the session and just advances the anchor', async () => {
+    const { enforceIdleSessionCap, LAST_ACTIVE_AT_KEY, IDLE_REAUTH_MAX_AGE_MS } = await import('@/main');
+    const now = 1_800_000_000_000;
+    const h = fakeStorage({ [LAST_ACTIVE_AT_KEY]: String(now - IDLE_REAUTH_MAX_AGE_MS + 1), ...LIVE });
+    expect(enforceIdleSessionCap(h.storage, now)).toBe(false);
+    expect(h.removed).toEqual([]);
+    expect(h.storage.getItem('access_token')).toBe('old-bearer');
+    expect(h.storage.getItem(LAST_ACTIVE_AT_KEY)).toBe(String(now));
+  });
+
+  it('boundary: age EXACTLY the cap keeps — strict `>` semantics, pinned', async () => {
+    const { enforceIdleSessionCap, LAST_ACTIVE_AT_KEY, IDLE_REAUTH_MAX_AGE_MS } = await import('@/main');
+    const now = 1_800_000_000_000;
+    const h = fakeStorage({ [LAST_ACTIVE_AT_KEY]: String(now - IDLE_REAUTH_MAX_AGE_MS), ...LIVE });
+    expect(enforceIdleSessionCap(h.storage, now)).toBe(false);
+    expect(h.removed).toEqual([]);
+    expect(h.storage.getItem('access_token')).toBe('old-bearer');
+  });
+
+  it('no stamp / empty / malformed stamps FAIL OPEN: keep the session, initialize the anchor (rollout law)', async () => {
+    const { enforceIdleSessionCap, LAST_ACTIVE_AT_KEY, IDLE_REAUTH_MAX_AGE_MS } = await import('@/main');
+    const now = 1_800_000_000_000;
+    // Pre-belt install on upgrade day: custody must NOT be revoked blind.
+    for (const seed of [{ ...LIVE }, { ...LIVE, [LAST_ACTIVE_AT_KEY]: '' }, { ...LIVE, [LAST_ACTIVE_AT_KEY]: 'garbage' }]) {
+      const h = fakeStorage(seed);
+      expect(enforceIdleSessionCap(h.storage, now), JSON.stringify(seed)).toBe(false);
+      expect(h.removed, JSON.stringify(seed)).toEqual([]);
+      expect(h.storage.getItem(LAST_ACTIVE_AT_KEY)).toBe(String(now));
+    }
+    // Clock skew: a FUTURE stamp is young (now - last <= 0), never expired.
+    const h = fakeStorage({ [LAST_ACTIVE_AT_KEY]: String(now + IDLE_REAUTH_MAX_AGE_MS), ...LIVE });
+    expect(enforceIdleSessionCap(h.storage, now)).toBe(false);
+    expect(h.removed).toEqual([]);
+    expect(h.storage.getItem('access_token')).toBe('old-bearer');
+  });
+
+  it('the clearing path discloses with a console.warn; keeping paths are silent', async () => {
+    const { enforceIdleSessionCap, LAST_ACTIVE_AT_KEY, IDLE_REAUTH_MAX_AGE_MS } = await import('@/main');
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const now = 1_800_000_000_000;
+    enforceIdleSessionCap(fakeStorage({ [LAST_ACTIVE_AT_KEY]: String(now - IDLE_REAUTH_MAX_AGE_MS - 1), ...LIVE }).storage, now);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    warnSpy.mockClear();
+    enforceIdleSessionCap(fakeStorage({ [LAST_ACTIVE_AT_KEY]: String(now - 1000), ...LIVE }).storage, now);
+    enforceIdleSessionCap(fakeStorage({ ...LIVE }).storage, now);
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  it('boot() integration: an over-idle install is signed out before the sealed bundle hydrates — and still mounts the connect surface', async () => {
+    vi.resetModules();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      globalThis.localStorage.setItem('phlix.serverUrl', 'http://my-tv:8096');
+      globalThis.localStorage.setItem('phlix.deviceId', 'tizen-fixed');
+      const { LAST_ACTIVE_AT_KEY, IDLE_REAUTH_MAX_AGE_MS } = await import('@/main');
+      // Re-read constants before seeding (module just evaluated; boot already
+      // ran once WITHOUT a stamp → fail-open stamped; now age the anchor past
+      // the cap synthetically and boot again for the clearing leg).
+      globalThis.localStorage.setItem(LAST_ACTIVE_AT_KEY, String(Date.now() - IDLE_REAUTH_MAX_AGE_MS - 5_000));
+      globalThis.localStorage.setItem('access_token', 'idle-bearer');
+      globalThis.localStorage.setItem('refresh_token', 'idle-refresh');
+      globalThis.localStorage.setItem('user', '{"id":"u-1"}');
+      globalThis.localStorage.setItem('phlix.hubAccessToken', 'idle-hub-jwt');
+      warnSpy.mockClear(); // only the explicit boot below must disclose
+      const mod = await import('@/main');
+      await mod.boot();
+      expect(globalThis.localStorage.getItem('access_token')).toBeNull();
+      expect(globalThis.localStorage.getItem('refresh_token')).toBeNull();
+      expect(globalThis.localStorage.getItem('user')).toBeNull();
+      expect(globalThis.localStorage.getItem('phlix.hubAccessToken')).toBeNull();
+      // Preferences are kept — the belt re-auths, it does not unpair.
+      expect(globalThis.localStorage.getItem('phlix.serverUrl')).toBe('http://my-tv:8096');
+      const anchor = Number(globalThis.localStorage.getItem(LAST_ACTIVE_AT_KEY));
+      expect(Number.isFinite(anchor)).toBe(true);
+      expect(Math.abs(anchor - Date.now())).toBeLessThan(60_000);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      // The bundle still boots — the sealed store simply finds no rows.
+      expect(createPhlixApp).toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('boot() integration: the daily driver keeps its session — rows survive boot, anchor advances, zero disclosure', async () => {
+    vi.resetModules();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      globalThis.localStorage.setItem('phlix.serverUrl', 'http://my-tv:8096');
+      globalThis.localStorage.setItem('phlix.deviceId', 'tizen-fixed');
+      const { LAST_ACTIVE_AT_KEY } = await import('@/main');
+      // Implicit module boot stamped the anchor fresh; simulate yesterday's launch
+      // INSIDE the cap, then boot again.
+      globalThis.localStorage.setItem(LAST_ACTIVE_AT_KEY, String(Date.now() - 24 * 60 * 60 * 1000));
+      globalThis.localStorage.setItem('access_token', 'live-bearer');
+      globalThis.localStorage.setItem('refresh_token', 'live-refresh');
+      globalThis.localStorage.setItem('user', '{"id":"u-1"}');
+      globalThis.localStorage.setItem('phlix.hubAccessToken', 'live-hub-jwt');
+      warnSpy.mockClear();
+      const mod = await import('@/main');
+      await mod.boot();
+      expect(globalThis.localStorage.getItem('access_token')).toBe('live-bearer');
+      expect(globalThis.localStorage.getItem('refresh_token')).toBe('live-refresh');
+      expect(globalThis.localStorage.getItem('user')).toBe('{"id":"u-1"}');
+      expect(globalThis.localStorage.getItem('phlix.hubAccessToken')).toBe('live-hub-jwt');
+      expect(Number(globalThis.localStorage.getItem(LAST_ACTIVE_AT_KEY))).toBeGreaterThan(Date.now() - 60_000);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+});

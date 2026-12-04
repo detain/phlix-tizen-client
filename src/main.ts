@@ -255,6 +255,75 @@ export function reconcileHostCredentialRows(storage: StorageLike): boolean {
   return true;
 }
 
+/** Anchor row: epoch-ms of the last boot. Written on EVERY boot, read first. */
+export const LAST_ACTIVE_AT_KEY = 'phlix.lastActiveAt';
+/** Idle age past which a boot signs the TV out. Blunt belt number: 30 days. */
+export const IDLE_REAUTH_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * S-tizen-38 (phlix-tizen-048): the shared-TV belt — an idle-session age cap.
+ *
+ * THE RISK: token custody in localStorage is an owner-ratified decision (the
+ * finding re-acknowledges D6c, it does not re-litigate it), but the bearer has
+ * no client-side TTL: a TV that once signed in stays signed in forever, so on
+ * the shared devices the finding names (dorm common rooms, family TV, pub or
+ * rental sets) the next person's session is the previous person's account. The
+ * sealed bundle owns the sign-in UI, so the wrapper cannot PROMPT — but it can
+ * refuse to hand the bundle an over-idle session at all: the rows are cleared
+ * before createPhlixApp hydrates anything, and the connect/login surface
+ * appears as the natural consequence (a forced re-auth with no new UI).
+ *
+ * THE MECHANISM: every boot re-stamps `phlix.lastActiveAt` — the launch IS the
+ * interaction signal the wrapper can observe — and a boot that finds the stamp
+ * older than IDLE_REAUTH_MAX_AGE_MS clears the full custody set: the sealed
+ * store's own three rows (`access_token`, `refresh_token`, `user`, the literal
+ * trio M-TIZEN-37 pins to LocalStorageTokenStore.clear()) PLUS the host
+ * credential `phlix.hubAccessToken` (the wrapper-owned relay JWT — leaving it
+ * behind would recreate exactly the orphan-credential state S-tizen-03
+ * reconciles). Connection PREFERENCES (`phlix.serverUrl`, `phlix.hubUrl`,
+ * `phlix.hubServerId`, `phlix.deviceId`) are KEPT under the same documented
+ * M-TIZEN-37 law: re-pairing convenience is their purpose; none is a secret.
+ *
+ * HONEST SCOPE: the cap measures time since the LAST BOOT, not since the last
+ * button press — a TV left powered-on keeps its session (the person is
+ * present), and the belt targets the powered-off/forgotten install, the case
+ * where custody actually rots. The mid-session leg of the same defense is the
+ * identity watch shipped with S-tizen-03; stamping on in-bundle activity would
+ * need a seam that does not exist. A 30-day cap never touches a weekly user
+ * and kills a forgotten TV within a month.
+ *
+ * ROLLOUT / DAMAGE POSTURE:
+ *  - Missing, empty, or non-numeric stamp → NOT expired: keep the session and
+ *    re-stamp. Pre-belt installs cannot know their idle age, and the belt must
+ *    not sign out live sessions on upgrade day — the cap starts measuring at
+ *    the first belt-aware boot. (Clock-skew safe by the same arithmetic: a
+ *    future stamp yields now - last <= 0, never over the cap.)
+ *  - Boundary: age must EXCEED the cap to clear (strict `>`); exactly-cap keeps.
+ *  - Disclosure: one console.warn on the clearing path — a deliberate sign-out
+ *    is exactly the event the estate's error-visibility law refuses to leave
+ *    silent; support needs the TV to say why it forgot the account.
+ *
+ * Returns true when this boot cleared an over-idle session.
+ */
+export function enforceIdleSessionCap(
+  storage: StorageLike,
+  now: number = Date.now(),
+  maxAgeMs: number = IDLE_REAUTH_MAX_AGE_MS,
+): boolean {
+  const raw = storage.getItem(LAST_ACTIVE_AT_KEY);
+  const last = raw ? Number(raw) : NaN;
+  const expired = Number.isFinite(last) && now - last > maxAgeMs;
+  if (expired) {
+    storage.removeItem('access_token');
+    storage.removeItem('refresh_token');
+    storage.removeItem('user');
+    storage.removeItem(HUB_ACCESS_TOKEN_KEY);
+    console.warn('[phlix] session idle past the shared-TV cap — signed out; re-authenticate to continue.');
+  }
+  storage.setItem(LAST_ACTIVE_AT_KEY, String(now));
+  return expired;
+}
+
 /** How many PRIOR captured failures the boot-failure screen quotes. */
 const BOOT_FAILURE_TAIL_COUNT = 3;
 
@@ -468,6 +537,13 @@ export async function boot(fetchImpl?: typeof fetch): Promise<void> {
   // hub-relay wiring reads the slot, so a signed-out boot never dials with a
   // stale hub JWT. Reconcile, not clear-everything: prefs are user state.
   reconcileHostCredentialRows(storage);
+
+  // S-tizen-38 (phlix-tizen-048): the shared-TV belt — an over-idle session
+  // (last boot older than IDLE_REAUTH_MAX_AGE_MS) is cleared HERE, before the
+  // sealed bundle can hydrate it, and the age anchor re-stamps every launch.
+  // Order vs reconcile above is immaterial: the cap clears `phlix.hubAccessToken`
+  // itself, so a cap-cleared session leaves no orphan for the next boot.
+  enforceIdleSessionCap(storage);
 
   // Error-visibility brief — window-level uncaught-error + unhandled-rejection
   // capture is installed FIRST, before anything else can throw, and persists to
