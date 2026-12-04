@@ -68,6 +68,7 @@ const boot = {
 
 const hub = {
   pausedNotice: 'ハブへの接続は一時停止中です — アプリを再度開くと再開されます。',
+  unresolvedNotice: '{title} を再生できませんでした — 現在この作品はご利用いただけません。',
 };
 
 const chapters = {

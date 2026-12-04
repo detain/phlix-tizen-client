@@ -528,10 +528,19 @@ function wireHubRelayConsumer(
         return null; // unresolved — the command stays in the store slot
       }
     },
-    // No onUnresolved surface today: the command stays in the store's
-    // `pendingPlayMedia` slot (never silently dropped) and the NEXT frame
-    // replaces it — the honest refusal path keeps working. A future hub-mode
-    // session UI can read the slot or wire this callback.
+    // phlix-tizen-058 — the refusal now HAS a user surface: the same S510
+    // notice lane one tick below (the UI toast store — app-level messages ride
+    // it by documented doctrine; the D-pad `useActionToastStore` echo lane
+    // must not). One auto-dismissing, non-modal warning per failed
+    // "play X NOW" command, naming the title the voice asked for. The slot
+    // itself stays filled for the bounded pick-up window and is drained
+    // silently on expiry (`PENDING_PLAY_SLOT_TTL_MS`, syncplayDispatch.ts) —
+    // this notice is the single disclosure, never a second one on expiry.
+    onUnresolved: ({ title }) => {
+      toast.warning(tTizen('hub.unresolvedNotice', { title }), {
+        duration: 6000,
+      });
+    },
   });
 
   let torn = false;

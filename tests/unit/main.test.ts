@@ -620,6 +620,42 @@ describe('boot (Tizen renderer entry)', () => {
     expect(toastWarning).toHaveBeenCalledTimes(2);
   });
 
+  it('phlix-tizen-058: wires onUnresolved to the S510 notice lane — one auto-dismissing warning naming the title', async () => {
+    const resolved = {
+      serverId: 'srv-abc123',
+      hubBaseUrl: 'http://hub-tv:8800',
+      tokenProvider: () => 'relay-tok'
+    };
+    resolveHubRelayConfigMock.mockReturnValue(resolved);
+
+    const mod = await import('@/main');
+    await mod.boot();
+
+    // The refusal lane is no longer unwired: the dispatcher receives an
+    // onUnresolved callback (finding phlix-tizen-058: the slot pin without a
+    // user surface was the defect).
+    expect(wirePendingPlayMediaDispatcherMock).toHaveBeenCalledWith(
+      fakeSyncPlayStore,
+      expect.objectContaining({ onUnresolved: expect.any(Function) })
+    );
+    const dispatchDeps = wirePendingPlayMediaDispatcherMock.mock.calls.at(-1)![1] as {
+      onUnresolved: (command: { title: string }) => void;
+    };
+
+    // Driving the real callback: the S510 lane carries it — the UI toast
+    // store, one non-modal auto-dismissing warning, the tizen-catalog EN
+    // bytes rendered with the refused title interpolated.
+    dispatchDeps.onUnresolved({ title: 'Inception' });
+    expect(toastWarning).toHaveBeenCalledTimes(1);
+    expect(toastWarning.mock.calls[0][0]).toBe(
+      'Couldn\u2019t start Inception \u2014 it isn\u2019t available right now.'
+    );
+    expect(toastWarning.mock.calls[0][1]).toEqual(expect.objectContaining({ duration: 6000 }));
+    // Never a modal, never the D-pad echo lane: dismiss/WARN carry the toast
+    // store's own lifecycle only (the dispatcher drains the slot on TTL).
+    expect(toastWarning.mock.calls.length).toBe(1);
+  });
+
   it('S298: opens NOTHING when no hub context resolves (honest no-app-open state)', async () => {
     resolveHubRelayConfigMock.mockReturnValue(null);
 

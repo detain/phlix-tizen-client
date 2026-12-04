@@ -82,6 +82,9 @@ const boot = {
 
 const hub = {
   pausedNotice: 'Hub connection paused — it resumes when you open the app again.',
+  // phlix-tizen-058: a hub/voice “play X” the resolver could not load. One
+  // auto-dismissing notice (S510 lane), naming the title that was asked for.
+  unresolvedNotice: 'Couldn’t start {title} — it isn’t available right now.',
 } satisfies Record<string, string>;
 
 const chapters = {

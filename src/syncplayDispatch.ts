@@ -16,9 +16,13 @@
  * - With a working `resolveMedia`, the id resolves to a `MediaItem`,
  *   `player.setCurrent()` loads it, `player.play()` starts it, and the store
  *   slot is consumed (cleared so a later session update cannot re-trigger).
- * - Resolution failure or a `null` item is NOT consumed: the command stays in
- *   the store slot and `onUnresolved` is called so the host can surface or
- *   route it (mirrors the ui's `pending-media` event fallback).
+ * - Resolution failure or a `null` item is NOT consumed immediately: the
+ *   command stays in the store slot and `onUnresolved` is called so the host
+ *   surfaces it (mirrors the ui's `pending-media` event fallback). The hold is
+ *   BOUNDED, not permanent (phlix-tizen-058): after
+ *   {@link PENDING_PLAY_SLOT_TTL_MS} the wiring drains THAT command from the
+ *   slot silently — the notice already fired at refusal time, and a dead title
+ *   must never pin the slot forever as a fake "pending play".
  * - A NEWER command may replace the one being resolved (the hub can push
  *   again while a slow resolution is in flight); the stale-resolution guard
  *   drops the result so the wrong title is never loaded (ui review fix).
@@ -77,6 +81,25 @@ export interface PendingPlayMediaPlayer {
  */
 export const PENDING_COMMAND_MAX_SKEW_S = 10 * 60;
 
+/**
+ * phlix-tizen-058 — how long an UNRESOLVED command may keep occupying the
+ * `pendingPlayMedia` slot after `onUnresolved` fired, in ms.
+ *
+ * The slot stays filled on refusal deliberately (honest fallback: a host that
+ * learns to play later within the window can still pick the command up), but
+ * not forever — an unavailable title would otherwise pin the slot with the
+ * command readable as a pending play until reboot. On expiry the wiring
+ * consumes exactly the command it armed the timer for (identity-guarded: a
+ * replacement command owns the slot by then and re-arms its own window). The
+ * expiry is SILENT — the user surface already fired through `onUnresolved`.
+ *
+ * Deliberately one order of magnitude below the TIZ-17 skew window
+ * ({@link PENDING_COMMAND_MAX_SKEW_S} in ms), so an expiring command can never
+ * race the staleness law: the drain happens long before anything that command
+ * could have become stale would be re-considered anyway.
+ */
+export const PENDING_PLAY_SLOT_TTL_MS = 30_000;
+
 /** True when `issuedAt` (Unix s) is outside the {@link PENDING_COMMAND_MAX_SKEW_S}
  *  window around `nowMs`. Pure; exported for tests. */
 export function isPendingCommandStale(
@@ -96,7 +119,10 @@ export interface PendingPlayMediaDeps {
   player: PendingPlayMediaPlayer;
   /** Called when a command could NOT be loaded (resolver failed / no item).
    *  The store slot is deliberately NOT consumed in that case, so the host
-   *  can pick the command up later. */
+   *  can pick the command up later — the hold is bounded by
+   *  {@link PENDING_PLAY_SLOT_TTL_MS} (phlix-tizen-058), after which the slot
+   *  is drained silently. Hosts surface the refusal here; production wires
+   *  this to the S510 notice lane (`main.ts`). */
   onUnresolved?: (command: PendingPlayMediaCommand) => void;
   /** Called when a command arrived too far from the TV's clock (see
    *  {@link PENDING_COMMAND_MAX_SKEW_S}). The slot IS consumed in that case —
@@ -118,9 +144,23 @@ export function wirePendingPlayMediaDispatcher(
   store: PendingPlayMediaStore,
   deps: PendingPlayMediaDeps,
 ): () => void {
-  return watch(
+  // phlix-tizen-058 — the ONE armed slot-expiry drain for this wiring (at most
+  // one command can occupy the slot, so one handle is exact). Re-armed per
+  // refused command; cleared whenever the slot changes identity or empties,
+  // and on teardown.
+  let slotExpiry: ReturnType<typeof setTimeout> | null = null;
+  const clearSlotExpiry = () => {
+    if (slotExpiry !== null) {
+      clearTimeout(slotExpiry);
+      slotExpiry = null;
+    }
+  };
+  const unwatch = watch(
     () => store.pendingPlayMedia,
     async (command) => {
+      // Any slot transition — a replacement command or a clear — supersedes the
+      // previously armed expiry; a refused command re-arms its own below.
+      clearSlotExpiry();
       if (!command) return;
       // TIZ-17 — staleness guard BEFORE any resolution: an old "Alexa, play X"
       // must not suddenly start a title. Consumed (not left in the slot) so
@@ -166,6 +206,21 @@ export function wirePendingPlayMediaDispatcher(
         return;
       }
       deps.onUnresolved?.(command);
+      // phlix-tizen-058 — bounded hold. The notice fired above; from here the
+      // command may be picked up (a newer frame replaces it, or a host with a
+      // later play path reads the slot) only within the TTL window. Identity
+      // guard: only THIS command's drain, and the watcher's start-of-callback
+      // clear already un-armed it if the slot moved on in the meantime.
+      slotExpiry = setTimeout(() => {
+        slotExpiry = null;
+        if (store.pendingPlayMedia === command) {
+          store.consumePendingPlayMedia();
+        }
+      }, PENDING_PLAY_SLOT_TTL_MS);
     },
   );
+  return () => {
+    clearSlotExpiry();
+    unwatch();
+  };
 }

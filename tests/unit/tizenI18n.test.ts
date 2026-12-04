@@ -85,6 +85,7 @@ const EXPECTED: Record<string, string> = {
   "boot.recentFailures": "Recent failures:",
   "boot.splashHint": "Booting",
   "hub.pausedNotice": "Hub connection paused — it resumes when you open the app again.",
+  "hub.unresolvedNotice": "Couldn’t start {title} — it isn’t available right now.",
   "chapters.loadFailed": "Failed to load chapters",
   "chapters.fallbackTitle": "Chapter {index}",
   "chapters.listAria": "Chapter list",

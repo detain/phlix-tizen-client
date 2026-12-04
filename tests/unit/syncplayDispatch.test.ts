@@ -19,6 +19,7 @@ import {
   wirePendingPlayMediaDispatcher,
   isPendingCommandStale,
   PENDING_COMMAND_MAX_SKEW_S,
+  PENDING_PLAY_SLOT_TTL_MS,
   type PendingPlayMediaStore,
   type PendingPlayMediaPlayer,
 } from '@/syncplayDispatch';
@@ -398,5 +399,149 @@ describe('phlix-tizen-046 — the parse boundary never forwards an un-stamped co
     const parsed = parsePendingCommandFrame({ ...WIRE_FRAME, issued_at: ISSUED_AT_S });
     expect(parsed).toEqual(command());
     expect(isPendingCommandStale(parsed!.issuedAt, ISSUED_AT_S * 1000)).toBe(false);
+  });
+});
+
+// ── phlix-tizen-058 — the unresolved-slot TTL: a dead title cannot pin the slot ──
+
+describe('wirePendingPlayMediaDispatcher — unresolved-slot TTL (phlix-tizen-058)', () => {
+  // These tests fake the FULL timer set (setTimeout + Date): the file-level
+  // hook only fakes Date so vue's real-microtask flush stays honest, but a
+  // TTL drain is by definition a timer test. Same in-test override the
+  // ActionToastOverlay suite already proves out.
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(ISSUED_AT_S * 1000);
+  });
+
+  it('the bound is stated: 30s, an order of magnitude below the staleness window', () => {
+    expect(PENDING_PLAY_SLOT_TTL_MS).toBe(30_000);
+    expect(PENDING_PLAY_SLOT_TTL_MS).toBeLessThan(PENDING_COMMAND_MAX_SKEW_S * 1000);
+  });
+
+  it('drains the slot exactly TTL after an unresolved refusal — silently, once', async () => {
+    const store = fakeStore();
+    const player = fakePlayer();
+    const onUnresolved = vi.fn();
+    const resolveMedia = vi.fn(async () => null);
+    const unwatch = wirePendingPlayMediaDispatcher(store, { resolveMedia, player, onUnresolved });
+    try {
+      store.pendingPlayMedia = command();
+      await nextTick();
+      await nextTick();
+      expect(onUnresolved).toHaveBeenCalledTimes(1);
+      expect(store.pendingPlayMedia).toEqual(command()); // held within the window
+
+      vi.advanceTimersByTime(PENDING_PLAY_SLOT_TTL_MS - 1);
+      await nextTick();
+      expect(store.consumePendingPlayMedia).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(1);
+      await nextTick();
+      await nextTick();
+      expect(store.consumePendingPlayMedia).toHaveBeenCalledTimes(1);
+      expect(store.pendingPlayMedia).toBeNull();
+      // The expiry is SILENT: the notice lane already fired at refusal time.
+      expect(onUnresolved).toHaveBeenCalledTimes(1);
+      // Draining is not playing.
+      expect(player.setCurrent).not.toHaveBeenCalled();
+      expect(player.play).not.toHaveBeenCalled();
+    } finally {
+      unwatch();
+    }
+  });
+
+  it('a successful load arms NO drain: consume stays exactly one call across the window', async () => {
+    const store = fakeStore();
+    const player = fakePlayer();
+    const onUnresolved = vi.fn();
+    const resolveMedia = vi.fn(async () => ({ id: 'media-9', name: 'Inception', type: 'movie' }) as MediaItem);
+    const unwatch = wirePendingPlayMediaDispatcher(store, { resolveMedia, player, onUnresolved });
+    try {
+      store.pendingPlayMedia = command();
+      await nextTick();
+      await nextTick();
+      expect(store.consumePendingPlayMedia).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(PENDING_PLAY_SLOT_TTL_MS * 2);
+      await nextTick();
+      expect(store.consumePendingPlayMedia).toHaveBeenCalledTimes(1);
+      expect(onUnresolved).not.toHaveBeenCalled();
+    } finally {
+      unwatch();
+    }
+  });
+
+  it('the stale path arms NO drain: its immediate consume is the only one', async () => {
+    const store = fakeStore();
+    const player = fakePlayer();
+    const onStale = vi.fn();
+    const onUnresolved = vi.fn();
+    const resolveMedia = vi.fn(async () => null);
+    const unwatch = wirePendingPlayMediaDispatcher(store, { resolveMedia, player, onStale, onUnresolved });
+    try {
+      store.pendingPlayMedia = command({ issuedAt: ISSUED_AT_S - PENDING_COMMAND_MAX_SKEW_S - 1 });
+      await nextTick();
+      await nextTick();
+      expect(onStale).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(PENDING_PLAY_SLOT_TTL_MS * 2);
+      await nextTick();
+      expect(store.consumePendingPlayMedia).toHaveBeenCalledTimes(1);
+      expect(onUnresolved).not.toHaveBeenCalled();
+    } finally {
+      unwatch();
+    }
+  });
+
+  it('a replacement command un-arms the old drain and owns the slot until its OWN window ends', async () => {
+    const store = fakeStore();
+    const player = fakePlayer();
+    const onUnresolved = vi.fn();
+    const resolveMedia = vi.fn(async () => null);
+    const unwatch = wirePendingPlayMediaDispatcher(store, { resolveMedia, player, onUnresolved });
+    try {
+      const first = command({ mediaId: 'media-9' });
+      store.pendingPlayMedia = first;
+      await nextTick();
+      await nextTick();
+      expect(onUnresolved).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(10_000);
+      const second = command({ mediaId: 'media-10', title: 'Tenet' });
+      store.pendingPlayMedia = second;
+      await nextTick();
+      await nextTick();
+      expect(onUnresolved).toHaveBeenCalledTimes(2);
+
+      // 21s after the first refusal (= 11s into the second command's own
+      // window) the FIRST drain must not fire: it was un-armed on arrival.
+      vi.advanceTimersByTime(11_000);
+      await nextTick();
+      expect(store.consumePendingPlayMedia).not.toHaveBeenCalled();
+
+      // 19s later the SECOND command's own window closes: its drain consumes.
+      vi.advanceTimersByTime(19_000);
+      await nextTick();
+      await nextTick();
+      expect(store.consumePendingPlayMedia).toHaveBeenCalledTimes(1);
+      expect(store.pendingPlayMedia).toBeNull();
+    } finally {
+      unwatch();
+    }
+  });
+
+  it('teardown un-arms a pending drain: the slot survives the window', async () => {
+    const store = fakeStore();
+    const player = fakePlayer();
+    const onUnresolved = vi.fn();
+    const resolveMedia = vi.fn(async () => null);
+    const unwatch = wirePendingPlayMediaDispatcher(store, { resolveMedia, player, onUnresolved });
+    store.pendingPlayMedia = command();
+    await nextTick();
+    await nextTick();
+    unwatch();
+    vi.advanceTimersByTime(PENDING_PLAY_SLOT_TTL_MS * 2);
+    await nextTick();
+    expect(store.consumePendingPlayMedia).not.toHaveBeenCalled();
+    expect(store.pendingPlayMedia).toEqual(command());
   });
 });
