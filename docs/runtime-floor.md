@@ -12,8 +12,8 @@ re-asserts these figures on every CI run.
 
 **Current anchor.** The API and CSS censuses are re-stamped at the current pin
 era — `@phlix/ui` `github:detain/phlix-ui#v1.0.3` (with `@phlix/contracts`
-`#v0.5.8` and `@phlix/syncplay` `#v0.1.8`) — re-grepped 2026-12-03 at master
-`dc6f401`: **161 JS chunks and 7 CSS files** in `package/assets/`
+`#v0.5.9` and `@phlix/syncplay` `#v0.1.8`) — re-grepped 2026-12-08 at master
+`dc6f401` era: **161 JS chunks and 7 CSS files** in `package/assets/` — re-grepped 2026-12-08 at master 996bda03: **160 JS chunks and 7 CSS files** (the 2026-12-08 advisory-set package/ regeneration settled one chunk lower; the CI-sweep-1208 contracts #v0.5.9 re-pin rotates 7 entry/page chunk hashes with the count unchanged)
 (`git ls-files package/assets | grep '\.js$' | wc -l`; zero `.js.map` are
 committed). The bundle grew from the esbuild-era 35 JS chunks measured at the
 syntax baseline `1d37585` (2026-10-29) to 97 at the 2026-11-11 vite 8 wave

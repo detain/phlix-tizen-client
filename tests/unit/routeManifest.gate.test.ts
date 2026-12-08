@@ -144,6 +144,18 @@
  * asserted in prose is machine-enforced below: the vendored fixture must
  * byte-match node_modules/@phlix/contracts/dist/server-route-manifest.json.
  * Comment-only + one additive test; 0 behavior.
+ * CI-sweep-1208 re-vendor (2026-12-08): the pin advanced #v0.5.8 -> #v0.5.9
+ * (tag obj 89c42b5d, peel a7ec45cc). The registry trio stands BYTE-HELD at
+ * .9 (error-codes 5d1783a7.../205 codes MEASURED on the installed copy), but
+ * the route manifest re-vendored PROVENANCE-ONLY: .9 ships the manifest
+ * regenerated at server 262f01d3 (generatedAt 2026-11-24T20:49:36Z) - the 418
+ * tuples are SET-IDENTICAL (sorted method+path diff EMPTY, byte delta confined
+ * to the two provenance fields), zero routes added/removed, so every
+ * unserved/coverage/O-out law above re-verified against the new bytes with no
+ * surface change. Provenance serverSha + both md5 pins (c2111cd3 -> 626e475b)
+ * rotated from measured red with the lockwalk pin in the same commit; the
+ * dated paragraphs above stand as the record. Fixture re-vendor + literal
+ * rotation; 0 behavior.
  *
  * MATCHING IS EXACT, NEVER SUBSTRING: `{param}` segments are compared as
  * whole path segments (both server `{id}` and client `${...}` canonicalise to
@@ -500,7 +512,7 @@ export const S535_DIGIT_BUFFER_TOKEN = 'S535DIGITBUFX9P1';
 
 describe(`${GATE_ID} — vendored manifest integrity`, () => {
   it('is the contracts artifact derived from phlix-server @ the pinned sha', () => {
-    expect(manifest.provenance.serverSha).toBe('413765b6d4385a3445ac1dddbc4ced16e0e281f6');
+    expect(manifest.provenance.serverSha).toBe('262f01d3785f9a674ab18293809f3462c64ea077');
     expect(manifest.provenance.total).toBe(418);
     expect(manifest.routes).toHaveLength(418);
     expect(manifest.provenance.generator).toBe('scripts/generate-server-route-manifest.mjs');
@@ -518,7 +530,7 @@ describe(`${GATE_ID} — vendored manifest integrity`, () => {
     // artifact says "do not").
     const raw = readFileSync(MANIFEST_PATH);
     const md5 = createHash('md5').update(raw).digest('hex');
-    expect(md5).toBe('c2111cd37f2d1f3148c7ff741e214570');
+    expect(md5).toBe('626e475b3ad74a7b670d0554ae0c027e');
     const unique = new Set(manifest.routes.map(([m, r]) => `${m} ${r}`));
     expect(unique.size).toBe(418);
   });
@@ -538,7 +550,7 @@ describe(`${GATE_ID} — vendored manifest integrity`, () => {
       installedMd5: createHash('md5').update(installed).digest('hex'),
       bytesMatch: Buffer.compare(installed, vendored) === 0,
     }).toEqual({
-      installedMd5: 'c2111cd37f2d1f3148c7ff741e214570',
+      installedMd5: '626e475b3ad74a7b670d0554ae0c027e',
       bytesMatch: true,
     });
   });

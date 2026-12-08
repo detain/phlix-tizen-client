@@ -17,7 +17,7 @@
  * pins read only committed files — hermetic with or without node_modules):
  *  1. ROOT PIN TRUTH: the root package.json and the root lock `packages[""]`
  *     entry agree byte-for-byte on all three git-pinned phlix deps
- *     (`@phlix/contracts#v0.5.8`, `@phlix/syncplay#v0.1.8`, `@phlix/ui#v1.0.3`),
+ *     (`@phlix/contracts#v0.5.9`, `@phlix/syncplay#v0.1.8`, `@phlix/ui#v1.0.3`),
  *     and the root materialization nodes carry the matching versions with the
  *     pinned `git+ssh` resolved SHAs.
  *  2. UI EDGE CENSUS: ui's lock node declares EXACTLY the five runtime deps
@@ -77,7 +77,7 @@ const rootPkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as 
 
 /** The root package.json git pins (law 1 first half). */
 const ROOT_GIT_PINS: Record<string, string> = {
-  '@phlix/contracts': 'github:detain/phlix-contracts#v0.5.8',
+  '@phlix/contracts': 'github:detain/phlix-contracts#v0.5.9',
   '@phlix/syncplay': 'github:detain/phlix-syncplay#v0.1.8',
   '@phlix/ui': 'github:detain/phlix-ui#v1.0.3',
 };
@@ -85,13 +85,13 @@ const ROOT_GIT_PINS: Record<string, string> = {
 /** Root materialization identities at the 0df0c68c settle (law 1 second half;
  *  rotate WITH the re-pin that moves the SHA, never silently). */
 const ROOT_NODE_VERSIONS: Record<string, string> = {
-  '@phlix/contracts': '0.5.8',
+  '@phlix/contracts': '0.5.9',
   '@phlix/syncplay': '0.1.8',
   '@phlix/ui': '1.0.3',
 };
 const ROOT_NODE_RESOLVED: Record<string, string> = {
   '@phlix/contracts':
-    'git+ssh://git@github.com/detain/phlix-contracts.git#e5a33809e9659ab40325aae4e92411b464ddbcd7',
+    'git+ssh://git@github.com/detain/phlix-contracts.git#a7ec45cc0f1db6f72b39eb8480d3f8051cd8c27a',
   '@phlix/syncplay':
     'git+ssh://git@github.com/detain/phlix-syncplay.git#d3cbfc7a714b1baea01a7266f9d9e10e45930c41',
   '@phlix/ui': 'git+ssh://git@github.com/detain/phlix-ui.git#1381cab3314fd7099991866d1fc0636d140b024d',
@@ -119,6 +119,10 @@ const UI_EDGE_NAMES = [
  */
 const RATIFIED_HOISTS: Record<string, string> = {
   [`${UI_NODE}>@phlix/syncplay@v0.1.7`]: '0.1.8',
+  // CI-sweep-1208 (2026-12-08): root re-pin #v0.5.8 -> #v0.5.9 while ui@1.0.3
+  // still declares #v0.5.8 — the exact windows v0.5.3-era divergence shape,
+  // ratified rather than silently hoisted past. Retires when ui re-pins.
+  [`${UI_NODE}>@phlix/contracts@v0.5.8`]: '0.5.9',
 };
 
 /** Declared `github:...#tag` → tag without the leading v, else null. */
@@ -199,10 +203,12 @@ describe('lockwalk hoist equality — ui’s syncplay edge is a ratified diverge
         `stale ratification ${key} — the divergence it ledgered is gone; RETIRE the entry (windows ritual)`
       ).toBe(true);
     }
-    // The finding's own fact restated as a pin (not prose): ui declares v0.1.7,
-    // the hoisted root is 0.1.8, and that exact pair is the whole ledger today.
+    // The finding's own fact restated as a pin (not prose): ui declares v0.1.7
+    // against a 0.1.8 root, and (since the CI-sweep-1208 contracts re-pin)
+    // v0.5.8 against a 0.5.9 root — those two rows are the whole ledger today.
     expect(RATIFIED_HOISTS).toEqual({
       'node_modules/@phlix/ui>@phlix/syncplay@v0.1.7': '0.1.8',
+      'node_modules/@phlix/ui>@phlix/contracts@v0.5.8': '0.5.9',
     });
     expect(lock.packages[UI_NODE].dependencies?.['@phlix/syncplay']).toBe(
       'github:detain/phlix-syncplay#v0.1.7'

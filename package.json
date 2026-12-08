@@ -33,7 +33,7 @@
   },
   "homepage": "https://github.com/detain/phlix-tizen-client",
   "dependencies": {
-    "@phlix/contracts": "github:detain/phlix-contracts#v0.5.8",
+    "@phlix/contracts": "github:detain/phlix-contracts#v0.5.9",
     "@phlix/syncplay": "github:detain/phlix-syncplay#v0.1.8",
     "@phlix/ui": "github:detain/phlix-ui#v1.0.3",
     "pinia": "^4.1.0",
