@@ -34,6 +34,35 @@ ledger accepts deliberately:
 
 ## [Unreleased]
 
+### Changed — docs erratum: the `crypto.randomUUID` token census at the
+  #v1.1.0 pin is 9, not 7; an exact whole-bundle per-chunk map is now pinned —
+  2026-12-12
+
+- User-visible delta: none — a truth-and-teeth fix from the step
+  PLATE2-TIZEN round r1 review (minor M1).
+- What was false: `docs/runtime-floor.md` (and the re-vendor entry's census
+  bullet below) stamped `crypto.randomUUID` at **7** tokens at the #v1.1.0
+  pin (entry 6 + hls 1). The committed bytes carry **9**: entry 6 + hls 1 +
+  the vendored `usePreferencesStore-` chunk **2** — a typeof-guarded
+  `randomUUID` call and its guard token, with the same RFC-4122
+  `crypto.getRandomValues` fallback posture as the entry shim. The row's law
+  — no live unguarded call in the bundle — STAYS TRUE; only the total
+  was wrong.
+- Root cause: the tripwire's randomUUID legs surveyed only the
+  entry/Menu/hls prefixes plus a whole-bundle `crypto.randomUUID(` CALL
+  total (2), which the pair's local-handle form (`e.randomUUID()`) never
+  matches. No whole-bundle token-total pin existed, so the arm's own
+  "a count move = re-adjudicate" law had no teeth for off-prefix arrivals.
+  The `Object.hasOwn` arm already carried per-arrival legs + a
+  zero-elsewhere census; randomUUID now does the same.
+- Teeth: `tests/unit/distApiFloor.test.ts` gained an exact per-chunk
+  nonzero-map pin (total 9) with the guard-literal assertions inside the
+  `usePreferencesStore-` chunk; a planted 10th token in a scratch clone
+  reddened the map arm by name and the suite returned green on revert.
+- History verbatim: the "**7** tokens" bullet and the original "8→7"
+  phrasing stand exactly as written above; this entry is the forward
+  correction (estate append-only ledger law).
+
 ### Changed — @phlix/ui #v1.1.0 re-vendor: the winter ui wave rides the widget; vendored locale catalog grows to 989 keys (43 groups) — 2026-12-12
 
 - User-visible: the sealed bundle now carries the @phlix/ui v1.0.4–v1.1.0 payload — session/device-management surfaces, the expanded focus-ring programme (155→172 `:focus-visible` sites), combobox/select/sleep-timer/cast-menu styling, and player fixes; the six vendored locale bundles grow 650→989 keys (28→43 groups) exactly matching the enlarged English catalog, and locale switching now rides ui's dynamic loader seam.

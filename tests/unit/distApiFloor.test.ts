@@ -446,6 +446,43 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       expect(countMatchesAcrossAssets(/crypto\.randomUUID\(/g)).toBe(2);
     });
 
+    it('keeps the randomUUID token census pinned as an EXACT whole-bundle per-chunk map (RT-106; r1)', () => {
+      // r1 2026-12-12 (reviewer M1): the #v1.1.0 doc row was stamped at 7
+      // tokens because every leg surveyed only the entry/Menu/hls prefixes;
+      // the vendored `usePreferencesStore-` chunk had arrived with its own
+      // GUARDED pair (typeof-check + getRandomValues fallback posture), and
+      // the whole-bundle `crypto.randomUUID(` CALL pin cannot see it (the
+      // call rides a local handle). Truth on the committed bytes, under this
+      // file's census token 'randomUUID': entry 6 + hls 1 +
+      // usePreferencesStore 2 = 9. Pin the EXACT nonzero map so the next
+      // off-prefix arrival reddens HERE, naming its chunk, instead of
+      // slipping into a false doc total.
+      const prefs = assetFiles().filter((f) => f.startsWith('usePreferencesStore-'));
+      expect(prefs.length, 'usePreferencesStore chunk present exactly once').toBe(1);
+      const expected = new Map<string, number>([
+        [entryChunkName(), 6],
+        [assetFiles().find((f) => f.startsWith('hls-'))!, 1],
+        [prefs[0], 2],
+      ]);
+      const actual = new Map<string, number>();
+      for (const f of assetFiles()) {
+        const c = countOccurrences(readAsset(f), 'randomUUID');
+        if (c > 0) actual.set(f, c);
+      }
+      expect(
+        [...actual.entries()].sort(),
+        'randomUUID whole-bundle per-chunk map (offenders name themselves)',
+      ).toEqual([...expected.entries()].sort());
+      expect([...actual.values()].reduce((a, b) => a + b, 0), 'randomUUID token total').toBe(9);
+      // Machine-enforce the adjudication that made this arrival SAFE: the
+      // store mints ids behind a typeof check on a local crypto handle with
+      // the shim-family getRandomValues fallback present in the chunk. If a
+      // future rebuild reshapes the guard, this pin speaks first and the map
+      // above is re-adjudicated from truth, never silently re-numbered.
+      expect(readAsset(prefs[0])).toMatch(/typeof\s+[A-Za-z_$][\w$]*\??\.randomUUID\s*==\s*`function`/);
+      expect(readAsset(prefs[0])).toContain('getRandomValues');
+    });
+
     it('pins Vue 3.5 reactive-array patcher defs as INERT (toSorted/toReversed/toSpliced, Chrome 110)', () => {
       // These defs call the NATIVE method ONLY on `X(this)` — Vue's toRaw-
       // clone receiver. They are reachable only if app code calls the method
