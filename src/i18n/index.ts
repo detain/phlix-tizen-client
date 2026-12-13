@@ -53,8 +53,12 @@
  *    branch/sha in that script.
  * 2. `'xx'` enters `SupportedLocale` automatically — the union is
  *    `'en' | PhlixLocaleCode` and the code union comes from the vendored barrel.
- * 3. One registry line: `xx: () => configOf(LOCALE_MESSAGES.xx)`.
- *    (The tizen-own half lives in `src/i18n/tizen/index.ts` — see docs/i18n.md.)
+ * 3. One registry line in the vendored barrel's LOCALE_LOADERS:
+ *    `xx: () => import('./ui-locale-bundles/xx').then((m) => m.XX_MESSAGES)`
+ *    (loader seam since the v1.1.0 re-vendor — the static LOCALE_MESSAGES map
+ *    is gone; MESSAGE_CATALOGS below then gets its `xx:` arm likewise reading
+ *    the per-file bundle, and the tizen-own half lives in
+ *    `src/i18n/tizen/index.ts` — see docs/i18n.md.)
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT

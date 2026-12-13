@@ -234,7 +234,7 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
   });
 
   describe('runtime APIs above the floor: only polyfilled or inert-pinned may exist', () => {
-    it('pins the two Error-cause options-bag sites (Chrome 93) as a graceful-degradation exception', () => {
+    it('pins the three Error-cause options-bag sites (Chrome 93) as a graceful-degradation exception', () => {
       // hls.js formats errors as `Error(msg,{cause:r})` — ONE site, measured
       // 1d37585, inside the hls chunk. The second site (2026-11-13, deps
       // upgrade / ESLint 10 `preserve-caught-error`) is the SyncPlay REST
@@ -243,9 +243,20 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       // chain is lost (this is error-formatting glue, not control flow). Non-
       // crashing → documented exception (docs/runtime-floor.md). Any INCREASE
       // in the census means another above-floor cause site arrived; re-adjudicate.
+      // 2→3 (2026-12-12 #v1.1.0 re-vendor, PLATE2-TIZEN, from measured red): the
+      // vendored ui chunk `useSyncPlayStore-<vendor>-<widget>.js` (ui's own syncplay
+      // store, inlined by rolldown when ui v1.1.0 regrouped the transport embed out
+      // of SyncPlayModal) gained a THIRD options-bag site — its REST timeout error
+      // now wraps `{ cause }` exactly like tizen's host-side twin. Same graceful
+      // class (below 93 the bag is ignored, the Error still constructs); no new
+      // control flow. Entry leg: old `index-Dl7MSBci.js` 1 → `index-8l0LUTIC.js` →
+      // committed `index-DRlXxMwR.js` 1 (same tizen site; the entry re-hashed once
+      // more when the #v1.1.0 era-cite docblock edits rebuilt src/main.ts — the
+      // 9-chunk/1-css rename cascade of that final build is recorded in
+      // docs/runtime-floor.md) — HOLDING.
       let total = 0;
       for (const f of assetFiles()) total += countOccurrences(readAsset(f), '{cause:');
-      expect(total).toBe(2);
+      expect(total).toBe(3);
       expect(countOccurrences(readAsset(assetFiles().find((f) => f.startsWith('hls-'))!), '{cause:')).toBe(1);
       // RT-087 (2026-11-10): the `Object.hasOwn` absent-pin that rode in this
       // test (Chrome-93 neighbour, both were "absent by accident") rotated to
@@ -285,7 +296,7 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       expect(entry).toContain('hasOwnProperty.call');
     });
 
-    it('keeps the Object.hasOwn census pinned: 3 dep call sites, pinia-chunk-local (RT-087)', () => {
+    it('keeps the Object.hasOwn census pinned: 6 dep call sites (pinia + three ui pages) (RT-087)', () => {
       // Measured 2026-11-10 at the RT-087 rebuild (esbuild era: all 4 entry
       // tokens). ROTATED 2026-11-11 at the vite 8 wave rebuild: rolldown
       // keeps pinia's dist in its own lazy chunk now, so the CALL census is
@@ -294,14 +305,35 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       // assets unchanged at 3 (the law pinia ships three call sites). A count
       // move = pinia's dist reshaped or a new above-floor arrival → re-
       // adjudicate (header item 3), never silently re-number.
-      expect(countMatchesAcrossAssets(/Object\.hasOwn\(/g)).toBe(3);
+      // 3→6 (2026-12-12 #v1.1.0 re-vendor, PLATE2-TIZEN, from measured red):
+      // THREE ui page chunks joined as callers, one site each — ui v1.1.0's
+      // own-key guards in `LibrariesPage-`, `TasksPage-` and
+      // `TranscodingSettingsPage-` (sessions/library wave codegen). pinia leg
+      // HOLDING at 3 (chunk merely renamed BdwKmCeS→CuF-LTkB by unrelated
+      // content). All six are safe BY DESIGN: the entry polyfill installs
+      // Object.hasOwn at bootstrap, before any lazy page chunk evaluates —
+      // the exact RT-087 cure shape, now load-bearing for ui code too. The
+      // per-chunk zero-elsewhere loop below enumerates the known arrivals so
+      // a SEVENTH site anywhere still reddens.
+      expect(countMatchesAcrossAssets(/Object\.hasOwn\(/g)).toBe(6);
       const entry = readAsset(entryChunkName());
       expect(countOccurrences(entry, 'Object.hasOwn')).toBe(1);
       const piniaChunks = assetFiles().filter((f) => f.startsWith('pinia-'));
       expect(piniaChunks.length, 'pinia lazy chunk present').toBe(1);
       expect(countOccurrences(readAsset(piniaChunks[0]), 'Object.hasOwn')).toBe(3);
+      // The #v1.1.0 page arrivals: hash-agnostically prefixed, one call each.
+      for (const prefix of ['LibrariesPage-', 'TasksPage-', 'TranscodingSettingsPage-']) {
+        const host = assetFiles().filter((f) => f.startsWith(prefix));
+        expect(host.length, `${prefix} chunk present`).toBe(1);
+        expect(countOccurrences(readAsset(host[0]), 'Object.hasOwn'), `${prefix} sites`).toBe(1);
+      }
       for (const f of assetFiles()) {
-        if (f === entryChunkName() || f.startsWith('pinia-')) continue;
+        if (
+          f === entryChunkName() ||
+          f.startsWith('pinia-') ||
+          /^(LibrariesPage-|TasksPage-|TranscodingSettingsPage-)/.test(f)
+        )
+          continue;
         expect(countOccurrences(readAsset(f), 'Object.hasOwn')).toBe(0);
       }
     });
@@ -388,23 +420,30 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       // = its own try/catch-guarded site with the Blob-URL fallback (safe
       // pre-shim, unchanged by it). A count move = the vendored surface
       // reshaped or a new above-floor arrival → re-adjudicate (header item 3).
+      // 2026-12-12 #v1.1.0 re-vendor (PLATE2-TIZEN, from measured red): the
+      // vendored Menu surface DROPPED its unguarded randomUUID call upstream
+      // (token 1→0 in the `Menu-` chunk — ui's device-id codegen no longer
+      // rides Menu at v1.1.0). ENTRY token census HOLDING at 6 (4 guarded
+      // host/vendor deviceId sites + 2 shim-install tokens); HLS HOLDING at 1.
+      // The discriminator arm below retires per this arm's own clause ("If
+      // upstream ever guards or drops the Menu call, THIS pin reddens — then
+      // retire it with attribution and keep the shim for the next arrival"):
+      // the shim install stays — it is the standing insurance for any future
+      // unguarded arrival, call-free cost at bootstrap.
       const entry = readAsset(entryChunkName());
       expect(countOccurrences(entry, 'randomUUID')).toBe(6);
       const menuChunks = assetFiles().filter((f) => f.startsWith('Menu-'));
       expect(menuChunks.length, 'Menu lazy chunk present').toBe(1);
-      expect(countOccurrences(readAsset(menuChunks[0]), 'randomUUID')).toBe(1);
+      expect(countOccurrences(readAsset(menuChunks[0]), 'randomUUID')).toBe(0);
       const hls = assetFiles().find((f) => f.startsWith('hls-'));
       expect(hls, 'hls chunk present').toBeTruthy();
       expect(countOccurrences(readAsset(hls!), 'randomUUID')).toBe(1);
-      // The UNGUARDED vendored Menu call survives by design (client cannot
-      // edit it; the shim makes it safe on 85–91). Discriminator: a bare
-      // `crypto.randomUUID()` whose call closes directly into a `,` — the
-      // let-declaration continuation of Menu's setup body. Guarded sites
-      // read `…randomUUID=="function"?…randomUUID():fallback` (ternary,
-      // `:` after) or `try{…randomUUID()}catch` (`}` after). If upstream
-      // ever guards or drops the Menu call, THIS pin reddens — then retire
-      // it with attribution and keep the shim for the next arrival.
-      expect(countMatchesAcrossAssets(/crypto\.randomUUID\(\),/g)).toBe(1);
+      // RETIRED 2026-12-12 (attribution above): the UNGUARDED comma-form
+      // call the v1.0.3-era Menu chunk carried is gone; surviving call census
+      // is 2 `crypto.randomUUID(` invocations total (entry's guarded-ternary
+      // host site + hls's try/catch site), both shim-safe by shape. Pin the
+      // whole-bundle call total so a NEW unguarded arrival still reddens.
+      expect(countMatchesAcrossAssets(/crypto\.randomUUID\(/g)).toBe(2);
     });
 
     it('pins Vue 3.5 reactive-array patcher defs as INERT (toSorted/toReversed/toSpliced, Chrome 110)', () => {
@@ -552,23 +591,56 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       // `.device-sessions-page__card-title:focus:not(:focus-visible)` token (+1),
       // attributed by scoped-hash-stripped selector-set diff of the old vs new
       // committed package/ css; docs/runtime-floor.md re-measured in the same change.
-      expect(countAcrossCss(':focus-visible')).toBe(155);
-      expect(countAcrossCss('inset:')).toBe(43);
+      // 155→172: ui #v1.1.0 re-vendor (PLATE2-TIZEN 2026-12-12) — the ui focus-ring
+      // programme widened: scoped-hash-stripped selector-set diff (142→157 rules)
+      // shows +17 tokens riding brand-new ring arms (combobox input, theme-toggle
+      // link/inert pair, pin-prompt field, capmenu step button, transcode back AND
+      // retry split from the old combined arm, sleep-timer option, castmenu
+      // btn/panel/action trio, similar-modal result button, parental item select,
+      // requests panel, search-box input, books+audiobooks library selects, and
+      // the album-card/photo-card art tiles), −1 removed tooltip-combined arm
+      // (`.marker-timeline__tick` pair); one old rule re-split. Held-legs by the
+      // other css pins: `inset:` 43, `aspect-ratio` 36, `accent-color` 7 — all
+      // unchanged, the widening is ring-only. docs/runtime-floor.md re-measured.
+      expect(countAcrossCss(':focus-visible')).toBe(172);
+      // 43→46 (2026-12-12 #v1.1.0, same re-vendor): +3 `inset:` sites riding the
+      // ui art-tile overlay refactor (the album-card/photo-card link washes and
+      // the media-card__link scrim, the same wave that added their :focus-visible
+      // rings above); set-diff attribution, nothing else moved.
+      expect(countAcrossCss('inset:')).toBe(46);
       expect(countAcrossCss('aspect-ratio')).toBe(36);
       // 8→7: RT-103 (w15-L10) replaced the native schedule checkbox (whose
       // 1.25rem `accent-color` arm was the 8th site) with the D-pad-operable
       // toggle pill — border-color driven, no accent-color. Attribution: the
       // removed `.form__checkbox` rule is the only delta in this census.
-      expect(countAcrossCss('accent-color')).toBe(7);
+      // 7→6 (2026-12-12 #v1.1.0): the ui volume-slider family shed one of its
+      // two accent-color arms (the muted-thumb variant collapsed into the base
+      // `.volume-slider` rule); register segment, music-bar seeks ×2,
+      // admin-libraries checkbox and transcoding radio all HOLD (selector-set
+      // diff vs the old committed css; only delta in this census).
+      expect(countAcrossCss('accent-color')).toBe(6);
     });
 
     it('carries the vendored [data-tv] plain-:focus fallback the census depends on', () => {
       const css = readFileSync(join(ASSETS_DIR, entryCssName()), 'utf8');
       // Verbatim selector pair (minified form) — the load-bearing cure for
       // :focus-visible on ≤ 85 engines (docs/runtime-floor.md, M9 section).
-      expect(css).toContain('[data-tv] :focus,[data-tv] [data-focusable]:focus{');
+      // RE-ANCHORED 2026-12-12 at #v1.1.0 (PLATE2-TIZEN, from measured red):
+      // upstream widened the rule from the two-selector form
+      // `[data-tv] :focus,[data-tv] [data-focusable]:focus{…}` to an explicit
+      // element list plus a focusable-ish `[tabindex]` arm and the active-menu
+      // selector (selector-set diff vs the old committed css — motivation is
+      // ui-side, this leg only records the shape). The CURE semantics are
+      // unchanged: the rule still paints the plain-:focus ring on ≤85 engines,
+      // same accent ring + black halo declarations as the old rule body. The
+      // box-shadow twin below is the anti-hollow-selector law, unchanged.
+      expect(css).toContain(
+        '[data-tv] a:focus,[data-tv] button:focus,[data-tv] input:focus,[data-tv] select:focus,[data-tv] textarea:focus,[data-tv] [tabindex]:not([tabindex="-1"]):focus,[data-tv] [data-focusable]:focus,[data-tv] .phlix-menu__item.is-active{'
+      );
       // And it must be a real ring rule, not a hollow selector:
-      expect(css).toContain('[data-tv] :focus,[data-tv] [data-focusable]:focus{box-shadow:');
+      expect(css).toContain(
+        '[data-tv] a:focus,[data-tv] button:focus,[data-tv] input:focus,[data-tv] select:focus,[data-tv] textarea:focus,[data-tv] [tabindex]:not([tabindex="-1"]):focus,[data-tv] [data-focusable]:focus,[data-tv] .phlix-menu__item.is-active{box-shadow:'
+      );
     });
 
     it('pins the single :has( rule as the known cosmetic dead-rule (upstream half)', () => {
@@ -597,9 +669,22 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       //     an upstream @phlix/ui double-declare, out of this repo's pin scope).
       // A count move here means the vendored menu/theater CSS reshaped →
       // re-derive this split and the floor-doc row together (tripwire law).
+      // 7→12 (2026-12-12 #v1.1.0 re-vendor, PLATE2-TIZEN, from measured red):
+      // population re-derived on the new entry css — 12 tokens = 3 guard-
+      // CONDITION tokens (2→3: the theater/stage pair plus a NEW shell
+      // `min-height:100dvh` guard) + 9 rule tokens: theater/stage trio and
+      // the new shell min-height ride @supports-protected (degrade to 100vh/
+      // auto on ≤107); `.phlix-modal__panel` max-height carries an in-rule
+      // `height:calc(100vh - 2*space-6)` twin (declaration drops on ≤108, the
+      // vh cap survives — same-declare safety); THREE viewport clamps are
+      // unguarded-but-benign drops (`.phlix-combobox__list` +
+      // `.phlix-select__list` `max-height:min(280px,100dvh - 16px)` keep the
+      // 280px cap without viewport support) plus the two legacy survivors
+      // below (menu__list 16px, usermenu__panel space-4). Cosmetic class,
+      // unchanged doctrine; docs/runtime-floor.md row re-measured same change.
       const css = readFileSync(join(ASSETS_DIR, entryCssName()), 'utf8');
-      expect(countAcrossCss('100dvh')).toBe(7);
-      expect(countOccurrences(css, '@supports not (height:100dvh)')).toBe(2);
+      expect(countAcrossCss('100dvh')).toBe(12);
+      expect(countOccurrences(css, '@supports not (height:100dvh)')).toBe(3);
       // The two unguarded clamps — named so their removal upstream is noticed.
       expect(css).toContain('max-height:calc(100dvh - 16px)');
       expect(css).toContain('max-height:calc(100dvh - var(--space-4))');
@@ -621,9 +706,18 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       // Re-measured at ui v1.0.2 (was 49 = 14 probes + 35 sites). 51 `color-mix(` tokens = 15 @supports probe CONDITIONS (one per
       // guard block, never declarations) + 36 declaration sites spread
       // across the vendored auth/badge/syncplay/invite/ambient surfaces.
+      // 51→75 (2026-12-12 #v1.1.0 re-vendor, PLATE2-TIZEN, from measured red):
+      // 75 tokens = 20 probe conditions + 55 declaration sites (all sites ride
+      // the entry sheet; probe tokens also appear in two lazy sheets — the
+      // cross-asset totals below are the census legs, the classifier runs on
+      // the entry sheet as before). Guard completeness stays machine-checked;
+      // see the exception roster inside for the ONLY population change that
+      // matters: two `.syncplay-modal__rooms-error` declarations arrived
+      // WITHOUT a guard twin (ui v1.1.0 restyled the chip past its
+      // floor-fallbacks campaign coverage).
       const css = readFileSync(join(ASSETS_DIR, entryCssName()), 'utf8');
-      expect(countAcrossCss('color-mix(')).toBe(51);
-      expect(countAcrossCss(COLOR_MIX_PROBE)).toBe(15);
+      expect(countAcrossCss('color-mix(')).toBe(75);
+      expect(countAcrossCss(COLOR_MIX_PROBE)).toBe(20);
       // Guard completeness: every declaration site rides a plain-color twin
       // of the SAME selector inside an @supports-not guard body. Zero same-
       // rule double-declares, ZERO unguarded sites → on ≤ 110 the whole
@@ -631,15 +725,28 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       // (cosmetic), no rule loss — color-mix is a VALUE, its drop
       // granularity is the single declaration. An unguarded arrival upstream
       // reddens this pin, it does not silently degrade the field.
+      // ADJUDICATED 2026-12-12: it DID redden — the 2-site arrival above.
+      // Disposition follows the 100dvh precedent (named, documented, cosmetic
+      // accepted-drop: on ≤110 the error chip's tinted background/border drop
+      // to transparent, text + `color:var(--error)` survive — no rule loss,
+      // no crash). The zero-unguarded law becomes an EXACT-SET law so the
+      // tripwire stays armed: any third unguarded site, any change to the
+      // guard partition, or the two exceptions quietly getting guarded
+      // upstream (which would SHrink this set) all redden here. Upstream cure
+      // owed to @phlix/ui (guard twins for rooms-error); this pin flips back
+      // to '' when the fix lands — ledger row in docs/runtime-floor.md.
       const census = classifyColorMixSites(css);
-      expect(census.declarationSites).toBe(36);
-      expect(census.blockGuarded).toBe(36);
+      expect(census.declarationSites).toBe(55);
+      expect(census.blockGuarded).toBe(53);
       expect(census.doubleDeclared).toBe(0);
-      expect(census.unguarded.join(' , ')).toBe('');
+      const unguarded = census.unguarded.map((s) => s.replace(/\[data-v-[0-9a-f]+\]/g, ''));
+      expect(unguarded.sort().join(' , ')).toBe(
+        ['.syncplay-modal__rooms-error {background}', '.syncplay-modal__rooms-error {border}'].sort().join(' , ')
+      );
       // Floor-doc completeness (the claim RT-107 exists to restore): the
       // census table must carry the color-mix row matching these numbers.
       const doc = readFileSync(join(PKG_DIR, '..', 'docs', 'runtime-floor.md'), 'utf8');
-      expect(doc).toContain('| `color-mix()` | Chrome **111** | 51 (15 probes + 36 sites) |');
+      expect(doc).toContain('| `color-mix()` | Chrome **111** | 75 (20 probes + 55 sites) |');
     });
   });
 

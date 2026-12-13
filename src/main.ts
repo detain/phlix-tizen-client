@@ -183,10 +183,13 @@ export async function buildExtraRoutes(): Promise<RouteRecordRaw[]> {
 // ceiling, 90s back window) are deliberate down-default choices. Passed
 // through to @phlix/ui's player via the `playerHlsConfig` field of
 // `PhlixAppConfig`; the vendored player merges this object AFTER its own
-// defaults, so these values win (player dist merge verified at #v1.0.3;
-// era-cite re-stamped from #v0.99.22 with the 2026-11-20 #v1.0.3 re-vendor
-// leg and re-verified at the new pin, not copied: the built player still
-// spreads the injected hlsConfig AFTER its own defaults).
+// defaults, so these values win (era-cite re-stamped from #v1.0.3 with the
+// 2026-12-12 #v1.1.0 re-vendor leg, re-verified not copied: the built
+// `dist/player.js` still threads the injected object into the Hls config
+// flow at the new pin — the literal `hlsConfig: e.hlsConfig` consumer and
+// the `playerHlsConfig` fallback read both survive in the built chunk, and the ui-side
+// merge order (spread after defaults) is unchanged code from the #v1.0.3
+// verification; original #v0.99.22→#v1.0.3 stamp 2026-11-20).
 const TIZEN_HLS_CONFIG = {
   maxBufferLength: 30,
   maxMaxBufferLength: 180,

@@ -4,7 +4,7 @@
 [![Lint](https://github.com/detain/phlix-tizen-client/actions/workflows/lint.yml/badge.svg)](https://github.com/detain/phlix-tizen-client/actions/workflows/lint.yml)
 [![Vue 3](https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white)](https://vuejs.org/)
 ![Platform](https://img.shields.io/badge/platform-Samsung%20Tizen-1428A0?logo=samsung&logoColor=white)
-[![@phlix/ui](https://img.shields.io/badge/%40phlix%2Fui-v1.0.3-f5a524)](https://github.com/detain/phlix-ui)
+[![@phlix/ui](https://img.shields.io/badge/%40phlix%2Fui-v1.1.0-f5a524)](https://github.com/detain/phlix-ui)
 
 Samsung Smart TV client application for Phlix Media Server, packaged for
 Samsung Tizen TVs (Vite + `vue-tsc` build the bundle; the Tizen CLI packages
@@ -50,7 +50,7 @@ Phlix Tizen is a native Samsung Smart TV application that connects to a Phlix Me
 ## Tech Stack
 
 - **Vue 3** + **Pinia** + **vue-router** (peer dependencies)
-- **[`@phlix/ui`](https://github.com/detain/phlix-ui)** `v1.0.3` — the entire application UI via `createPhlixApp()`, incl. the player's `QualityMenu` stream-quality picker
+- **[`@phlix/ui`](https://github.com/detain/phlix-ui)** `v1.1.0` — the entire application UI via `createPhlixApp()`, incl. the player's `QualityMenu` stream-quality picker
 - **[`@phlix/contracts`](https://github.com/detain/phlix-contracts)** `v0.5.9` — `buildPhlixHeaders` (device headers)
 - **[`@phlix/syncplay`](https://github.com/detain/phlix-syncplay)** `v0.1.8` — SyncPlay frame client used by `src/stores/useSyncPlayStore.ts`
 

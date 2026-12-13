@@ -41,7 +41,18 @@ import {
   resolveLocale,
   type SupportedLocale,
 } from '../../src/i18n';
-import { LOCALE_MESSAGES } from '../../src/i18n/ui-locale-bundles';
+// v1.1.0 loader-seam era: the vendored barrel exports LOCALE_LOADERS (a
+// dynamic-import registry, phlix-ui-shell-009 / S-ui-shell-25) and NO LONGER
+// a static LOCALE_MESSAGES map, so the suite deep-imports the six bundle
+// files directly — the same access path src/i18n/index.ts's MESSAGE_CATALOGS
+// uses (TIZ-S21 precedent). The barrel is still used for LOCALE_CODES.
+import { LOCALE_CODES } from '../../src/i18n/ui-locale-bundles';
+import { ES_MESSAGES } from '../../src/i18n/ui-locale-bundles/es';
+import { FR_MESSAGES } from '../../src/i18n/ui-locale-bundles/fr';
+import { DE_MESSAGES } from '../../src/i18n/ui-locale-bundles/de';
+import { IT_MESSAGES } from '../../src/i18n/ui-locale-bundles/it';
+import { PT_BR_MESSAGES } from '../../src/i18n/ui-locale-bundles/pt_BR';
+import { JA_MESSAGES } from '../../src/i18n/ui-locale-bundles/ja';
 import { TIZEN_EN, type TizenMessageKey } from '../../src/i18n/tizen/locales/en';
 import { ES_TIZEN_MESSAGES } from '../../src/i18n/tizen/locales/es';
 import { FR_TIZEN_MESSAGES } from '../../src/i18n/tizen/locales/fr';
@@ -64,7 +75,14 @@ const TIZEN_TABLES: Record<Locale, Table> = {
   pt_BR: PT_BR_TIZEN_MESSAGES,
   ja: JA_TIZEN_MESSAGES,
 };
-const UI_TABLES = LOCALE_MESSAGES as unknown as Record<Locale, Table>;
+const UI_TABLES: Record<Locale, Table> = {
+  es: ES_MESSAGES as unknown as Table,
+  fr: FR_MESSAGES as unknown as Table,
+  de: DE_MESSAGES as unknown as Table,
+  it: IT_MESSAGES as unknown as Table,
+  pt_BR: PT_BR_MESSAGES as unknown as Table,
+  ja: JA_MESSAGES as unknown as Table,
+};
 
 /** Flatten a nested catalog to `group.key` → value. */
 function flat(table: Table): Map<string, string> {
@@ -103,9 +121,15 @@ const TIZEN_ADDITIVE_PIPES: readonly string[] = [
   'music.albumMeta',
   'music.artistCardAria',
 ];
-// ui-side exception (SSOT doctrine): player.subtitleDownloads adds the pipe
-// form in latin bundles where the English default hardcodes the plural.
-const UI_ADDITIVE_PIPES: readonly string[] = ['player.subtitleDownloads'];
+// ui-side exception list (SSOT doctrine). v1.0.3-era carried
+// player.subtitleDownloads (English hardcoded the plural, latin bundles
+// added the pipe). RETIRED at the v1.1.0 re-vendor (ad76a8b5, 2026-12-12):
+// measured — English player.subtitleDownloads itself now carries the 2-segment
+// CLDR pipe ('{count} download | {count} downloads'), so the latin bundles are
+// no longer ADDITIVE over English and the exception premise is dead. The list
+// stays as the machinery: if a future ui bundle adds a pipe English lacks,
+// the arm re-convicts and the key lands here FROM MEASURED RED.
+const UI_ADDITIVE_PIPES: readonly string[] = [];
 
 // Keys whose value legitimately EQUALS English (brand tokens, unit formats,
 // {placeholder}-only templates). Verified BOTH directions per locale.
@@ -270,14 +294,19 @@ describe('vendored bundles — PIN integrity (runs in CI: needs no sibling)', ()
   });
 
   it('the registry exposes precisely the six estate locales', async () => {
-    expect(Object.keys(LOCALE_MESSAGES).sort()).toEqual([...LOCALES].sort());
+    // v1.1.0 loader seam: LOCALE_CODES is derived from LOCALE_LOADERS in the
+    // vendored barrel (the static LOCALE_MESSAGES map is gone by design).
+    expect([...LOCALE_CODES].sort()).toEqual([...LOCALES].sort());
   });
 
   it('vendored files keep strict typing against the installed package (CI-runnable)', async () => {
     // The v0.99.5 re-pin deleted the v0.99.4-era key-skew relaxation: every
     // file must import PhlixMessages from '@phlix/ui' (a declared barrel
-    // export at that tag), the bundles must still `satisfies PhlixMessages`
-    // and the registry keep `Record<PhlixLocaleCode, PhlixMessages>`, with no
+    // export at that tag), the bundles must still `satisfies PhlixMessages`,
+    // and the registry must keep its strict `Record<PhlixLocaleCode,
+    // LocaleLoader>` annotation (v1.1.0 loader seam, phlix-ui-shell-009 — the
+    // data-carrying Record<…, PhlixMessages> map became a dynamic-import
+    // loader table; LocaleLoader resolves to PhlixMessages), with no
     // ui-internal '../messages' path surviving. vue-tsc compile-checks the
     // same law; this grep pins the TEXT so a silent revert cannot hide behind
     // an equally-compiling relaxed shape.
@@ -288,7 +317,7 @@ describe('vendored bundles — PIN integrity (runs in CI: needs no sibling)', ()
       );
       expect(text, `${file} still references the ui-internal '../messages'`).not.toContain("'../messages'");
       if (file === 'index.ts') {
-        expect(text, `${file} registry not strict-typed`).toContain('Record<PhlixLocaleCode, PhlixMessages>');
+        expect(text, `${file} registry not strict-typed`).toContain('Record<PhlixLocaleCode, LocaleLoader>');
         expect(text, `${file} carries the dead relaxed shape`).not.toContain('Record<string, Record<string, string>>');
       } else {
         expect(text, `${file} lost its satisfies annotation`).toContain('satisfies PhlixMessages;');
@@ -345,7 +374,7 @@ describe('ui bundles — key-set identity and installed coverage', () => {
   });
 
   it('bundles carry ZERO keys ahead of the installed pin (exact equality both ways)', async () => {
-    // Vendored @ 1381cab3 == @phlix/ui v1.0.3 (re-anchored at the v1.0.3 adoption; locale SOURCE unchanged vs ef4d07af == v1.0.2; locale SOURCE unchanged vs 5901e055 == v1.0.0; locale SOURCE unchanged vs dfe8fc65 == v0.99.28; prior: 1f906979 == v0.99.27) — RE-SYNCED at this pin (the
+    // Vendored @ ad76a8b5 == @phlix/ui v1.1.0 (re-anchored at the v1.1.0 adoption) — RE-SYNCED at this pin: the v1.0.3→v1.1.0 payload moved ui locale SOURCE — `git diff 1381cab3..ad76a8b5 -- src/i18n` NON-empty (24 files, messages.ts +536): the six bundle files + the messages.ts catalog each gained the sessions/admin wave — 650→989 leaves, 28→43 groups (+339 leaves/+15 groups per side). BOTH equality legs measured RED on the v1.0.3 vendor BEFORE the sync — `es missing installed keys: …(338)` + `expected 989 to be 650`. ALL FOURTEEN PIN hashes rotated — the twelve bundle-file pair AND the index.ts pair FINALLY MOVED after its long HELD streak, because at v1.1.0 ui's locales/index.ts is the data-free loader seam (phlix-ui-shell-009 / S-ui-shell-25: the static LOCALE_MESSAGES map became the LOCALE_LOADERS dynamic-import registry + LOCALE_CODES view) — there is no byte-stable payload left to hold; SOURCE_REF and PIN re-anchored together, and the suite deep-imports the six bundle files (the barrel exports no catalog data). Bundles and the installed copy re-synced TOGETHER here, so both equality directions hold by construction again. Prior era: vendored @ 1381cab3 == @phlix/ui v1.0.3 (re-anchored at the v1.0.3 adoption; locale SOURCE unchanged vs ef4d07af == v1.0.2; locale SOURCE unchanged vs 5901e055 == v1.0.0; locale SOURCE unchanged vs dfe8fc65 == v0.99.28; prior: 1f906979 == v0.99.27) — RE-SYNCED at that pin (the
     // .25→.26 held run ended here): the device-sessions payload moved ui
     // locale SOURCE — `git diff dc2e70fe..1f906979 -- src/i18n` NON-empty:
     // the six bundle files + the messages.ts catalog each gained the sessions

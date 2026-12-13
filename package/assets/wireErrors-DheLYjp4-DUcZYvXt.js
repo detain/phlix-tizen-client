@@ -1,0 +1,1 @@
+import{d as e,f as t,o as n,v as r}from"./client-CK5-Gw7N-CV5AwW7d.js";function i(t){if(t instanceof e){let e=t.body;if(typeof e==`object`&&e&&typeof e.code==`string`)return e.code}return null}function a(e,t,i){let a=r(e,i);return a===null?t:{title:a,description:n(e,i)}}function o(r,a,o){return r instanceof e?n(i(r),o,a):t(r,a)}export{i as n,o as r,a as t};

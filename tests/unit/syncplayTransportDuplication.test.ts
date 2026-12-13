@@ -41,10 +41,22 @@
  *     the modal chunk at 0df0c68c).
  *
  * NAME ROTATION: chunk hashes rotate on every `package/` rebuild — the prefix
- * law (index- / SyncPlayModal-) is what this guard pins. Measured names at
+ * law (index- / useSyncPlayStore-) is what this guard pins. Measured names at
  * 0df0c68c: `index-33KZqu_R.js`, `SyncPlayModal-CTCQA-m5-Tn-uRIDq.js` (the
  * modal chunk keeps the exact hash 023's prose cites; the entry chunk rotated
  * when S-tizen-19's regen chain finalized the graph).
+ * CARRIER-NAME RE-ANCHOR (2026-12-12 #v1.1.0 re-vendor, PLATE2-TIZEN, from
+ * measured red): at ui v1.1.0 the transport embed MOVED chunk inside the
+ * vendor — `git`-provable in `node_modules/@phlix/ui/dist`: the
+ * `syncplay_host_elect` marker now rides `useSyncPlayStore-C44pKUP0.js`
+ * (the modal imports the store; ui's SyncPlayModal-* chunks no longer carry
+ * it). The widget copy is the double-hash chunk `useSyncPlayStore-C44pKUP0-
+ * <build>.js` — VENDOR hash C44pKUP0 identical to the ui dist file, proving
+ * provenance — and tizen's own store compiles to the SINGLE-hash
+ * `useSyncPlayStore-<hash>.js` (grep-verified carrier-free). Laws 1/2
+ * therefore anchor on `useSyncPlayStore-` prefixed-by a double hash; the
+ * duplication census (TWO copies), one-marker-each, stamp equality and the
+ * frozen 19-token set all HOLD unchanged — this is naming, not contract.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
@@ -105,8 +117,11 @@ describe('syncplay transport duplication — the two embedded copies (S-tizen-20
     expect(sorted.filter((f) => f.startsWith('index-')).length, `entry carriers in ${sorted}`).toBe(
       1
     );
+    // v1.1.0 era: the ui-inlined modal copy rides the double-hash
+    // useSyncPlayStore vendor chunk (see NAME ROTATION re-anchor note);
+    // tizen's own single-hash useSyncPlayStore-*.js chunk carries NO marker.
     expect(
-      sorted.filter((f) => f.startsWith('SyncPlayModal-')).length,
+      sorted.filter((f) => /^useSyncPlayStore-[^-]+-[^-]+\.js$/.test(f)).length,
       `modal carriers in ${sorted}`
     ).toBe(1);
   });
@@ -120,7 +135,7 @@ describe('syncplay transport duplication — the two embedded copies (S-tizen-20
 
   it('law 2: the two embedded copies speak ONE frame vocabulary (stamp equality)', () => {
     const [entry] = carriers.filter((f) => f.startsWith('index-'));
-    const [modal] = carriers.filter((f) => f.startsWith('SyncPlayModal-'));
+    const [modal] = carriers.filter((f) => /^useSyncPlayStore-[^-]+-[^-]+\.js$/.test(f));
     expect(entry, 'entry carrier named by law 1').toBeDefined();
     expect(modal, 'modal carrier named by law 1').toBeDefined();
     const entryStamp = embeddedStamp(readFileSync(join(ASSETS_DIR, entry), 'utf8'));

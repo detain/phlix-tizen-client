@@ -17,7 +17,7 @@
  * pins read only committed files — hermetic with or without node_modules):
  *  1. ROOT PIN TRUTH: the root package.json and the root lock `packages[""]`
  *     entry agree byte-for-byte on all three git-pinned phlix deps
- *     (`@phlix/contracts#v0.5.9`, `@phlix/syncplay#v0.1.8`, `@phlix/ui#v1.0.3`),
+ *     (`@phlix/contracts#v0.5.9`, `@phlix/syncplay#v0.1.8`, `@phlix/ui#v1.1.0`),
  *     and the root materialization nodes carry the matching versions with the
  *     pinned `git+ssh` resolved SHAs.
  *  2. UI EDGE CENSUS: ui's lock node declares EXACTLY the five runtime deps
@@ -33,7 +33,7 @@
  *     (stripped of its `v`) — or the edge MUST appear in RATIFIED_HOISTS
  *     below keyed by `ui-node-path>@dep@declared-tag` with exactly the
  *     materialized version it ratifies. Today one edge needs ratification:
- *     syncplay v0.1.7 (declared by ui) hoisting to the root's 0.1.8.
+ *     syncplay v0.1.10 (declared by ui) hoisting to the root's 0.1.8.
  *     Every direction of change reddens: root syncplay bump → version no
  *     longer matches the ratification; ui re-pin → the edge stops diverging
  *     and the stale ledger entry reddens (retirement ritual, mirroring the
@@ -79,7 +79,7 @@ const rootPkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as 
 const ROOT_GIT_PINS: Record<string, string> = {
   '@phlix/contracts': 'github:detain/phlix-contracts#v0.5.9',
   '@phlix/syncplay': 'github:detain/phlix-syncplay#v0.1.8',
-  '@phlix/ui': 'github:detain/phlix-ui#v1.0.3',
+  '@phlix/ui': 'github:detain/phlix-ui#v1.1.0',
 };
 
 /** Root materialization identities at the 0df0c68c settle (law 1 second half;
@@ -87,14 +87,14 @@ const ROOT_GIT_PINS: Record<string, string> = {
 const ROOT_NODE_VERSIONS: Record<string, string> = {
   '@phlix/contracts': '0.5.9',
   '@phlix/syncplay': '0.1.8',
-  '@phlix/ui': '1.0.3',
+  '@phlix/ui': '1.1.0',
 };
 const ROOT_NODE_RESOLVED: Record<string, string> = {
   '@phlix/contracts':
     'git+ssh://git@github.com/detain/phlix-contracts.git#a7ec45cc0f1db6f72b39eb8480d3f8051cd8c27a',
   '@phlix/syncplay':
     'git+ssh://git@github.com/detain/phlix-syncplay.git#d3cbfc7a714b1baea01a7266f9d9e10e45930c41',
-  '@phlix/ui': 'git+ssh://git@github.com/detain/phlix-ui.git#1381cab3314fd7099991866d1fc0636d140b024d',
+  '@phlix/ui': 'git+ssh://git@github.com/detain/phlix-ui.git#ad76a8b5184fd8d41e77660cc1291e839b8970e1',
 };
 
 /** ui's lock node path — every edge below is read off this node. */
@@ -118,11 +118,15 @@ const UI_EDGE_NAMES = [
  * is a disclosure record, never a silence machine.
  */
 const RATIFIED_HOISTS: Record<string, string> = {
-  [`${UI_NODE}>@phlix/syncplay@v0.1.7`]: '0.1.8',
-  // CI-sweep-1208 (2026-12-08): root re-pin #v0.5.8 -> #v0.5.9 while ui@1.0.3
-  // still declares #v0.5.8 — the exact windows v0.5.3-era divergence shape,
-  // ratified rather than silently hoisted past. Retires when ui re-pins.
-  [`${UI_NODE}>@phlix/contracts@v0.5.8`]: '0.5.9',
+  [`${UI_NODE}>@phlix/syncplay@v0.1.10`]: '0.1.8',
+  // PLATE2-TIZEN (2026-12-12) RETIRED the contracts row here: ui@1.1.0 declares
+  // contracts#v0.5.9, EQUAL to the root pin — the divergence the CI-sweep-1208
+  // entry ledgered is gone, and the retirement ritual (windows law) demands the
+  // entry die in the commit that moves the declaring side. The syncplay row
+  // RE-KINDLED from v0.1.7 to v0.1.10 by the same ui re-pin: ui now declares
+  // #v0.1.10 while the root stays #v0.1.8; the MessageType enum is byte-identical
+  // across that span (verified v0.1.8 vs v0.1.10), so the hoist remains type-
+  // compatible — re-ratified at the new tag, root re-pin is a separate queue row.
 };
 
 /** Declared `github:...#tag` → tag without the leading v, else null. */
@@ -168,7 +172,7 @@ describe('lockwalk hoist equality — ui’s syncplay edge is a ratified diverge
     expect(Object.keys(ui.dependencies ?? {}).sort(), 'ui declared deps census').toEqual(
       [...UI_EDGE_NAMES].sort()
     );
-    expect(ui.version, 'ui materialized version').toBe('1.0.3');
+    expect(ui.version, 'ui materialized version').toBe('1.1.0');
   });
 
   it('law 3: every ui edge resolves to a keyed lock node (nested-first, then root)', () => {
@@ -203,15 +207,14 @@ describe('lockwalk hoist equality — ui’s syncplay edge is a ratified diverge
         `stale ratification ${key} — the divergence it ledgered is gone; RETIRE the entry (windows ritual)`
       ).toBe(true);
     }
-    // The finding's own fact restated as a pin (not prose): ui declares v0.1.7
-    // against a 0.1.8 root, and (since the CI-sweep-1208 contracts re-pin)
-    // v0.5.8 against a 0.5.9 root — those two rows are the whole ledger today.
+    // The finding's own fact restated as a pin (not prose): ui declares v0.1.10
+    // against a 0.1.8 root — that one row is the whole ledger today since the
+    // PLATE2-TIZEN ui re-pin made the contracts edge honest equality (0.5.9).
     expect(RATIFIED_HOISTS).toEqual({
-      'node_modules/@phlix/ui>@phlix/syncplay@v0.1.7': '0.1.8',
-      'node_modules/@phlix/ui>@phlix/contracts@v0.5.8': '0.5.9',
+      'node_modules/@phlix/ui>@phlix/syncplay@v0.1.10': '0.1.8',
     });
     expect(lock.packages[UI_NODE].dependencies?.['@phlix/syncplay']).toBe(
-      'github:detain/phlix-syncplay#v0.1.7'
+      'github:detain/phlix-syncplay#v0.1.10'
     );
   });
 

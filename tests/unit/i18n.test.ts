@@ -103,6 +103,15 @@ describe('end-to-end: client messages override reaches ui-rendered strings (real
   });
 
   it('omitting messages renders the untouched English default (behavior-preservation pin)', async () => {
+    // @phlix/ui v1.1.0 createPhlixApp mirrors its fullConfig onto
+    // window.__PHLIX__ (member-preserving spread) and merges a PRIOR global
+    // back in ({...readConfig(), ...config}), so a second app booted in the
+    // SAME jsdom without `messages` would inherit the override installed by
+    // the tests above — production tizen boots exactly one app and its own
+    // readers (syncplaySocketHint.ts) touch only wsUrl/wsPath, so this is
+    // test isolation, not behavior (repo precedent: the hint-delete in
+    // tests/unit/syncplaySocketHint.test.ts). Clear the global first.
+    delete (window as { __PHLIX__?: unknown }).__PHLIX__;
     const baseline = createPhlixApp({ app: 'server', apiBase: 'http://phlix.invalid' });
     const wrapper = mount(probeComponent(['common.retry']), {
       global: { provide: realProvides(baseline) },

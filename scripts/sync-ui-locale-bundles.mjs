@@ -19,7 +19,8 @@
  *     `import type { PhlixMessages } from '@phlix/ui';` (the type is a
  *     declared export of the package barrel since v0.99.5). EVERYTHING ELSE
  *     IS VERBATIM: the strict `satisfies PhlixMessages` (bundles) and
- *     `Record<PhlixLocaleCode, PhlixMessages>` (index) annotations survive,
+ *     `Record<PhlixLocaleCode, LocaleLoader>` (index — data-free loader
+ *     seam since phlix-ui-shell-009) annotations survive,
  *     so the client build compile-checks key sets against the INSTALLED
  *     catalog. The earlier relaxation transforms (2: satisfies →
  *     `Record<string, Record<string, string>>`; 3: registry value → the same)
@@ -52,7 +53,7 @@ import { join } from 'node:path';
  * `tests/unit/i18nLocales.test.ts`).
  */
 const SOURCE_BRANCH = 'master';
-const SOURCE_REF = '1381cab3314fd7099991866d1fc0636d140b024d';
+const SOURCE_REF = 'ad76a8b5184fd8d41e77660cc1291e839b8970e1';
 const SOURCE_DIR = 'src/i18n/locales';
 const TARGET_DIR = 'src/i18n/ui-locale-bundles';
 const FILES = ['es.ts', 'fr.ts', 'de.ts', 'it.ts', 'pt_BR.ts', 'ja.ts', 'index.ts'];
@@ -89,8 +90,13 @@ function vendored(file, source) {
   }
   // Fail loud if upstream ever drops the strict typing this vendor preserves:
   // the compile-check against the installed catalog is the whole point.
+  // Re-anchored 2026-12-12 at #v1.1.0: the index barrel became the data-free
+  // loader seam (phlix-ui-shell-009 / S-ui-shell-25), so its strict annotation
+  // is now `Record<PhlixLocaleCode, LocaleLoader>` — equally load-bearing,
+  // because LocaleLoader resolves to Promise<PhlixMessages> and every bundle
+  // file keeps its own `satisfies PhlixMessages` key-set check downstream.
   const strictAnnotation =
-    file === 'index.ts' ? 'Record<PhlixLocaleCode, PhlixMessages>' : 'satisfies PhlixMessages;';
+    file === 'index.ts' ? 'Record<PhlixLocaleCode, LocaleLoader>' : 'satisfies PhlixMessages;';
   if (!out.includes(strictAnnotation)) {
     throw new Error(`${file}: upstream dropped \`${strictAnnotation}\` — the vendor must keep strict typing against the installed catalog`);
   }
