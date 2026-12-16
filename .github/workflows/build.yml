@@ -237,7 +237,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish "latest" prerelease
-        uses: softprops/action-gh-release@ceb6a26d4ab1ac6773a072d0c1d6130913baae18 # v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: latest
           name: Latest (master)
@@ -286,7 +286,7 @@ jobs:
         # same .wgt, so every shipped build has a permanent, addressable
         # release — the 'per-release tags' half of the build-identity law.
         if: steps.rel.outputs.cut == '1'
-        uses: softprops/action-gh-release@ceb6a26d4ab1ac6773a072d0c1d6130913baae18 # v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: v${{ steps.facts.outputs.version }}
           name: "v${{ steps.facts.outputs.version }} (${{ github.sha }})"
