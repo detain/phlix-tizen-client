@@ -1,0 +1,1 @@
+import{c as e,d as t,h as n,v as r}from"./client-QmEItb09-BXan58qT.js";function i(t){if(t instanceof e){let e=t.body;if(typeof e==`object`&&e&&typeof e.code==`string`)return e.code}return null}function a(e,n,i){let a=r(e,i);return a===null?n:{title:a,description:t(e,i)}}function o(r,a,o){return r instanceof e?t(i(r),o,a):n(r,a)}export{i as n,o as r,a as t};

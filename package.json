@@ -35,7 +35,7 @@
   "dependencies": {
     "@phlix/contracts": "github:detain/phlix-contracts#v0.5.9",
     "@phlix/syncplay": "github:detain/phlix-syncplay#v0.1.11",
-    "@phlix/ui": "github:detain/phlix-ui#v1.1.0",
+    "@phlix/ui": "github:detain/phlix-ui#v1.1.1",
     "pinia": "^4.1.0",
     "vue": "^3.5.45",
     "vue-router": "^5.5.1"

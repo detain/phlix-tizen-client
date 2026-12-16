@@ -1,0 +1,1 @@
+import{it as e,lt as t}from"./messages-DNOvS52D-WUA2sz-S.js";function n(){let n=null;return e()&&t(()=>{n?.abort()}),{begin:function(){n?.abort();let e=typeof AbortController<`u`?new AbortController:null;return n=e,{signal:e?.signal,stale:()=>e!==n}}}}export{n as t};

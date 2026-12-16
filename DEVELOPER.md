@@ -11,7 +11,7 @@ The Tizen client is a **thin Vue 3 consumer of `@phlix/ui`**. It does not contai
 
 It mirrors the Windows/Electron client's thin-consumer shape (`electronBridge` ↔ `tizenBridge`, `resolveConfig` ↔ `resolveConfig` — the latter pair genuinely shares one name across both clients, not a paste artifact). To change a screen, a feature, theming, or the player, edit **`phlix-ui`** — not this repo.
 
-Pinned dependencies (source of truth: `package.json`; drift-gated by `tests/unit/docsPinConsistency.test.ts`): `@phlix/ui` `github:detain/phlix-ui#v1.1.0`, `@phlix/contracts` `github:detain/phlix-contracts#v0.5.9`, `@phlix/syncplay` `github:detain/phlix-syncplay#v0.1.11`. Peer runtime deps: Vue 3, Pinia, vue-router. Toolchain: Vite + `@vitejs/plugin-vue`, Vitest + jsdom + `@vue/test-utils`, flat ESLint, `vue-tsc`.
+Pinned dependencies (source of truth: `package.json`; drift-gated by `tests/unit/docsPinConsistency.test.ts`): `@phlix/ui` `github:detain/phlix-ui#v1.1.1`, `@phlix/contracts` `github:detain/phlix-contracts#v0.5.9`, `@phlix/syncplay` `github:detain/phlix-syncplay#v0.1.11`. Peer runtime deps: Vue 3, Pinia, vue-router. Toolchain: Vite + `@vitejs/plugin-vue`, Vitest + jsdom + `@vue/test-utils`, flat ESLint, `vue-tsc`.
 
 Historical record: [`VERIFICATION.md`](VERIFICATION.md) is the **archived** implementation
 ledger from the gap-category passes — dated, kept verbatim, and not maintained against the
@@ -541,7 +541,7 @@ deployment are local duties, see `docs/signing.md`). Docs that quote pin numbers
 by `tests/unit/docsPinConsistency.test.ts`; **a re-pin must update all five doc
 surfaces in the same commit.**
 
-> Current truth as of the `v1.1.0` ui pin (rotate this stamp with the step-6
+> Current truth as of the `v1.1.1` ui pin (rotate this stamp with the step-6
 > era-cite sweep): the widget SSOT version is `1.1.0` — S-tizen-16 executed the
 > first bump exactly as this pipeline promised (one `package.json` line plus the
 > stamped carriers). Release tags: origin still carries only the CI-rolling
@@ -552,7 +552,7 @@ surfaces in the same commit.**
 
 A `@phlix/ui` bump is not one line: it is a fixed loop whose gates each redden
 on exactly one forgotten surface. Run it in this order. The enum-pin eras
-(0.99.x through the current `v1.1.0` as of this writing — this sentence's
+(0.99.x through the current `v1.1.1` as of this writing — this sentence's
 stamp is itself a rotate-site, see step 6) showed lanes forgetting surfaces
 that no typecheck can see; the checklist below is what each of those burns
 taught.
