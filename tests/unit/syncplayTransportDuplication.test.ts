@@ -37,7 +37,7 @@
  *     mint's ±2600-char window must be identical between the two mints — the
  *     drift axis named by 023.
  *  4. FROZEN STAMP: each mint's window set equals the 19-token MessageType
- *     literal set below — verbatim from phlix-syncplay `v0.1.10:src/messages.ts`
+ *     literal set below — verbatim from phlix-syncplay `v0.1.11:src/messages.ts`
  *     (measured byte-identical to the v0.1.8 set across the bump; the v0.1.7
  *     enum was identical too, which is why the old skewed pins agreed).
  *     `syncplay_member_joined` is NOT part of the set: the contract never
@@ -69,7 +69,7 @@ const MARKER = 'syncplay_host_elect';
 /** Window half-width around a marker mint; measured gap 2026-12-16 is 253159. */
 const MINT_WINDOW = 2600;
 
-/** Law 4 — the frozen v0.1.10 MessageType stamp (19 tokens, sorted; v0.1.8-identical). */
+/** Law 4 — the frozen v0.1.11 MessageType stamp (19 tokens, sorted; v0.1.8↔v0.1.10↔v0.1.11-identical). */
 const FROZEN_MESSAGE_TYPES = [
   'syncplay_chat',
   'syncplay_error',
@@ -146,7 +146,7 @@ describe('syncplay transport duplication — two mints, one entry carrier (S-tiz
     ).toEqual({ missingFromB: [], missingFromA: [] });
   });
 
-  it('law 4: each mint window is the frozen MessageType set (19 tokens, v0.1.10 == v0.1.8)', () => {
+  it('law 4: each mint window is the frozen MessageType set (19 tokens, v0.1.11 == v0.1.8)', () => {
     const source = readFileSync(join(ASSETS_DIR, carriers[0]), 'utf8');
     for (const at of markerPositions(source)) {
       const stamp = embeddedStamp(source.slice(Math.max(0, at - MINT_WINDOW), at + MINT_WINDOW));

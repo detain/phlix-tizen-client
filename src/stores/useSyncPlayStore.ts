@@ -38,7 +38,7 @@
  * `@phlix/contracts` v0.5.7 (S415 type truth: `SyncPlayGroup` IS the
  * `GroupState::getState()` emission with a DICT `members`, the list-row
  * vocabulary lives on `SyncPlayGroupListItem`, and the five REST envelopes
- * are declared) and framed by `@phlix/syncplay` v0.1.10.
+ * are declared) and framed by `@phlix/syncplay` v0.1.11 (wire-token set measured identical across v0.1.10 to v0.1.11; rider re-pin 2026-12-16).
  *
  * Pin-cite currency (review tizen Minor-1, 2026-11-04): both cites above
  * advanced from the #v0.5.4/#v0.1.6 stamps of the prior leg with the
@@ -339,7 +339,7 @@ const RATE_ENVELOPE_MAX = 4;
  * rate is IGNORED (the previous rate survives) rather than rescaled, because
  * silently altering a clean value is the worse lie.
  *
- * Wire truth at this pin (@phlix/syncplay v0.1.10 — cite advanced from #v0.1.8
+ * Wire truth at this pin (@phlix/syncplay v0.1.11 — cites advanced from #v0.1.8 via #v0.1.10
  * with the 2026-12-16 DEP-WAVE-1216 leg (hoist collapse; MessageType enum diff
  * measured empty across the span), itself from #v0.1.7 with the 2026-11-11
  * dependency wave, and that from the #v0.1.6 cite the 2026-11-03 cascade
@@ -703,7 +703,7 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
   // so the server sees the same member come back (mirrors @phlix/ui).
   let memberId: string | null = null;
 
-  // T-15: forward-compat observability. `@phlix/syncplay` v0.1.10 surfaces frames
+  // T-15: forward-compat observability. `@phlix/syncplay` v0.1.11 surfaces frames
   // outside its 19 canonical `syncplay_*` types via `onUnknownFrame` (channel and
   // type set re-verified identical at this pin — the cite advanced from #v0.1.8
   // with the 2026-12-16 DEP-WAVE-1216 leg, that from #v0.1.7 with the 2026-11-11
