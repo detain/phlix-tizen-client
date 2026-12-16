@@ -34,6 +34,32 @@ ledger accepts deliberately:
 
 ## [Unreleased]
 
+### Changed — dependency wave DEP-WAVE-1216: `@phlix/syncplay` #v0.1.8 → #v0.1.10 (ratified hoist divergence retired), `@types/node` ^26.6.12, `package/` re-vendored, CI action seats — 2026-12-16
+
+The widget now speaks one syncplay: the root pin advanced #v0.1.8 → #v0.1.10 to
+equal @phlix/ui's declared edge, collapsing the estate's last ratified hoist
+divergence into a single shared copy (owner directive 2026-12-16). Wire truth
+re-verified, not copied: the `MessageType` literal set is byte-identical across
+v0.1.8↔v0.1.10 (19 tokens; evidence in the lane report); the span's upstream
+deltas (group-state members-absent refusal, frozen groups, additive nudge
+callback, pacing seams) change nothing this store consumes. Ledgers rotated
+IN-STEP from measured red: the lockwalk hoist-equality ratification ledger is
+now EMPTY (retirement ritual per the windows precedent); the
+transport-duplication guard (phlix-tizen-023) re-derived on the fresh graph —
+both enum copies now mint inside the single `index-*` entry carrier, pinned as
+two-mints-one-carrier with per-mint vocabulary equality, stronger than the old
+union scan. `@types/node` ^26.6.12 (dev-only; the dependabot #147 companion
+line per the owner PR ruling). `package/` re-vendored from a clean
+`npm ci` build: the base commit's owner "updated libs" lock churn re-shaped
+rolldown chunking without a rebuild (198 → 144 JS chunks / 7 CSS held; entry
+`index-DhK7Nk9n.js`; entry css unmoved at 480,091 B), which had left the
+committed widget stale against its own lock — the origin Build freshness gate
+red at c8aa1a51 is cured here. CI action seats rotated to registry latest (past
+the dependabot PR targets per the owner rule): setup-node → 8fccf151e3ba
+(v7.2.0, 5 seats), codeql-action init/analyze → faf3e3d179 (v4.39.7, 2 seats),
+action-gh-release → ceb6a26d4ab (v3.0.6, 2 seats). Suite conservation: 71 files
+/ 1495 tests, counts unchanged; vue-tsc dual typecheck + eslint green.
+
 ### Changed — docs erratum: the `crypto.randomUUID` token census at the
   #v1.1.0 pin is 9, not 7; an exact whole-bundle per-chunk map is now pinned —
   2026-12-12

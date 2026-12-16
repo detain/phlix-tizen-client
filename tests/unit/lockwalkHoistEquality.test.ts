@@ -17,7 +17,7 @@
  * pins read only committed files — hermetic with or without node_modules):
  *  1. ROOT PIN TRUTH: the root package.json and the root lock `packages[""]`
  *     entry agree byte-for-byte on all three git-pinned phlix deps
- *     (`@phlix/contracts#v0.5.9`, `@phlix/syncplay#v0.1.8`, `@phlix/ui#v1.1.0`),
+ *     (`@phlix/contracts#v0.5.9`, `@phlix/syncplay#v0.1.10`, `@phlix/ui#v1.1.0`),
  *     and the root materialization nodes carry the matching versions with the
  *     pinned `git+ssh` resolved SHAs.
  *  2. UI EDGE CENSUS: ui's lock node declares EXACTLY the five runtime deps
@@ -32,16 +32,18 @@
  *     ui edge, the resolved node's version MUST equal the declared tag
  *     (stripped of its `v`) — or the edge MUST appear in RATIFIED_HOISTS
  *     below keyed by `ui-node-path>@dep@declared-tag` with exactly the
- *     materialized version it ratifies. Today one edge needs ratification:
- *     syncplay v0.1.10 (declared by ui) hoisting to the root's 0.1.8.
- *     Every direction of change reddens: root syncplay bump → version no
- *     longer matches the ratification; ui re-pin → the edge stops diverging
- *     and the stale ledger entry reddens (retirement ritual, mirroring the
- *     windows `RATIFIED_HOISTS is empty` law); a nested copy materializing →
- *     the edge resolves nested, the ratified hoist no longer describes the
- *     tree.
+ *     materialized version it ratifies. The ledger is EMPTY at the current
+ *     settle: the owner directive 2026-12-16 dependency wave re-pinned the
+ *     root `@phlix/syncplay` to #v0.1.10 — EQUAL to ui's declared edge —
+ *     collapsing the sole ratified divergence (retirement ritual, mirroring
+ *     the windows `RATIFIED_HOISTS is empty` law). Every direction of change
+ *     reddens: a root syncplay move away from ui's tag → a new divergence
+ *     appears unratified; ui re-pin to a different tag than the root → same
+ *     conviction from the other side; a nested copy materializing → the edge
+ *     resolves nested and the equality claim rotates into a census red here.
  *  5. UI SUBTREE FLATNESS: the lock carries NO nested `@phlix/*` nodes under
- *     ui at all — the divergence is pure hoisting, pinned as such.
+ *     ui at all — the shared copies ride the hoisted root materialization,
+ *     pinned as such.
  *
  * Intersects phlix-tizen-023 (the runtime story of the same skew: both copies
  * of the transport embedded in the bundle) — that half is guarded in
@@ -78,22 +80,22 @@ const rootPkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as 
 /** The root package.json git pins (law 1 first half). */
 const ROOT_GIT_PINS: Record<string, string> = {
   '@phlix/contracts': 'github:detain/phlix-contracts#v0.5.9',
-  '@phlix/syncplay': 'github:detain/phlix-syncplay#v0.1.8',
+  '@phlix/syncplay': 'github:detain/phlix-syncplay#v0.1.10',
   '@phlix/ui': 'github:detain/phlix-ui#v1.1.0',
 };
 
-/** Root materialization identities at the 0df0c68c settle (law 1 second half;
- *  rotate WITH the re-pin that moves the SHA, never silently). */
+/** Root materialization identities at the 2026-12-16 dep-wave settle (law 1
+ *  second half; rotate WITH the re-pin that moves the SHA, never silently). */
 const ROOT_NODE_VERSIONS: Record<string, string> = {
   '@phlix/contracts': '0.5.9',
-  '@phlix/syncplay': '0.1.8',
+  '@phlix/syncplay': '0.1.10',
   '@phlix/ui': '1.1.0',
 };
 const ROOT_NODE_RESOLVED: Record<string, string> = {
   '@phlix/contracts':
     'git+ssh://git@github.com/detain/phlix-contracts.git#a7ec45cc0f1db6f72b39eb8480d3f8051cd8c27a',
   '@phlix/syncplay':
-    'git+ssh://git@github.com/detain/phlix-syncplay.git#d3cbfc7a714b1baea01a7266f9d9e10e45930c41',
+    'git+ssh://git@github.com/detain/phlix-syncplay.git#c2fbc3e8aef504be9371e6ae77a28e7ac4579f0b',
   '@phlix/ui': 'git+ssh://git@github.com/detain/phlix-ui.git#ad76a8b5184fd8d41e77660cc1291e839b8970e1',
 };
 
@@ -117,17 +119,16 @@ const UI_EDGE_NAMES = [
  * that moves the root version (bump), each carrying attribution — the ledger
  * is a disclosure record, never a silence machine.
  */
-const RATIFIED_HOISTS: Record<string, string> = {
-  [`${UI_NODE}>@phlix/syncplay@v0.1.10`]: '0.1.8',
-  // PLATE2-TIZEN (2026-12-12) RETIRED the contracts row here: ui@1.1.0 declares
-  // contracts#v0.5.9, EQUAL to the root pin — the divergence the CI-sweep-1208
-  // entry ledgered is gone, and the retirement ritual (windows law) demands the
-  // entry die in the commit that moves the declaring side. The syncplay row
-  // RE-KINDLED from v0.1.7 to v0.1.10 by the same ui re-pin: ui now declares
-  // #v0.1.10 while the root stays #v0.1.8; the MessageType enum is byte-identical
-  // across that span (verified v0.1.8 vs v0.1.10), so the hoist remains type-
-  // compatible — re-ratified at the new tag, root re-pin is a separate queue row.
-};
+const RATIFIED_HOISTS: Record<string, string> = {};
+// DEP-WAVE-1216 (2026-12-16, owner directive) RETIRED the syncplay row here:
+// the root pin moved #v0.1.8 → #v0.1.10, EQUAL to ui's declared edge, and the
+// hoist collapsed to honest equality (lock proves the dedupe: no nested copy,
+// both consumers resolve the root node). The MessageType enum is byte-identical
+// across the whole 0.1.8↔0.1.10 span (dist literal-set diff measured empty at
+// this bump), so no wire-vocabulary movement rode the retirement. The
+// contracts row had already retired at PLATE2-TIZEN. The empty ledger is now
+// the pin (windows law): any future divergence must re-appear here, keyed and
+// attributed, before it may ship.
 
 /** Declared `github:...#tag` → tag without the leading v, else null. */
 function declaredTag(spec: string): string | null {
@@ -148,7 +149,7 @@ function resolveEdge(dep: string): { nodePath: string; node: LockNode } | null {
   return null;
 }
 
-describe('lockwalk hoist equality — ui’s syncplay edge is a ratified divergent hoist (S-tizen-20 / phlix-tizen-069)', () => {
+describe('lockwalk hoist equality — ui’s git-pinned edges ride honest equality (S-tizen-20 / phlix-tizen-069)', () => {
   it('law 1: root package.json git pins equal the lock root deps entry byte-for-byte', () => {
     const lockRootDeps = lock.packages[''].dependencies ?? {};
     for (const [name, spec] of Object.entries(ROOT_GIT_PINS)) {
@@ -207,12 +208,12 @@ describe('lockwalk hoist equality — ui’s syncplay edge is a ratified diverge
         `stale ratification ${key} — the divergence it ledgered is gone; RETIRE the entry (windows ritual)`
       ).toBe(true);
     }
-    // The finding's own fact restated as a pin (not prose): ui declares v0.1.10
-    // against a 0.1.8 root — that one row is the whole ledger today since the
-    // PLATE2-TIZEN ui re-pin made the contracts edge honest equality (0.5.9).
-    expect(RATIFIED_HOISTS).toEqual({
-      'node_modules/@phlix/ui>@phlix/syncplay@v0.1.10': '0.1.8',
-    });
+    // The finding's own fact restated as a pin (not prose): every git-pinned ui
+    // edge is honest equality and the ledger is EMPTY — the 2026-12-16 dep wave
+    // retired the last ratified divergence (syncplay root re-pinned to ui's tag),
+    // mirroring the windows `RATIFIED_HOISTS is empty` law. An entry appearing
+    // here without a human re-ratification is the drift this guard exists to catch.
+    expect(RATIFIED_HOISTS).toEqual({});
     expect(lock.packages[UI_NODE].dependencies?.['@phlix/syncplay']).toBe(
       'github:detain/phlix-syncplay#v0.1.10'
     );

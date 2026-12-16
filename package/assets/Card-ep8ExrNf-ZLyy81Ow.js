@@ -1,1 +1,0 @@
-import{E as e,Rt as t,V as n,W as r,l as i,y as a}from"./messages-CJrHtZON-IxuNWcMu.js";var o=i(e({__name:`Card`,props:{padding:{type:Boolean,default:!0}},setup(e){return(i,o)=>(n(),a(`div`,{class:t([`phlix-card`,{"phlix-card--no-padding":!e.padding}])},[r(i.$slots,`default`,{},void 0,!0)],2))}}),[[`__scopeId`,`data-v-0e99c3b2`]]);export{o as t};

@@ -38,7 +38,7 @@
  * `@phlix/contracts` v0.5.7 (S415 type truth: `SyncPlayGroup` IS the
  * `GroupState::getState()` emission with a DICT `members`, the list-row
  * vocabulary lives on `SyncPlayGroupListItem`, and the five REST envelopes
- * are declared) and framed by `@phlix/syncplay` v0.1.8.
+ * are declared) and framed by `@phlix/syncplay` v0.1.10.
  *
  * Pin-cite currency (review tizen Minor-1, 2026-11-04): both cites above
  * advanced from the #v0.5.4/#v0.1.6 stamps of the prior leg with the
@@ -56,7 +56,10 @@
  * re-anchors plus server route-manifest regen #36 (three new server-side
  * routes, zero removals), none of it inside the five REST envelopes or the
  * group/member vocabulary this store consumes (re-verified at the new pin,
- * not copied). Historically-scoped cites in this file
+ * not copied). The DEP-WAVE-1216 leg (2026-12-16) advanced the syncplay cite once more,
+ * #v0.1.8 → #v0.1.10 — the ratified hoist divergence retired, ui's edge deduping to the
+ * single root copy; the MessageType vocabulary re-verified byte-identical across that
+ * span, not copied. Historically-scoped cites in this file
  * and its test (the S415 `retired in contracts v0.4.6` note, the
  * v0.1.2/v0.1.4 fold history) stay verbatim per the changelog law.
  * The 2026-11-09 #v0.99.25 re-vendor leg advanced this store to #v0.5.7 —
@@ -336,10 +339,11 @@ const RATE_ENVELOPE_MAX = 4;
  * rate is IGNORED (the previous rate survives) rather than rescaled, because
  * silently altering a clean value is the worse lie.
  *
- * Wire truth at this pin (@phlix/syncplay v0.1.8 — cite advanced from #v0.1.7
- * with the 2026-11-11 dependency wave, itself advanced from the #v0.1.6 cite
- * the 2026-11-03 cascade carried; the shape below re-verified identical at
- * this leg): the socket rail cannot even deliver a rate — `PlaybackCommand` is
+ * Wire truth at this pin (@phlix/syncplay v0.1.10 — cite advanced from #v0.1.8
+ * with the 2026-12-16 DEP-WAVE-1216 leg (hoist collapse; MessageType enum diff
+ * measured empty across the span), itself from #v0.1.7 with the 2026-11-11
+ * dependency wave, and that from the #v0.1.6 cite the 2026-11-03 cascade
+ * carried; the shape below re-verified identical at this leg): the socket rail cannot even deliver a rate — `PlaybackCommand` is
  * {type, position, serverTime}
  * and the sync handler surfaces only (memberId, position, isPlaying), so the
  * server's nudge `suggested_rate` never reaches this store. The guard
@@ -699,10 +703,11 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
   // so the server sees the same member come back (mirrors @phlix/ui).
   let memberId: string | null = null;
 
-  // T-15: forward-compat observability. `@phlix/syncplay` v0.1.8 surfaces frames
+  // T-15: forward-compat observability. `@phlix/syncplay` v0.1.10 surfaces frames
   // outside its 19 canonical `syncplay_*` types via `onUnknownFrame` (channel and
-  // type set re-verified identical at this pin — the cite advanced from #v0.1.7
-  // with the 2026-11-11 dependency wave; before that leg's pin the set was last
+  // type set re-verified identical at this pin — the cite advanced from #v0.1.8
+  // with the 2026-12-16 DEP-WAVE-1216 leg, that from #v0.1.7 with the 2026-11-11
+  // dependency wave; before that leg's pin the set was last
   // re-verified at #v0.1.6 with the 2026-11-03 cascade; the legs' new
   // send-return/UnknownFrame typing and LW-041/042/044 client-side discipline is
   // not read here); before this wiring they were dropped silently. Count every

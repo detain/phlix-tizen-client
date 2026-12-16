@@ -2,61 +2,57 @@
  * syncplayTransportDuplication — S-tizen-20 guard for phlix-tizen-023
  * (review tizen__webbuild R-001, Medium): the widget ships TWO copies of the
  * `@phlix/syncplay` transport inside the committed bundle, advanced on
- * INDEPENDENT re-pin schedules — the tizen-linked copy rides this repo's
- * `#v0.1.8` dep and the entry chunk; the ui-inlined copy rides whatever
- * syncplay pin @phlix/ui vendored when its bundle was built (the v0.1.7 era
- * at the measurement that raised this finding). One socket contract, two
+ * INDEPENDENT re-pin schedules — one copy is baked into `@phlix/ui`'s prebuilt
+ * dist (frozen at whatever syncplay pin ui vendored when its bundle was built)
+ * and the other rides this repo's direct dependency. One socket contract, two
  * embedded state machines: when their frame vocabulary or port law diverges,
  * the two consumers silently disagree on the same wire.
  *
- * THE LAWS (all measured 2026-12-04 at S-tizen-19 chain-head 0df0c68c,
- * re-derived from the committed package/ bytes, none from the review prose):
- *  1. DUPLICATION CENSUS: exactly TWO `package/assets/*.js` chunks embed the
- *     transport, each identified by the `syncplay_host_elect` MessageType
- *     literal (023's own discriminator — at the v0.1.7/v0.1.8 era it appears
- *     nowhere else in the estate vocabulary): one boot-entry chunk
- *     (`index-<hash>.js` — the tizen-linked copy) and one ui-inlined modal
- *     chunk (`SyncPlayModal-<hash>.js`). A third carrier, or the story
- *     collapsing to ONE copy (the routed root cure: ui externalizing the
- *     git-pinned phlix libs), reddens this pin on purpose — a human re-derives
- *     the guard when the duplication ends, exactly as every other count pin
- *     here works (estate tripwire law: moved pins are re-pins, not resets).
- *  2. PROTOCOL-STAMP EQUALITY: the full set of `syncplay_*` message-type
- *     literals embedded in the two copies is EQUAL. This is the drift axis
- *     named by 023 — the first frame-vocabulary divergence between the two
- *     pins (an enum member arriving on one side's re-pin before the other's)
- *     reddens here instead of shipping two disagreeing socket consumers.
- *  3. FROZEN STAMP: the shared set equals the v0.1.8 `MessageType` literal set
- *     below — 19 tokens, verbatim from phlix-syncplay `v0.1.8:src/messages.ts`
- *     (the v0.1.7 enum is identical, which is why the skewed pins agree
- *     today). `syncplay_member_joined` is NOT part of the set: the contract
- *     never minted it ("that is a Tizen invention" — syncplay messages.ts
- *     @645 at v0.1.8), and neither bundle copy carries it.
- *  4. PORT-LAW PRESENCE: each carrier chunk embeds the direct-lane `8097`
- *     literal (tizen's `src/syncplayTransport.ts` default port and ui's
- *     direct lane; the transport source itself carries `:8097` only in
- *     doccomments, which do not survive the bundle — presence is asserted at
- *     chunk level, counts are NOT pinned equal because the two graphs mint
- *     the literal from different producers: 2 hits in the entry chunk, 1 in
- *     the modal chunk at 0df0c68c).
+ * HOIST-COLLAPSE RE-ANCHOR (2026-12-16, DEP-WAVE-1216, from measured red): the
+ * ratified `#v0.1.8` divergence retired (owner directive 2026-12-16 — see
+ * lockwalkHoistEquality.test.ts) AND the owner's 2026-12-16 "updated libs"
+ * lock rolldown change collapsed the chunk topology: at the re-vendored
+ * package/ tree BOTH embedded copies now mint inside the single `index-*`
+ * entry chunk (marker offsets measured 16108 / 269267 at index-DhK7Nk9n.js),
+ * and the old `useSyncPlayStore-<vendor>-<build>.js` double-hash modal carrier
+ * is GONE. Two mints in one chunk is the SAME 023 hazard (the copies stay
+ * independently-versioned sources — only the file changed), so the drift laws
+ * are preserved at STRONGER granularity: each mint's own ±2600-char window must
+ * speak a vocabulary equal to the other's AND equal to the frozen 19-token
+ * stamp below — a one-sided enum drift now reddens even inside one shared
+ * chunk, where the old union scan would have smoothed it over.
+ *
+ * THE LAWS (re-derived 2026-12-16 from the committed package/ bytes):
+ *  1. CARRIER CENSUS: exactly ONE `package/assets/*.js` chunk embeds the
+ *     transport and it is the `index-*` boot-entry chunk. A second carrier
+ *     chunk, a zero-carrier bundle, or a `useSyncPlayStore-*` chunk (the old
+ *     era's modal carrier naming) each reddens on purpose — a human re-derives
+ *     the guard when the topology moves, exactly as every other count pin here
+ *     works (estate tripwire law: moved pins are re-pins, not resets).
+ *  2. MINT CENSUS: exactly TWO `syncplay_host_elect` mints ride that chunk —
+ *     the ui-baked copy and the root-dependency copy. A future ui release that
+ *     externalizes the git-pinned phlix libs (the routed root cure) would drop
+ *     this to ONE mint and redden here — by design.
+ *  3. PER-MINT VOCABULARY EQUALITY: the `syncplay_*` literal set inside each
+ *     mint's ±2600-char window must be identical between the two mints — the
+ *     drift axis named by 023.
+ *  4. FROZEN STAMP: each mint's window set equals the 19-token MessageType
+ *     literal set below — verbatim from phlix-syncplay `v0.1.10:src/messages.ts`
+ *     (measured byte-identical to the v0.1.8 set across the bump; the v0.1.7
+ *     enum was identical too, which is why the old skewed pins agreed).
+ *     `syncplay_member_joined` is NOT part of the set: the contract never
+ *     minted it ("that is a Tizen invention" — syncplay messages.ts @645), and
+ *     neither embedded copy carries it.
+ *  5. PORT-LAW PRESENCE: the carrier chunk embeds the direct-lane `8097`
+ *     literal (tizen's `src/syncplayTransport.ts` default port and ui's direct
+ *     lane; the transport source itself carries `:8097` only in doccomments,
+ *     which do not survive the bundle — presence is asserted at chunk level,
+ *     counts are NOT pinned because the graphs mint the literal from different
+ *     producers).
  *
  * NAME ROTATION: chunk hashes rotate on every `package/` rebuild — the prefix
- * law (index- / useSyncPlayStore-) is what this guard pins. Measured names at
- * 0df0c68c: `index-33KZqu_R.js`, `SyncPlayModal-CTCQA-m5-Tn-uRIDq.js` (the
- * modal chunk keeps the exact hash 023's prose cites; the entry chunk rotated
- * when S-tizen-19's regen chain finalized the graph).
- * CARRIER-NAME RE-ANCHOR (2026-12-12 #v1.1.0 re-vendor, PLATE2-TIZEN, from
- * measured red): at ui v1.1.0 the transport embed MOVED chunk inside the
- * vendor — `git`-provable in `node_modules/@phlix/ui/dist`: the
- * `syncplay_host_elect` marker now rides `useSyncPlayStore-C44pKUP0.js`
- * (the modal imports the store; ui's SyncPlayModal-* chunks no longer carry
- * it). The widget copy is the double-hash chunk `useSyncPlayStore-C44pKUP0-
- * <build>.js` — VENDOR hash C44pKUP0 identical to the ui dist file, proving
- * provenance — and tizen's own store compiles to the SINGLE-hash
- * `useSyncPlayStore-<hash>.js` (grep-verified carrier-free). Laws 1/2
- * therefore anchor on `useSyncPlayStore-` prefixed-by a double hash; the
- * duplication census (TWO copies), one-marker-each, stamp equality and the
- * frozen 19-token set all HOLD unchanged — this is naming, not contract.
+ * law (index-) is what this guard pins. Measured carrier at the 2026-12-16
+ * settle: `index-DhK7Nk9n.js`.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
@@ -70,8 +66,11 @@ const ASSETS_DIR = join(__dirname, '..', '..', 'package', 'assets');
 /** The MessageType discriminator (023's marker): present once per embedded copy. */
 const MARKER = 'syncplay_host_elect';
 
-/** Law 3 — the frozen v0.1.8 MessageType stamp (19 tokens, sorted). */
-const V018_MESSAGE_TYPES = [
+/** Window half-width around a marker mint; measured gap 2026-12-16 is 253159. */
+const MINT_WINDOW = 2600;
+
+/** Law 4 — the frozen v0.1.10 MessageType stamp (19 tokens, sorted; v0.1.8-identical). */
+const FROZEN_MESSAGE_TYPES = [
   'syncplay_chat',
   'syncplay_error',
   'syncplay_group_create',
@@ -98,7 +97,7 @@ function assetFiles(): string[] {
   return readdirSync(ASSETS_DIR).filter((f) => f.endsWith('.js'));
 }
 
-/** Every syncplay_* message-type literal embedded in a chunk, deduped, sorted. */
+/** Every syncplay_* message-type literal embedded in a source slice, deduped, sorted. */
 function embeddedStamp(source: string): string[] {
   return [...new Set(source.match(/syncplay_[a-z]+(?:_[a-z]+)*/g) ?? [])].sort();
 }
@@ -107,61 +106,58 @@ function countOf(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
 }
 
-describe('syncplay transport duplication — the two embedded copies (S-tizen-20 / phlix-tizen-023)', () => {
+/** Offsets of every MARKER occurrence, ascending. */
+function markerPositions(source: string): number[] {
+  return [...source.matchAll(/syncplay_host_elect/g)].map((m) => m.index);
+}
+
+describe('syncplay transport duplication — two mints, one entry carrier (S-tizen-20 / phlix-tizen-023 / DEP-WAVE-1216)', () => {
   const files = assetFiles();
   const carriers = files.filter((f) => readFileSync(join(ASSETS_DIR, f), 'utf8').includes(MARKER));
 
-  it('law 1: EXACTLY TWO chunks embed the transport, one entry + one ui-modal carrier', () => {
-    expect(carriers.length, `syncplay carriers: ${carriers.join(', ')}`).toBe(2);
-    const sorted = [...carriers].sort();
-    expect(sorted.filter((f) => f.startsWith('index-')).length, `entry carriers in ${sorted}`).toBe(
-      1
-    );
-    // v1.1.0 era: the ui-inlined modal copy rides the double-hash
-    // useSyncPlayStore vendor chunk (see NAME ROTATION re-anchor note);
-    // tizen's own single-hash useSyncPlayStore-*.js chunk carries NO marker.
+  it('law 1: exactly ONE chunk embeds the transport and it is the index-* entry carrier', () => {
+    expect(carriers.length, `syncplay carriers: ${carriers.join(', ')}`).toBe(1);
+    expect(carriers[0].startsWith('index-'), `carrier naming: ${carriers[0]}`).toBe(true);
+    // The old era's modal/store carrier naming is extinct in this graph.
     expect(
-      sorted.filter((f) => /^useSyncPlayStore-[^-]+-[^-]+\.js$/.test(f)).length,
-      `modal carriers in ${sorted}`
-    ).toBe(1);
+      files.filter((f) => /^useSyncPlayStore-/.test(f)),
+      `useSyncPlayStore-* chunks: ${files.filter((f) => /^useSyncPlayStore-/.test(f)).join(', ')}`
+    ).toEqual([]);
   });
 
-  it('law 1a: the marker appears exactly once per carrier (one enum mint each)', () => {
-    for (const file of carriers) {
-      const source = readFileSync(join(ASSETS_DIR, file), 'utf8');
-      expect(countOf(source, MARKER), `marker count in ${file}`).toBe(1);
-    }
+  it('law 2: the carrier holds EXACTLY TWO enum mints (ui-baked copy + root copy)', () => {
+    const source = readFileSync(join(ASSETS_DIR, carriers[0]), 'utf8');
+    expect(countOf(source, MARKER), `marker count in ${carriers[0]}`).toBe(2);
   });
 
-  it('law 2: the two embedded copies speak ONE frame vocabulary (stamp equality)', () => {
-    const [entry] = carriers.filter((f) => f.startsWith('index-'));
-    const [modal] = carriers.filter((f) => /^useSyncPlayStore-[^-]+-[^-]+\.js$/.test(f));
-    expect(entry, 'entry carrier named by law 1').toBeDefined();
-    expect(modal, 'modal carrier named by law 1').toBeDefined();
-    const entryStamp = embeddedStamp(readFileSync(join(ASSETS_DIR, entry), 'utf8'));
-    const modalStamp = embeddedStamp(readFileSync(join(ASSETS_DIR, modal), 'utf8'));
-    const missingFromModal = entryStamp.filter((t) => !modalStamp.includes(t));
-    const missingFromEntry = modalStamp.filter((t) => !entryStamp.includes(t));
+  it('law 3: the two mints speak ONE frame vocabulary (per-mint stamp equality)', () => {
+    const source = readFileSync(join(ASSETS_DIR, carriers[0]), 'utf8');
+    const positions = markerPositions(source);
+    expect(positions.length, 'mint count before stamp comparison').toBe(2);
+    const [first, second] = positions;
+    expect(first, 'first mint named by law 2').toBeDefined();
+    expect(second, 'second mint named by law 2').toBeDefined();
+    const windowOf = (at: number) => source.slice(Math.max(0, at - MINT_WINDOW), at + MINT_WINDOW);
+    const stampA = embeddedStamp(windowOf(first));
+    const stampB = embeddedStamp(windowOf(second));
     expect(
-      { missingFromModal, missingFromEntry },
+      { missingFromB: stampA.filter((t) => !stampB.includes(t)), missingFromA: stampB.filter((t) => !stampA.includes(t)) },
       'the two @phlix/syncplay copies diverged — re-pin schedule skew (phlix-tizen-023)'
-    ).toEqual({ missingFromModal: [], missingFromEntry: [] });
+    ).toEqual({ missingFromB: [], missingFromA: [] });
   });
 
-  it('law 3: the shared stamp is the frozen v0.1.8 MessageType set (19 tokens)', () => {
-    for (const file of carriers) {
-      expect(embeddedStamp(readFileSync(join(ASSETS_DIR, file), 'utf8')), file).toEqual(
-        V018_MESSAGE_TYPES
-      );
+  it('law 4: each mint window is the frozen MessageType set (19 tokens, v0.1.10 == v0.1.8)', () => {
+    const source = readFileSync(join(ASSETS_DIR, carriers[0]), 'utf8');
+    for (const at of markerPositions(source)) {
+      const stamp = embeddedStamp(source.slice(Math.max(0, at - MINT_WINDOW), at + MINT_WINDOW));
+      expect(stamp, `mint window at ${at}`).toEqual(FROZEN_MESSAGE_TYPES);
     }
     // The never-minted wire type stays absent from both copies.
-    expect(V018_MESSAGE_TYPES).not.toContain('syncplay_member_joined');
+    expect(FROZEN_MESSAGE_TYPES).not.toContain('syncplay_member_joined');
   });
 
-  it('law 4: each carrier chunk embeds the direct-lane port law literal 8097', () => {
-    for (const file of carriers) {
-      const source = readFileSync(join(ASSETS_DIR, file), 'utf8');
-      expect(/8097/.test(source), `8097 port law absent from ${file}`).toBe(true);
-    }
+  it('law 5: the carrier chunk embeds the direct-lane port law literal 8097', () => {
+    const source = readFileSync(join(ASSETS_DIR, carriers[0]), 'utf8');
+    expect(/8097/.test(source), `8097 port law absent from ${carriers[0]}`).toBe(true);
   });
 });

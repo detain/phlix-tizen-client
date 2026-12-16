@@ -1,1 +1,0 @@
-import{ct as e,rt as t}from"./messages-CJrHtZON-IxuNWcMu.js";function n(){let n=null;function r(){n?.abort();let e=typeof AbortController<`u`?new AbortController:null;return n=e,{signal:e?.signal,stale:()=>e!==n}}return t()&&e(()=>{n?.abort()}),{begin:r}}export{n as t};
