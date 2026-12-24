@@ -1555,6 +1555,122 @@ describe('useSyncPlayStore', () => {
     });
   });
 
+  // ── S-sp-014 (finding phlix-syncplay-014): the §5 ping loop ──────────────────
+  //
+  // The library ships the pacing law (`startPinger`, SPEC §10.1 single-flight,
+  // §10.2 first-round-now); the store's half is to DRIVE it on the right edges:
+  // armed at every `ws.onopen` (first dial AND every reconnect rung AND the
+  // visible-window re-ask — one arm site, never two that can drift), stopped
+  // wherever the live client dies (identity-guarded onclose, disconnectWs).
+  // These pins hold the recipe; the cadence law itself is the library's suite
+  // to prove. Before this row the TV member never sent a time_ping at all, so
+  // the drift estimator starved and S-sp-013's degraded signal could not fire.
+  describe('S-sp-014 ping loop', () => {
+    /** Dial + fire `onopen` on the newest socket (the RT-104 helper's shape,
+     *  re-declared here because that block owns its scope). */
+    function connectAndOpen(store: ReturnType<typeof useSyncPlayStore>): MockWebSocket {
+      store.connectWs('https://api.example.com', 'room-1', 'token-abc');
+      const socket = lastSocket();
+      socket.onopen?.({} as never);
+      return socket;
+    }
+
+    /** Parsed frame types the socket has carried, in order. */
+    function sentTypes(socket: MockWebSocket): string[] {
+      return socket.send.mock.calls.map(
+        (call) => String((JSON.parse(String(call[0])) as { type: string }).type),
+      );
+    }
+
+    it('onopen arms the loop: join first, first ping round rides synchronously behind it', () => {
+      const store = useSyncPlayStore();
+      const socket = connectAndOpen(store);
+      // The join must stay the LEADING frame (the arm site follows it — the
+      // server has no group to answer a ping about yet), and §10.2 makes the
+      // first round immediate: the estimator window starts filling at open.
+      expect(sentTypes(socket)).toEqual(['syncplay_group_join', 'syncplay_time_ping']);
+      store.disconnectWs();
+    });
+
+    it('the loop re-pings on the library cadence while the socket lives', () => {
+      vi.useFakeTimers();
+      try {
+        const store = useSyncPlayStore();
+        const socket = connectAndOpen(store);
+        socket.send.mockClear();
+
+        vi.advanceTimersByTime(30_000); // PING_INTERVAL_MS
+        expect(sentTypes(socket)).toEqual(['syncplay_time_ping']);
+        vi.advanceTimersByTime(30_000);
+        expect(sentTypes(socket)).toEqual(['syncplay_time_ping', 'syncplay_time_ping']);
+        store.disconnectWs();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a reconnect rung re-arms: the dead socket stops pinging, the rung socket pings on its own open', () => {
+      vi.useFakeTimers();
+      try {
+        const store = useSyncPlayStore();
+        const first = connectAndOpen(store);
+        // isInRoom law (shared with the ladder tests): the rung only arms
+        // while the store still holds the room.
+        // @ts-expect-error - setting directly for test
+        store.currentRoom = { group_id: 'room-1' };
+        // @ts-expect-error - setting directly for test
+        store.currentSession = { id: 'session-1', state: 'playing' };
+        first.onclose?.({ code: 1006 }); // honest death: onclose stops the loop
+        first.send.mockClear();
+
+        vi.advanceTimersByTime(2_000); // rung one (≤1000ms with jitter) dials
+        const reconnected = lastSocket();
+        expect(reconnected).not.toBe(first);
+        expect(sentTypes(first)).toEqual([]); // the retired loop never ticks
+
+        reconnected.onopen?.({} as never); // post-reconnect arm, same site
+        expect(sentTypes(reconnected)).toEqual(['syncplay_group_join', 'syncplay_time_ping']);
+        store.disconnectWs();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('disconnectWs CANCELS the loop — no ticks after an explicit leave', () => {
+      vi.useFakeTimers();
+      try {
+        const store = useSyncPlayStore();
+        const socket = connectAndOpen(store);
+        store.disconnectWs();
+        socket.send.mockClear();
+
+        vi.advanceTimersByTime(120_000);
+        expect(socket.send).not.toHaveBeenCalled(); // cancelled, not merely inert
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a room switch stops the old loop: the retired client socket never pings again', () => {
+      vi.useFakeTimers();
+      try {
+        const store = useSyncPlayStore();
+        const old = connectAndOpen(store);
+        // Join room-2 while room-1's socket is OPEN: connectWs retires the old
+        // handle through disconnectWs — detached handlers mean no close event
+        // will ever stop the old loop from here, so the retire path must.
+        store.connectWs('https://api.example.com', 'room-2', 'token-abc');
+        old.send.mockClear();
+
+        vi.advanceTimersByTime(120_000);
+        expect(old.send).not.toHaveBeenCalled();
+        store.disconnectWs();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   // ── S-tizen-08 / phlix-tizen-008 — the online edge of the spent-ladder wait ──
   // The store half of the relay-side cure: a router restart that never sleeps
   // the panel loses the socket WITHOUT a visibilitychange. The same single

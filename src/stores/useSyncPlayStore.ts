@@ -132,7 +132,8 @@ import type {
   SyncPlayRole,
   SyncPlayPermission,
 } from '@phlix/contracts';
-import { SyncPlayClient, serializeMessage } from '@phlix/syncplay';
+import { SyncPlayClient, serializeMessage, startPinger, PING_INTERVAL_MS } from '@phlix/syncplay';
+import type { PingerHandle } from '@phlix/syncplay';
 import { jitteredReconnectDelayMs } from '../api/hubRelay';
 import type { PendingPlayMediaCommand, HubRelayVisibilitySource, HubRelayOnlineSource } from '../api/hubRelay';
 import { syncPlayPortOverride } from '../endpointOverrides';
@@ -735,6 +736,45 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
   // Active @phlix/syncplay client for the current socket.
   let syncPlayClient: SyncPlayClient | null = null;
 
+  /**
+   * phlix-syncplay-014 (S-sp-014) — the §5 ping loop, driven by the library's
+   * own `startPinger` seam (finding phlix-syncplay-004's consumer half).
+   *
+   * Before this the store never paced a `time_ping`: `pingTime()` exists on
+   * the client and is documented "call periodically", but no call site did,
+   * so the drift estimator starved and the server's degraded-cadence signal
+   * (S-sp-013) could never fire for a TV member. The loop is NOT hand-rolled:
+   * `startPinger` ships the §10.1 single-flight law and runs its FIRST round
+   * synchronously (a connect/reconnect rebuilds the sync window at once,
+   * §10.2), and the library owns no timers — this store injects the platform
+   * `setTimeout`/`clearTimeout` pair.
+   *
+   * Lifetime: armed at `ws.onopen` — the SAME event that re-joins, so the
+   * first dial and every reconnect rung are one recipe — and stopped where
+   * the live client dies: the identity-guarded `onclose` and
+   * `disconnectWs()`. A pinger must never outlive the client whose
+   * `pingTime()` it calls.
+   */
+  let syncPlayPinger: PingerHandle | null = null;
+
+  /** Arm the ping loop for `client`, replacing any loop still held. Idempotent. */
+  function startSyncPlayPinger(client: SyncPlayClient): void {
+    stopSyncPlayPinger();
+    syncPlayPinger = startPinger({
+      ping: () => client.pingTime(),
+      now: () => Date.now(),
+      schedule: (callback, delayMs) => setTimeout(callback, delayMs),
+      cancel: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+      intervalMs: PING_INTERVAL_MS,
+    });
+  }
+
+  /** Stop the armed loop, if any. Repeat calls are inert. */
+  function stopSyncPlayPinger(): void {
+    syncPlayPinger?.stop();
+    syncPlayPinger = null;
+  }
+
   // This store instance's member id — minted once and reused across reconnects
   // so the server sees the same member come back (mirrors @phlix/ui).
   let memberId: string | null = null;
@@ -916,6 +956,13 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
         armLivenessWatch();
         // (Re)join the group over the socket once connected.
         client.joinGroup(roomId);
+        // S-sp-014 (phlix-syncplay-014): the join and the ping loop arm on the
+        // SAME event — `onopen` fires for the first dial AND for every
+        // reconnect rung (and for the visible-window re-ask), so "post-open
+        // and post-reconnect" is one recipe, never two that can drift.
+        // `startPinger` runs its first round synchronously, so the
+        // estimator's window starts filling now, not one interval from now.
+        startSyncPlayPinger(client);
       };
 
       ws.onmessage = (event) => {
@@ -960,6 +1007,11 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
         if (toRaw(wsConnection.value) !== ws) return;
         wsConnection.value = null;
         wsConnected.value = false;
+        // S-sp-014: the loop dies with the socket — a ping paced against a
+        // dead transport is at best a no-op and at worst re-arms forever.
+        // The next dial's `onopen` re-arms it (post-reconnect is covered by
+        // the same arm site as the first open).
+        stopSyncPlayPinger();
         client.onDisconnect();
 
         // Auto-reconnect on unexpected close (not manual disconnect).
@@ -1274,6 +1326,10 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
     disarmVisibleWindowRetry();
     disarmLivenessWatch(); // RT-104: same listener-pairing law for the liveness watch
 
+    // S-sp-014: an explicit leave ends the loop too — the handle must be
+    // cancelled, not left inert, the same listener-pairing law
+    // disarmLivenessWatch follows two lines above.
+    stopSyncPlayPinger();
     if (syncPlayClient) {
       syncPlayClient.leaveGroup();
       syncPlayClient.onDisconnect();
