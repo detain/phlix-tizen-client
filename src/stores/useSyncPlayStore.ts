@@ -296,6 +296,15 @@ type RemotePlaybackCommand = {
   /** Milliseconds — the wire unit; applied verbatim on receive (S293). */
   position?: number;
   rate?: number;
+  /**
+   * The sync-return leg's server clock observation, EPOCH MILLISECONDS
+   * (library-normalized per carrier — syncplay-003 / S-sp-003: the arg the
+   * 3-param `onPlaybackSync` bind used to drop). Stamped ONLY by the sync
+   * rail; the command arms keep it absent (an observation nobody made must
+   * not re-stamp the clock — the ui S-ui-player-15 law). The play/pause
+   * arms re-stamp `serverTime`/`lastSync` from it, guarded.
+   */
+  serverTimeMs?: number;
 };
 
 // ---- Normalization (wire group → @phlix/contracts types) -------------------
@@ -343,15 +352,23 @@ const RATE_ENVELOPE_MAX = 4;
  * with the 2026-12-16 DEP-WAVE-1216 leg (hoist collapse; MessageType enum diff
  * measured empty across the span), itself from #v0.1.7 with the 2026-11-11
  * dependency wave, and that from the #v0.1.6 cite the 2026-11-03 cascade
- * carried; the shape below re-verified identical at this leg): the socket rail cannot even deliver a rate — `PlaybackCommand` is
- * {type, position, serverTime}
- * and the sync handler surfaces only (memberId, position, isPlaying), so the
- * server's nudge `suggested_rate` never reaches this store. The guard
- * protects the store's PUBLIC seam (`onRemoteCommand` is exported) against
- * callers that do pass a rate, and stands ready for a future library that
- * forwards one — the source pin in tests/unit/useSyncPlayStore.test.ts pins
- * the rail's rate-free shape so a re-pin that starts forwarding `rate` turns
- * that pin red and forces a deliberate look at this envelope.
+ * carried; the shape below re-verified identical at this leg): the COMMAND
+ * rail is rate-free — `PlaybackCommand` is {type, position, serverTime} and
+ * no nudge rides it. The SYNC rail is not: `onPlaybackSync` fires the
+ * documented five args (memberId, position, isPlaying, serverTime, nudge) and
+ * since S-sp-003 the bind below forwards serverTime plus
+ * `nudge.suggested_rate`, so the server's directed correction reaches the
+ * application arms here. The old text of this docblock claimed the sync
+ * handler "surfaces only (memberId, position, isPlaying)" — that described
+ * the collapsing 3-param BIND, not the library, and the no-rate excuse
+ * belongs to the hub-relay `:8804` carrier alone (phlix-hub produces zero
+ * nudge frames, SPEC §8.4). This store's room socket is the DIRECT `:8097`
+ * lane — the one carrier that unicasts nudges (finding syncplay-003). The
+ * guard protects the store's PUBLIC seam (`onRemoteCommand` is exported)
+ * against callers that pass a rate, and re-validates the forwarded nudge
+ * rate at application — the source pin in tests/unit/useSyncPlayStore.test.ts
+ * holds the COMMAND rail's rate-free shape and the SYNC rail's forwarding
+ * bind, so either moving without a deliberate look turns that pin red.
  */
 function optFiniteRate(value: unknown): number | undefined {
   if (value === undefined || value === null) return undefined;
@@ -370,6 +387,25 @@ function isoFromUnixSeconds(seconds: unknown): string {
   const s = num(seconds, 0);
   const stamp = s > 0 && s <= MAX_PLAUSIBLE_EPOCH_SECONDS ? s : Date.now() / 1000;
   return new Date(stamp * 1000).toISOString();
+}
+
+/**
+ * Session-clock re-stamp from the sync-return leg's server observation
+ * (syncplay-003 / S-sp-003). The library guarantees a finite ms number here
+ * (`serverTimeOrNow` — a stamped frame carries the server's own clock, an
+ * unstamped one falls back to the synchronized time), but the public-seam
+ * doctrine re-validates: NON-FINITE, NEGATIVE or out-of-Date-domain (the
+ * same |s| > 1e11 plausibility window {@link isoFromUnixSeconds} enforces)
+ * stamps are DROPPED — the prior clock survives, never a poisoned re-stamp.
+ * The session's `serverTime` speaks unix SECONDS (the wire's unit at the
+ * group-state rail), so the ms observation is converted once, here.
+ */
+function serverClockFields(serverTimeMs: number | undefined): Partial<LocalSyncPlaySession> {
+  if (serverTimeMs === undefined) return {};
+  const ms = num(serverTimeMs, Number.NaN);
+  if (!Number.isFinite(ms) || ms < 0 || ms > MAX_PLAUSIBLE_EPOCH_SECONDS * 1000) return {};
+  const seconds = ms / 1000;
+  return { serverTime: seconds, lastSync: isoFromUnixSeconds(seconds) };
 }
 
 /** The group id under either spelling (`group_id` from state, `id` from a listing row). */
@@ -821,8 +857,19 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
         onState: (group) => applyGroupState(group),
         onPlaybackCommand: (command) =>
           onRemoteCommand({ type: command.type, position: optFiniteMs(command.position) }),
-        onPlaybackSync: (_memberId, position, isPlaying) =>
-          onRemoteCommand({ type: isPlaying ? 'play' : 'pause', position: optFiniteMs(position) }),
+        // syncplay-003 (S-sp-003): the five documented args, not three. The
+        // 4th (serverTime, ms, library-normalized) feeds the session clock
+        // re-stamp and the 5th (nudge) carries the server's directed
+        // `suggested_rate` into the application arms — the store's rate
+        // consumer. An ordinary group echo has no nudge, so `rate` arrives
+        // undefined and the arms change nothing (absent ≠ zeroed).
+        onPlaybackSync: (_memberId, position, isPlaying, serverTime, nudge) =>
+          onRemoteCommand({
+            type: isPlaying ? 'play' : 'pause',
+            position: optFiniteMs(position),
+            serverTimeMs: serverTime,
+            rate: nudge?.suggested_rate,
+          }),
         onError: (code, message) => {
           wsError.value = `${code}: ${message}`;
         },
@@ -1282,19 +1329,37 @@ export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
    * optFiniteMs guard (M-TIZEN-27) runs at the socket boundary above. This
    * function is ALSO a public store seam: callers here bypass the socket
    * guard, so the rate arm re-validates at application (optFiniteRate,
-   * M-TIZEN-40).
+   * M-TIZEN-40) and the sync-return clock stamp through the same domain
+   * discipline (serverClockFields). Since S-sp-003 the socket's sync rail
+   * forwards BOTH extras on its play/pause commands; commands without them
+   * (every command-rail frame, every caller of the old shape) apply exactly
+   * what they applied before.
    */
   function onRemoteCommand(command: RemotePlaybackCommand): void {
     if (!currentSession.value) return;
 
     switch (command.type) {
-      case 'play':
-        currentSession.value = { ...currentSession.value, state: 'playing' };
+      case 'play': {
+        const rate = optFiniteRate(command.rate);
+        currentSession.value = {
+          ...currentSession.value,
+          ...serverClockFields(command.serverTimeMs),
+          ...(rate !== undefined ? { playbackRate: rate } : {}),
+          state: 'playing',
+        };
         break;
+      }
 
-      case 'pause':
-        currentSession.value = { ...currentSession.value, state: 'paused' };
+      case 'pause': {
+        const rate = optFiniteRate(command.rate);
+        currentSession.value = {
+          ...currentSession.value,
+          ...serverClockFields(command.serverTimeMs),
+          ...(rate !== undefined ? { playbackRate: rate } : {}),
+          state: 'paused',
+        };
         break;
+      }
 
       case 'seek':
         if (command.position !== undefined) {

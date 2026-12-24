@@ -352,21 +352,29 @@ describe('useSyncPlayStore', () => {
       expect(store.currentSession?.playbackRate).toBe(1.5);
     });
 
-    it('M-TIZEN-40 source pin: the socket rails never forward a rate at this pin', () => {
-      // @phlix/syncplay v0.1.8 PlaybackCommand is {type, position, serverTime}
-      // — no rate exists to forward (shape re-verified against the installed
-      // #v0.1.8 types at the 2026-11-11 dependency-wave leg; the cite advanced
-      // from #v0.1.7, and the command shape is byte-stable across the whole
-      // #v0.1.6 → #v0.1.8 line). These pins make that wire truth
-      // load-bearing: a future library/re-pin that starts forwarding `rate`
-      // reddens this test and forces a deliberate look at the envelope.
+    it('source pins: the command rail stays rate-free; the sync rail forwards serverTime + nudge (S-sp-003)', () => {
+      // @phlix/syncplay PlaybackCommand is {type, position, serverTime} — no
+      // rate exists on the COMMAND rail to forward (shape re-verified against
+      // the installed types at each dependency-wave leg; the command shape is
+      // byte-stable across the whole #v0.1.6 → #v0.1.11 line). S-sp-003
+      // (finding syncplay-003) widened the SYNC rail to the documented
+      // five-arg onPlaybackSync form: serverTime and nudge.suggested_rate are
+      // now forwarded, so the arity-collapse the old 3-param bind committed
+      // is structurally impossible again. These pins make BOTH halves
+      // load-bearing: a command rail that starts forwarding a rate, or a sync
+      // bind that collapses back under five args, reddens this test and
+      // forces a deliberate look at the envelope.
       const src = readFileSync(join(process.cwd(), 'src', 'stores', 'useSyncPlayStore.ts'), 'utf8');
+      // Command rail: still exactly {type, position} — no serverTime, no rate.
       expect(src).toContain(
         "onRemoteCommand({ type: command.type, position: optFiniteMs(command.position) })",
       );
+      // Sync rail: five documented args, both extras forwarded.
       expect(src).toContain(
-        "onRemoteCommand({ type: isPlaying ? 'play' : 'pause', position: optFiniteMs(position) })",
+        'onPlaybackSync: (_memberId, position, isPlaying, serverTime, nudge) =>',
       );
+      expect(src).toContain('serverTimeMs: serverTime,');
+      expect(src).toContain('rate: nudge?.suggested_rate,');
     });
   });
 
@@ -1006,6 +1014,130 @@ describe('useSyncPlayStore', () => {
       lastSocket().onmessage?.({ data: seekFrame('200') });
       lastSocket().onmessage?.({ data: seekFrame('0') });
       expect(store.currentSession?.playbackPosition).toBe(0);
+    });
+  });
+
+  // ── S-sp-003 (finding syncplay-003) — the sync rail's serverTime + nudge ──
+  describe('sync rail forwards serverTime + nudge to the rate consumer (S-sp-003)', () => {
+    // The proof the seat demands: a DELIVERED nudge reaches the
+    // rate-correction consumer end-to-end — real vendored SyncPlayClient
+    // (not mocked) → widened 5-arg onPlaybackSync bind → onRemoteCommand →
+    // session.playbackRate. The frame rides a live group_state fold (LW-044
+    // grouped-delivery law, same arming as the M-TIZEN-27 suite above).
+    // server_time is UNIX SECONDS — the `:8097` carrier's spelling; the
+    // library normalizes to ms at its decode, and the store converts back
+    // once for the session's seconds-unit field.
+    const SERVER_TIME_S = 1_788_300_111;
+
+    function nudgedStore(nudge: unknown) {
+      const store = useSyncPlayStore();
+      store.connectWs('https://api.example.com', 'room-1', 'token-abc');
+      lastSocket().onmessage?.({
+        data: JSON.stringify({
+          type: 'syncplay_group_state',
+          group: {
+            group_id: 'room-1',
+            group_name: 'Movie Night',
+            member_count: 1,
+            members: {
+              member_host: { id: 'member_host', name: 'Host One', is_host: true, joined_at: SERVER_TIME_S },
+            },
+            host_id: 'member_host',
+            current_media_id: null,
+            current_media_duration: 1_000_000,
+            playback_position: 50,
+            playback_state: 'playing',
+            queue: [],
+            created_at: SERVER_TIME_S,
+            last_activity_at: SERVER_TIME_S,
+          },
+        }),
+      });
+      lastSocket().onmessage?.({
+        data: JSON.stringify({
+          type: 'syncplay_playback_sync',
+          group_id: 'room-1',
+          member_id: 'member_host',
+          position: 60_000,
+          is_playing: true,
+          server_time: SERVER_TIME_S + 30,
+          ...(nudge === undefined ? {} : { nudge }),
+        }),
+      });
+      return store;
+    }
+
+    it('a directed nudge frame drives the session rate — the correction reaches the consumer', () => {
+      const store = nudgedStore({
+        drift_ms: -5_000,
+        direction: 'behind',
+        suggested_rate: 1.1,
+        tolerance_ms: 2_000,
+        cooldown_ms: 1_000,
+      });
+      // The rate-correction consumer: the session rate the player rail reads.
+      expect(store.currentSession?.playbackRate).toBe(1.1);
+      // serverTime (the 4th arg the 3-param bind used to drop) re-stamped the
+      // session clock: ms observation → session's unix-seconds field, and
+      // lastSync follows the SAME stamp.
+      expect(store.currentSession?.serverTime).toBe(SERVER_TIME_S + 30);
+      expect(store.currentSession?.lastSync).toBe(new Date((SERVER_TIME_S + 30) * 1000).toISOString());
+      // The state arms still apply (the widened bind is additive), and the
+      // position stays at the fold's 50: this store's play/pause arms never
+      // wrote a position (the ui S290 re-anchor class is NOT this step).
+      expect(store.currentSession?.state).toBe('playing');
+      expect(store.currentSession?.playbackPosition).toBe(50);
+    });
+
+    it('an ordinary group echo carries no nudge — the rate is untouched (absent ≠ zeroed)', () => {
+      const store = nudgedStore(undefined);
+      // The fold's default rate stands; the clock still re-stamped (the
+      // library's serverTimeOrNow guarantees a finite stamp on every sync
+      // frame — echo or directed).
+      expect(store.currentSession?.playbackRate).toBe(1);
+      expect(store.currentSession?.serverTime).toBe(SERVER_TIME_S + 30);
+    });
+
+    it('a poisoned nudge rate is dropped at the library decode — the prior rate survives', () => {
+      // The library clamps the domain (finite, the server's own 1±0.1 band):
+      // 1e9 never materializes as a suggested_rate, so the bind forwards
+      // undefined and the envelope's drop-not-clamp law keeps the prior rate.
+      const store = nudgedStore({ suggested_rate: 1e9, direction: 'behind' });
+      expect(store.currentSession?.playbackRate).toBe(1);
+      expect(store.currentSession?.serverTime).toBe(SERVER_TIME_S + 30);
+    });
+
+    it('the COMMAND rail does not re-stamp the clock (no observation, no stamp)', () => {
+      // Belt for the ui S-ui-player-15 law transposed: play/pause/seek
+      // commands carry no serverTimeMs, so the group-fold's clock survives.
+      const store = useSyncPlayStore();
+      store.connectWs('https://api.example.com', 'room-1', 'token-abc');
+      lastSocket().onmessage?.({
+        data: JSON.stringify({
+          type: 'syncplay_group_state',
+          group: {
+            group_id: 'room-1',
+            group_name: 'Movie Night',
+            member_count: 1,
+            members: { member_host: { id: 'member_host', name: 'Host One', is_host: true, joined_at: SERVER_TIME_S } },
+            host_id: 'member_host',
+            current_media_id: null,
+            current_media_duration: 1_000_000,
+            playback_position: 50,
+            playback_state: 'playing',
+            queue: [],
+            created_at: SERVER_TIME_S,
+            last_activity_at: SERVER_TIME_S,
+          },
+        }),
+      });
+      const foldSync = store.currentSession?.lastSync;
+      lastSocket().onmessage?.({
+        data: JSON.stringify({ type: 'syncplay_playback_pause', member_id: 'member_host', position: 70_000 }),
+      });
+      expect(store.currentSession?.state).toBe('paused');
+      expect(store.currentSession?.serverTime).toBe(SERVER_TIME_S);
+      expect(store.currentSession?.lastSync).toBe(foldSync);
     });
   });
 
