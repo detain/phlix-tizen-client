@@ -529,7 +529,7 @@ describe('wirePendingPlayMediaDispatcher — unresolved-slot TTL (phlix-tizen-05
     }
   });
 
-  it('teardown un-arms a pending drain: the slot survives the window', async () => {
+  it('teardown un-arms a pending drain AND drains the slot itself (S-tizen-005)', async () => {
     const store = fakeStore();
     const player = fakePlayer();
     const onUnresolved = vi.fn();
@@ -538,10 +538,66 @@ describe('wirePendingPlayMediaDispatcher — unresolved-slot TTL (phlix-tizen-05
     store.pendingPlayMedia = command();
     await nextTick();
     await nextTick();
+    expect(store.pendingPlayMedia).toEqual(command()); // held within the window
     unwatch();
+    // S-tizen-005 reverses the old "slot survives the unwire" posture: a
+    // command held at teardown is consumed by it, silently and exactly
+    // once — the refusal notice already fired, the drain adds no second one.
+    expect(store.consumePendingPlayMedia).toHaveBeenCalledTimes(1);
+    expect(store.pendingPlayMedia).toBeNull();
+    expect(onUnresolved).toHaveBeenCalledTimes(1);
+    // The TTL drain is un-armed: surviving the window cannot double-consume.
     vi.advanceTimersByTime(PENDING_PLAY_SLOT_TTL_MS * 2);
     await nextTick();
-    expect(store.consumePendingPlayMedia).not.toHaveBeenCalled();
-    expect(store.pendingPlayMedia).toEqual(command());
+    expect(store.consumePendingPlayMedia).toHaveBeenCalledTimes(1);
+    expect(player.setCurrent).not.toHaveBeenCalled();
+    expect(player.play).not.toHaveBeenCalled();
+  });
+});
+
+// ── S-tizen-005 — a resolveMedia in flight across unwire never plays ──
+
+describe('wirePendingPlayMediaDispatcher — teardown drains in-flight dispatch (S-tizen-005)', () => {
+  it('resolveMedia in flight across unwire: slot cleared, no auto-start under the next identity', async () => {
+    const store = fakeStore();
+    const player = fakePlayer();
+    // One manual resolver: the test unwires while the promise is still in
+    // flight — the exact sign-out/rebind race the finding names.
+    const resolvers = new Map<string, (item: MediaItem) => void>();
+    const resolveMedia = vi.fn(
+      ({ mediaId }: { mediaId: string }) =>
+        new Promise<MediaItem>((r) => {
+          resolvers.set(mediaId, r);
+        }),
+    );
+    const unwatch = wirePendingPlayMediaDispatcher(store, { resolveMedia, player });
+    store.pendingPlayMedia = command();
+    await nextTick();
+    expect(resolveMedia).toHaveBeenCalledTimes(1);
+
+    // Unwire mid-flight: the drain consumes the slot at teardown.
+    unwatch();
+    expect(store.pendingPlayMedia).toBeNull();
+    expect(store.consumePendingPlayMedia).toHaveBeenCalledTimes(1);
+
+    // The late resolution settles against the dead wiring — dropped.
+    resolvers.get('media-9')?.({ id: 'media-9', name: 'Inception', type: 'movie' } as MediaItem);
+    await nextTick();
+    await nextTick();
+    expect(player.setCurrent).not.toHaveBeenCalled();
+    expect(player.play).not.toHaveBeenCalled();
+    expect(store.consumePendingPlayMedia).toHaveBeenCalledTimes(1); // no second consume
+
+    // The NEXT identity's wiring sees the cleared slot and starts nothing:
+    // a command adopted under the old identity cannot ride into the new one.
+    const nextPlayer = fakePlayer();
+    const nextResolve = vi.fn(async () => ({ id: 'media-9' }) as MediaItem);
+    const unwireNext = wirePendingPlayMediaDispatcher(store, { resolveMedia: nextResolve, player: nextPlayer });
+    await nextTick();
+    await nextTick();
+    expect(nextResolve).not.toHaveBeenCalled();
+    expect(nextPlayer.setCurrent).not.toHaveBeenCalled();
+    expect(nextPlayer.play).not.toHaveBeenCalled();
+    unwireNext();
   });
 });

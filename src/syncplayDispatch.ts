@@ -41,7 +41,12 @@
  *
  * The watcher is wired once at boot (`main.ts`) and lives for the app's
  * lifetime; `wirePendingPlayMediaDispatcher` returns an unwatch for tests and
- * teardown.
+ * teardown. Teardown is a DRAIN, not just a stop (S-tizen-005): the wiring
+ * marks itself dead and consumes the slot, so a command adopted under one
+ * identity can never auto-start under the next — including a `resolveMedia`
+ * that is still in flight when the unwire lands (sign-out / rewire across a
+ * slow resolution used to let the late result load + play anyway: the
+ * slot-identity guard passed because the slot still held that very command).
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license MIT
@@ -149,6 +154,13 @@ export function wirePendingPlayMediaDispatcher(
   // refused command; cleared whenever the slot changes identity or empties,
   // and on teardown.
   let slotExpiry: ReturnType<typeof setTimeout> | null = null;
+  // S-tizen-005 — teardown deadens this wiring: an `resolveMedia` still in
+  // flight when the host unwires (sign-out / rewire) must never complete its
+  // load afterwards. The slot-identity guard alone would PASS in exactly
+  // that case — the slot still holds the very command being resolved — so a
+  // late result would setCurrent + play under the next identity. `dead`
+  // drops every post-await effect of this wiring.
+  let dead = false;
   const clearSlotExpiry = () => {
     if (slotExpiry !== null) {
       clearTimeout(slotExpiry);
@@ -177,8 +189,11 @@ export function wirePendingPlayMediaDispatcher(
         item = null; // resolution failure falls back to onUnresolved, like null
       }
       // A newer command may have replaced this one while the resolver ran —
-      // applying a STALE resolution would load the wrong title.
-      if (store.pendingPlayMedia !== command) return;
+      // applying a STALE resolution would load the wrong title. S-tizen-005:
+      // teardown mid-flight is the same hazard in the other direction — the
+      // wiring is dead, so the result is dropped even though the slot may
+      // still hold this very command.
+      if (dead || store.pendingPlayMedia !== command) return;
       if (item) {
         // RESUME-VS-RESTART LAW (phlix-tizen-043), recorded here where it binds:
         // a hub/voice pending command is an EXPLICIT "play X NOW" request — a
@@ -220,7 +235,17 @@ export function wirePendingPlayMediaDispatcher(
     },
   );
   return () => {
+    if (dead) return;
+    dead = true;
     clearSlotExpiry();
+    // S-tizen-005 — drain the pending slot at teardown. A command adopted
+    // under this identity (unhandled, or held inside the phlix-tizen-058
+    // pick-up window) must not auto-start under the next one: the unwatch
+    // alone leaves it sitting in the slot, and a survivor of the rewire is
+    // only ever re-considered when some other path reads the slot. The
+    // drain is SILENT — this is a lifecycle close, not a refusal; the
+    // onUnresolved notice already fired at refusal time if it ever did.
+    if (store.pendingPlayMedia) store.consumePendingPlayMedia();
     unwatch();
   };
 }
