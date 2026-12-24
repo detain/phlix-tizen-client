@@ -672,6 +672,58 @@ describe('useMusicStore — lane supersede (S-tizen-09)', () => {
     expect(store.loading).toBe(false);
   });
 
+  // S-tizen-008 (phlix-tizen-008): the album-DETAIL lane was the one writer
+  // guarded by `dataGen` alone. S530's dedup coalesces only IDENTICAL keys, so
+  // two different albums are two independent in-flight entries and BOTH replies
+  // pass the identity check — the lane needed its own `++albumGen` like every
+  // sibling. These mirror the artist/track supersede pins above.
+
+  it('a superseded album-detail fetch that lands last does not overwrite the newer selection', async () => {
+    const slowA = deferred();
+    const fastB = deferred();
+    stubDeferredFetch(slowA, fastB);
+    const store = useMusicStore();
+
+    const stale = store.fetchAlbum('Album 1', 'Artist A');
+    const newer = store.fetchAlbum('Album 2', 'Artist B');
+    fastB.settle({ album: serverAlbum(2, 'Artist B') });
+    await newer;
+    expect(store.currentAlbum?.title).toBe('Album 2');
+
+    // THE finding shape: A's slower reply lands after B — pre-fix both passed
+    // the identity-only guard and A silently restored itself under a UI that
+    // had moved to B.
+    slowA.settle({ album: serverAlbum(1, 'Artist A') });
+    await stale;
+    expect(store.currentAlbum?.title).toBe('Album 2');
+    expect(store.error).toBeNull();
+    expect(store.loading).toBe(false);
+    expect(requested).toEqual([
+      `${API_BASE}/api/v1/music/album?name=Album%201&artist=Artist%20A`,
+      `${API_BASE}/api/v1/music/album?name=Album%202&artist=Artist%20B`,
+    ]);
+  });
+
+  it('a superseded album-detail fetch that REJECTS later does not clear the newer selection', async () => {
+    const slowA = deferred();
+    const fastB = deferred();
+    stubDeferredFetch(slowA, fastB);
+    const store = useMusicStore();
+
+    const stale = store.fetchAlbum('Album 1', 'Artist A');
+    const newer = store.fetchAlbum('Album 2', 'Artist B');
+    fastB.settle({ album: serverAlbum(2, 'Artist B') });
+    await newer;
+
+    // The abandoned drill-down failing afterwards must neither null B's landed
+    // album nor headline an error the user never waited for.
+    slowA.fail(new Error('stale album detail fetch failed'));
+    await stale;
+    expect(store.currentAlbum?.title).toBe('Album 2');
+    expect(store.error).toBeNull();
+    expect(store.loading).toBe(false);
+  });
+
   it('a stale artist append is dropped once a fresh first-page replace superseded it', async () => {
     const first = deferred();
     const append = deferred();

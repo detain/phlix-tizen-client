@@ -135,9 +135,18 @@ export const useMusicStore = defineStore('phlix-music', () => {
    * filter recompute: holding the lane's current generation means no other
    * writer landed since it started, so what it appends onto is exactly the
    * list it computed before the await.
+   *
+   * S-tizen-008 (phlix-tizen-008): the album-DETAIL lane was the one writer
+   * left reading `dataGen` alone. S530's dedup coalesces only IDENTICAL keys,
+   * so two different albums are two independent entries and both replies pass
+   * the identity check — a slow drill-down on album A could land after album
+   * B's and overwrite `currentAlbum` (or, on failure, headline an error and
+   * null it out) while the UI sits on B. The lane now mints `albumGen` like
+   * every sibling lane does.
    */
   let artistsListGen = 0;
   let albumsListGen = 0;
+  let albumGen = 0;
   let trackGen = 0;
 
   // ── Data state ────────────────────────────────────────────────────────────
@@ -305,7 +314,8 @@ export const useMusicStore = defineStore('phlix-music', () => {
    *   WITHIN an artist — so passing this makes the lookup exact.
    */
   async function fetchAlbum(title: string, artist?: string | null): Promise<void> {
-    const gen = dataGen;
+    const gen = ++albumGen;
+    const dataAt = dataGen;
     loading.value = true;
     error.value = null;
     currentAlbum.value = null;
@@ -317,15 +327,15 @@ export const useMusicStore = defineStore('phlix-music', () => {
         { kind: 'music.album', title, artist: artist ?? null },
         () => getClient().getAlbum(title, artist ?? undefined),
       );
-      if (gen !== dataGen) return;
+      if (gen !== albumGen || dataAt !== dataGen) return;
       currentAlbum.value = album;
     } catch (e) {
-      if (gen !== dataGen) return;
+      if (gen !== albumGen || dataAt !== dataGen) return;
       error.value = tTizen('music.failedToLoadAlbum');
       recordDiagnosticsFailure({ kind: 'error', message: `${describeThrown(e)} (music.fetchAlbum)` });
       currentAlbum.value = null;
     } finally {
-      if (gen === dataGen) loading.value = false;
+      if (dataAt === dataGen) loading.value = false;
     }
   }
 
