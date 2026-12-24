@@ -3,19 +3,26 @@
 All notable changes to **phlix-tizen-client** are documented here. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-**Shape law (declared 2026-10-30, M-TIZEN-42 — this repo's actual release
+**Shape law (declared 2026-10-30, M-TIZEN-42; release-shape clause amended
+2026-12-24 by the S-tizen-013 truth pass — this repo's actual release
 mechanics, not a drift from the above).** The widget ships as a rolling
-prerelease: the only git tag is the floating `latest` pointer that the CI
+prerelease under two tag kinds: the floating `latest` pointer that the CI
 release leg re-points on every master push (docs/signing.md — "rolling
-prerelease era"), and no semver release has ever been cut. Consequences this
-ledger accepts deliberately:
+prerelease era"), AND immutable per-release `v<version>` tags — the first
+master push carrying a NEW package.json version cuts `v<version>` pinned to
+that commit and never moves it (build.yml "Cut immutable release tag
+v<version> (S-tizen-16)"; v1.1.0 is the first such cut). Version ROTATIONS
+themselves stay owner-gated (DEVELOPER.md "Versioning"); the tag leg only
+publishes the identity of what shipped. Consequences this ledger accepts
+deliberately:
 - Everything lives under a single `## [Unreleased]` heading, because nothing
   has been *released* in the Keep-a-Changelog sense. Date-stamped `###` entry
   headings carry the chronology that release headings would otherwise hold;
   they are per-entry by design, not misplaced version headings.
-- No `[Unreleased]: …compare/…` link definition exists or can exist: compare
-  links need two semver endpoints and there is only the floating tag. The
-  first tagged release (a store/OTA event, owner-gated) converts the ledger:
+- No `[Unreleased]: …compare/…` link definition exists or can exist yet:
+  compare links need two semver endpoints, and the immutable v-tags are
+  per-build identity, not ledger events — the v1.1.0 cut did not rotate this
+  heading. The first store/OTA release (owner-gated) converts the ledger:
   entries above it move under a version heading at that moment, not before.
 - Historical section titles written before this law was declared stand
   verbatim (including the non-KaC `### Prior era snapshot — …` grouping deep
@@ -33,6 +40,23 @@ ledger accepts deliberately:
   coining a fresh category is the drift this clause exists to stop.
 
 ## [Unreleased]
+
+### Fixed — CHANGELOG truth pass: release-shape header law amended, unshipped safe-area claim retracted (findings tizen-018, tizen-032) — 2026-12-24
+
+- **What users see:** nothing at runtime — this entry corrects the ledger
+  itself. Two records were false: the header Shape law claimed the floating
+  `latest` was the only git tag and that no semver release had ever been cut,
+  while the shipped CI contradicts it (the build.yml "Cut immutable release
+  tag v<version> (S-tizen-16)" leg, and the immutable v1.1.0 tag already on
+  the remote); and the 2026-11-03 TV-experience remediation entry below
+  advertised "longhand insets + safe-area passthrough on three edge-anchored
+  overlays" that never shipped — `safe-area` greps zero across src/ and
+  index.html at this commit.
+- **Mechanism.** The header law is amended in place above: it is law prose,
+  not a dated historical record. History-verbatim law keeps the 2026-11-03
+  entry untouched — this entry is its retraction. The implement-vs-retire
+  choice for the overscan posture is banked as an owner row (RULINGS.tsv,
+  source run:d23mz); no CSS ships here until that ruling lands.
 
 ### Changed — dependency wave DEP-WAVE-1216: `@phlix/syncplay` #v0.1.8 → #v0.1.10 (ratified hoist divergence retired), `@types/node` ^26.6.12, `package/` re-vendored, CI action seats — 2026-12-16
 
