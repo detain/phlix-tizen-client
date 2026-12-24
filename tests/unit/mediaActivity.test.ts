@@ -11,6 +11,9 @@
  *     global `new Audio(` — if a ui re-pin MOVES that construction (e.g. to
  *     document.createElement('audio'), which is NOT decorated), this pin
  *     reddens and the probe must be re-derived (docs/ui-port-divergence law).
+ *  4. RECLAIM-ON-WRITE (tizen-059 / S-tizen-038): stale WeakRefs are swept at
+ *     registration, not only on the read path — a cold reader never lets the
+ *     registry pile up.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
@@ -78,6 +81,47 @@ describe('mediaActivity — the boot audio probe (M-TIZEN-30)', () => {
     expect(hasActiveAudioPlayback()).toBe(true);
     b.dispatchEvent(new Event('pause'));
     expect(hasActiveAudioPlayback()).toBe(false);
+  });
+
+  it('registration reclaims stale entries with no read in between (tizen-059)', () => {
+    // Deterministic stand-in for GC: each registration gets a fake ref whose
+    // deadness we flip by hand, and which counts its own deref calls so the
+    // sweep-on-WRITE is observable without touching the read path.
+    const NativeWeakRef = globalThis.WeakRef;
+    interface FakeRef {
+      derefCount: number;
+      dead: boolean;
+    }
+    const seen: FakeRef[] = [];
+    class StubWeakRef {
+      private readonly meta: FakeRef;
+      private readonly target: object;
+      constructor(target: object) {
+        this.meta = { derefCount: 0, dead: false };
+        seen.push(this.meta);
+        this.target = target;
+      }
+      deref(): object | undefined {
+        this.meta.derefCount += 1;
+        return this.meta.dead ? undefined : this.target;
+      }
+    }
+    teardown = installMediaActivityProbe();
+    try {
+      globalThis.WeakRef = StubWeakRef as unknown as WeakRefConstructor;
+      new Audio(); // entry 0
+      seen[0].dead = true; // pretend the element was collected
+      new Audio(); // entry 1: registering it must sweep entry 0
+      // The stale ref was deref'd AT REGISTRATION — hasActiveAudioPlayback()
+      // has not been called once yet, so only the write path can explain it.
+      expect(seen[0].derefCount).toBe(1);
+      // And it was REMOVED, not merely noticed: the first read must not
+      // deref entry 0 again.
+      expect(hasActiveAudioPlayback()).toBe(false);
+      expect(seen[0].derefCount).toBe(1);
+    } finally {
+      globalThis.WeakRef = NativeWeakRef;
+    }
   });
 
   it('teardown restores the native constructor and clears the registry', () => {

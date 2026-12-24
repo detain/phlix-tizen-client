@@ -43,7 +43,9 @@ type MediaStateListener = (event: Event) => void;
 /**
  * One observed element. WeakRef keeps the registry from being a leak: the ui
  * disposes page instances (routes unmount, `dispose()` pauses + clears src),
- * and dead refs are swept on every read.
+ * and dead refs are reclaimed on every registration (write) as well as on
+ * every read — tizen-059: sweeping only on the read path lets stale entries
+ * pile up while the reader is cold, so the write path carries its own sweep.
  */
 interface ProbeEntry {
   ref: WeakRef<HTMLAudioElement>;
@@ -57,7 +59,23 @@ const entries: ProbeEntry[] = [];
 
 let originalAudio: typeof globalThis.Audio | null = null;
 
+/**
+ * Reclaim entries whose element has been collected. Sweeps from the tail so
+ * `splice` never skips a neighbour; O(n) over a registry bounded by the
+ * construction sites (ui mounts at most two elements per music page).
+ */
+function sweepDeadRefs(): void {
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    if (entries[i].ref.deref() === undefined) {
+      entries.splice(i, 1);
+    }
+  }
+}
+
 function track(el: HTMLAudioElement): void {
+  // tizen-059: reclaim on WRITE, not only on read — a cold read path must
+  // never let stale WeakRefs pile up between registrations.
+  sweepDeadRefs();
   const entry: ProbeEntry = { ref: new WeakRef(el), live: false };
   entries.push(entry);
   const setState = (live: boolean): MediaStateListener => () => {
