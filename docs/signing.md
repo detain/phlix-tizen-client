@@ -202,7 +202,14 @@ npm run package
 # (the full sync-first chain: scripts/version-sync.mjs stamps the package.json
 # version into the carriers BEFORE vite builds, then scripts/package.js
 # assembles; the freshness gate asserts the committed package/ matches a fresh build)
-cd package && zip -r -X ../phlix-tizen-unsigned.wgt .
+# phlix-tizen-067 (S-tizen-55): the archive is byte-reproducible — every entry
+# is touched to 1980-01-01 00:00 (the earliest instant a zip DOS header can
+# hold) and zipped from an LC_ALL=C-sorted explicit name list, so the same
+# commit rebuilds the same .wgt bytes and the release-body sha256 certifies
+# more than its own run.
+cd package
+find . -mindepth 1 -exec touch -h -t 198001010000 {} +
+{ find . -mindepth 1 -type d -printf '%p/\n'; find . -mindepth 1 -type f -printf '%p\n'; } | LC_ALL=C sort | zip -X ../phlix-tizen-unsigned.wgt -@
 # artifact `phlix-tizen-wgt` uploaded; the "latest" GitHub release
 # publishes this RAW, UNSIGNED .wgt
 ```

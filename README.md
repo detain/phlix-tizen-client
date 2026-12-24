@@ -41,7 +41,7 @@ Phlix Tizen is a native Samsung Smart TV application that connects to a Phlix Me
 - **Subtitle & Audio Tracks**: Multiple subtitle and audio track selection
 - **Search**: Search across your media library
 - **Favorites & Watch History**: Mark favorites and track watched items
-- **Player Overlays**: TV-specific chapter/marker ticks, Skip Intro & Skip Outro, sleep timer, picture-in-picture, and an end-of-video "Up next" card
+- **Player Overlays**: chapter/marker ticks, Skip Intro & Skip Outro, sleep timer, picture-in-picture, and an end-of-video "Up next" card — all shipped by `@phlix/ui`'s player itself since RT-100/RT-101 deleted the Tizen-hosted twins (they could never receive the remote; see Troubleshooting → Overlay Missing)
 - **Parental Controls**: Per-profile viewing schedules, tag restrictions, and stream limits
 - **Theming**: Ships the `nocturne` theme by default
 
@@ -88,6 +88,15 @@ Phlix Tizen is a native Samsung Smart TV application that connects to a Phlix Me
 - **Samsung Developer account**: required to create TV author certificates
 - **Samsung Smart TV**: Tizen OS device (`config.xml` `required_version` is
   `6.5`), in Developer Mode for sideloading
+
+> **No TV, no problem**: `npm run dev` in a desktop browser is the normal
+> development loop — every `tizen.*` seam feature-detects to a silent no-op
+> off-device, and no CI gate (`test`/`typecheck`/`lint`/`build`) ever requires
+> hardware. The Tizen Studio **TV Simulator** ships for Windows and macOS only
+> (a VirtualBox VM — there is no Linux host build). Signing, installing and
+> on-device QA are the steps that need a real panel; see DEVELOPER.md
+> "Developing without a TV" and [`docs/signing.md`](docs/signing.md) for the
+> developer.samsung.com certificate path.
 
 ### Phlix Media Server
 
@@ -519,7 +528,7 @@ phlix-tizen-client/
 ├── vite-env.d.ts            # ALL build-time env knobs (7 declared — see Configuration)
 ├── src/
 │   ├── main.ts              # boot(): createPhlixApp + bridge + spatial-nav host + 4 overlay apps; TIZEN_HLS_CONFIG, buildMenu, buildExtraRoutes
-│   ├── polyfills.ts         # structuredClone fallback (imported first)
+│   ├── polyfills.ts         # runtime-API shims: structuredClone, Array.prototype.at, crypto.randomUUID, Object.hasOwn (imported first)
 │   ├── resolveConfig.ts     # pure resolveAppConfig({serverUrl, envUrl})
 │   ├── deviceId.ts          # pure resolveDeviceId(storage) → persisted phlix.deviceId
 │   ├── syncplayDispatch.ts  # pending_command → resolve media id → @phlix/ui player store

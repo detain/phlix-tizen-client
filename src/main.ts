@@ -168,7 +168,13 @@ export async function buildExtraRoutes(): Promise<RouteRecordRaw[]> {
 // RAM-conscious HLS tuning for Samsung TV webviews. Each knob is stated
 // against the hls.js 1.6.x DefaultConfig it overrides (measured against the
 // resolved 1.6.16 dist, not the review note's premise, which mis-stated two
-// of them):
+// of them): DRIFT NOTE (finding tizen-026, S-tizen-009) — the lock now
+// resolves hls.js 1.7.5 (range ^1.7.4); the six DefaultConfig figures cited
+// below were re-derived against the 1.7.5 dist (maxBufferLength 30,
+// maxMaxBufferLength 600, maxBufferSize 6e7, backBufferLength Infinity,
+// capLevelToPlayerSize false, enableSoftwareAES true) and NONE moved, so the
+// tuning stands re-attested at 1.7.5 — re-derive at every hls.js major/minor
+// bump, do not assume:
 //   maxBufferLength   30  — back to the hls.js default (was 60, double it);
 //                           time-forward buffer per level.
 //   maxMaxBufferLength 180 — BELOW the 600 default: the hard ceiling when the

@@ -54,15 +54,20 @@ current tree. Treat its line-cites and counts as history; this guide, `README.md
    └──────────────────────────┘                     └───────────────────────┘
 ```
 
-### Why two Vue apps?
+### Why six Vue apps?
 
 `createPhlixApp()` installs and owns Pinia + vue-router and exposes them on
 `application.config.globalProperties.$pinia` / `$router`. `main.ts` reads those
-two instances and mounts `SpatialNavHost` as a **second** tiny `createApp(...)`
-using the SAME pinia + router. The host's `useRoute()` / `usePreferencesStore()`
-therefore observe the real shared state. The host is renderless (`<div
-style="display:none">`); its only job is to call `useSpatialNav` with an
-`enabled` predicate so D-pad navigation can be turned off on the player route.
+two instances and mounts FIVE more tiny `createApp(...)` apps using the SAME
+pinia (+ router where it routes), so SIX root apps share one state tree: the
+main app on `#phlix-app`, `SpatialNavHost` (2nd) on `#phlix-spatial-host`, then
+the four overlay apps — `ActionToastOverlay` (3rd), `QuickConnectPanel` (4th),
+`TelemetryConsent` (5th) and `ScreenSaverOverlay` (6th). The spatial host is
+renderless (`<div style="display:none">`); its only job is to call
+`useSpatialNav` with an `enabled` predicate so D-pad navigation can be turned
+off on the player route. Each overlay needs its host `<div>` in `index.html`
+(see `docsTestListings` arm (d) — the mount list and the div list are
+machine-pinned to each other).
 
 ## Component Structure
 
@@ -73,9 +78,9 @@ style="display:none">`); its only job is to call `useSpatialNav` with an
 1. `import './polyfills'` is the very first line so `structuredClone` exists before any `@phlix/ui` module loads.
 2. Reads the persisted server URL from `localStorage['phlix.serverUrl']`, the build-time `import.meta.env.VITE_PHLIX_SERVER_URL`, and the device id.
 3. `resolveAppConfig({ serverUrl, envUrl })` decides `{ app, apiBase }`.
-3b. (S515 AD-3) `probeBootBase(apiBase, fetchImpl?)` from `src/bootProbe.ts` — empty base skips the probe; a set base is probed via `@phlix/ui`'s `probeServer` (GET `{base}/health`, 6s abort). On `'unreachable'` boot keeps the real apiBase + persisted URL and registers a ONE-SHOT pre-mount `beforeEach` that routes the first navigation to the Connect screen, then deregisters (non-fatal by design).
+3b. (S515 AD-3, deferred by S-tizen-49 / phlix-tizen-060) `probeBootBase(apiBase, fetchImpl?)` from `src/bootProbe.ts` — empty base skips the probe; a set base is probed via `@phlix/ui`'s `probeServer` (GET `{base}/health`, 6s abort). The verdict is KICKED, not awaited before mounting: the shell paints optimistically and `bootInto` collects it at its tail. On `'unreachable'` boot keeps the real apiBase + persisted URL and issues a single ADVISORY `router.replace({ name: 'connect' })` to the Connect screen (non-fatal by design; a connection the user settled during the probe window cancels the steer, and a failing navigation is swallowed). This replaced the original one-shot PRE-mount `beforeEach` intercept — with an optimistic mount no verdict exists to gate on (retirement recorded in `src/main.ts`).
 4. `buildPhlixHeaders({ deviceId, deviceName: 'Phlix for Samsung TV', deviceType: 'samsung-tizen' })`.
-5. `createPhlixApp({ app, apiBase, deviceHeaders, defaultTv: true, defaultTheme: 'nocturne', branding: { wordmark: 'Phlix' }, playerHlsConfig: TIZEN_HLS_CONFIG })`.
+5. `createPhlixApp({ app, apiBase, deviceHeaders, defaultTv: true, defaultTheme: 'nocturne', branding: { wordmark: 'Phlix' }, requireConnection: true, onConnectionChange, playerHlsConfig: TIZEN_HLS_CONFIG, menu: buildMenu(), extraRoutes: await buildExtraRoutes(), connectScan: createConnectScan({ storage, currentBase, fetchImpl }), messages: await localeMessages, locale })`. `locale` rides alongside `messages` as @phlix/ui's SECOND, independent locale choice — `config.locale?: PhlixErrorLocale` selects one of seven wire-ERROR catalogs so server/hub errors render localized on localized builds (S-tizen-17 / phlix-tizen-020; see `docs/i18n.md` "One locale truth").
    - S517 T-10: `menu: buildMenu()` / `extraRoutes: buildExtraRoutes()` carry the admin section only when `VITE_PHLIX_TV_ADMIN === '1'` (default-off; omitting it drops the admin nav entry and every `/app/admin/*` route — admin is unreachable on TV — plus the admin-layout chunk; admin page chunks stay linked via @phlix/ui's static registry import, a ui-side follow-up).
 6. `.mount('#phlix-app')`, then `installTizenBridge(application)`.
 7. Mount `SpatialNavHost` as the second app, then the 3rd–6th overlay apps in boot order: `ActionToastOverlay` → `#phlix-action-toast-overlay` (3rd; S516 AD-13's transient focus/action caption, focus-safe by construction), `QuickConnectPanel` → `#phlix-quick-connect` (4th, S520), `TelemetryConsent` → `#phlix-telemetry-consent` (5th, S521), `ScreenSaverOverlay` → `#phlix-screensaver` (6th, S523). (RT-100 / RT-101, w13-L4: the former 3rd–5th apps — `ChapterOverlay`, `SkipIntroOverlay`, `PiPController` — are DELETED; the vendored Player ships its own operable chapters panel, skip controls, marker timeline and PiP button, and the host twins could never receive the remote — the exact ruling S501 T-04/T-06 made for UpNext + sleep-timer.)
@@ -95,8 +100,11 @@ const TIZEN_HLS_CONFIG = {
 
 This is forwarded to `@phlix/ui`'s player via `playerHlsConfig` to keep HLS
 buffers bounded on RAM-constrained Samsung webviews — every value sits at or
-below the hls.js 1.6.x default (the docblock in `main.ts` states each one
-against the default it overrides). **Tune HLS here, not in
+below the hls.js default it overrides (the docblock in `main.ts` states each one
+against the default; measured against the resolved 1.6.16 dist, and the six
+DefaultConfig figures were re-checked against the 1.7.5 the lock now resolves —
+none of them moved, so the tuning stands; see the drift note at `main.ts:169`).
+**Tune HLS here, not in
 `phlix-ui`.**
 
 ### Config resolution (`src/resolveConfig.ts`)
@@ -121,10 +129,16 @@ can be added later without churn.
 ### Device id (`src/deviceId.ts`)
 
 Pure `resolveDeviceId(storage)` returns the persisted `phlix.deviceId`, or
-generates one (preferring `crypto.randomUUID()` → `tizen-<uuid>`, with a
-timestamp + monotonic-counter fallback for ancient webviews — no `Math.random`,
-so tests stay deterministic) and persists it. A stable device id lets the server
-track sessions/devices via the `X-Phlix-Device-ID` header.
+generates one on a three-tier availability ladder, strongest first: `crypto.randomUUID()`
+→ `tizen-<uuid>`; rejection-sampled `crypto.getRandomValues` → `tizen-<24 base36
+digits>` (uniform — bytes ≥ 252 are re-drawn, no modulo bias; S-tizen-43 /
+phlix-tizen-054); and only as an OUT-OF-CONTRACT last resort a timestamp +
+monotonic-counter → `tizen-<ts>-<n>` for engines with no crypto entropy source at
+all (no `Math.random`, so tests stay deterministic). Every in-contract engine
+(≥ 85) answers at the first tier — `randomUUID` is shimmed below Chrome 92 at
+the sanctioned polyfill point — and the second tier keeps the id unpredictable
+even if boot order ever drifts. And persists it. A stable device id lets the
+server track sessions/devices via the `X-Phlix-Device-ID` header.
 
 ### Polyfills (`src/polyfills.ts`)
 
@@ -178,29 +192,44 @@ route-name comparisons to stay in sync across two files.
 
 ### Tizen remote bridge (`src/tizenBridge.ts`)
 
-Two exports:
+The two entry points are the load-bearing API, but the module's public surface
+is wider — `readPhlixAppContext`, `createDomQualityMenu`, `defaultExitApplication`,
+the layer factories (`createFocusTrapLayer` / `createQuickConnectLayer` /
+`createRatingModalLayer`), the shared flags (`qualityMenuActive`,
+`lastYellowWasLive`), the key vocabulary (`QUALITY_NAV_KEYS`,
+`BRIDGED_ACTION_NAMES`, `NON_BRIDGED_ACTION_NAMES`, `QUICK_CONNECT_SELECTOR`)
+and the re-exported selector pair (`FOCUS_TRAP_SELECTOR`,
+`RATING_MODAL_SELECTOR`) are all exported for tests and bridge consumers:
 
-- **`wireTizenBridge(remote, player, router, getRoute, quality?)`** — pure wiring
-  helper. Subscribes to the remote's `'action'` events and maps them onto a
-  player store, a router, and (for `YELLOW`/`BACK`) the on-screen quality
-  picker. Dependencies are structurally typed (`BridgeRemote` / `BridgePlayer` /
-  `BridgeRouter` / `BridgeRoute` / `BridgeQualityMenu`) so it can be exercised
-  with fakes and no real Vue app or DOM. The `quality` param defaults to
-  `createDomQualityMenu()` (the real DOM-backed controller) but tests inject a
-  fake `BridgeQualityMenu`. Returns a cleanup function that unsubscribes (it
-  prefers the unsubscribe returned by `on()`, and falls back to `off()`). No-op
+- **`wireTizenBridge(remote, player, router, getRoute, quality = createDomQualityMenu(), back = {})`**
+  — pure wiring helper. Subscribes to the remote's `'action'` events and maps
+  them onto a player store, a router, and (for `YELLOW`/`BACK`) the on-screen
+  quality picker. Dependencies are structurally typed (`BridgeRemote` /
+  `BridgePlayer` / `BridgeRouter` / `BridgeRoute` / `BridgeQualityMenu` /
+  `BridgeBack`) so it can be exercised with fakes and no real Vue app or DOM.
+  The `quality` param defaults to the real DOM-backed controller but tests
+  inject a fake. The `back` seams (`layers` / `exit` / `findRow` / `snapRow` /
+  `focusMemory`) feed the S526 four-rung BACK ladder; `wireTizenBridge` itself
+  registers the quality route-leave `router.afterEach` guard (S-tizen-46 — it
+  lives beside the `qualityLayer` choke and the focus memory it drains).
+  Returns a cleanup function that unsubscribes (it prefers the unsubscribe
+  returned by `on()`, and falls back to `off()`) and removes that guard. No-op
   safe when `remote` is null/undefined.
-- **`installTizenBridge(app, tizenLike?)`** — pulls `$pinia` / `$router` off
-  `app.config.globalProperties`, resolves `usePlayerStore(pinia)`, sets
-  `getRoute = () => router.currentRoute.value`, wires
-  `remoteManager.suppressPropagation` for the quality-mode D-pad passthrough
-  (see below), registers a `router.afterEach` guard for quality-mode teardown,
-  registers the 2020+ `tvinputdevice` media/channel/color keys (S509 — see
-  `remote/registerKeys.ts` below), and delegates to `wireTizenBridge` with the
-  `RemoteManager` singleton. Its returned cleanup unwires the action handler,
-  removes the route guard, **releases the registered keys**, forces quality mode
-  off, and nulls `suppressPropagation` — so nothing from this bridge (or its key
-  registrations) can outlive it.
+- **`installTizenBridge(app, tizenLike?, options = {})`** — reads
+  `{ pinia, router }` through `readPhlixAppContext(app)` (the `$pinia` /
+  `$router` on `app.config.globalProperties`), resolves
+  `usePlayerStore(pinia)`, sets `getRoute = () => router.currentRoute.value`,
+  wires `remoteManager.suppressPropagation` for the quality-mode D-pad
+  passthrough (see below), registers the 2020+ `tvinputdevice`
+  media/channel/color keys (S509 — see `remote/registerKeys.ts` below),
+  installs the guarded `tizen.voicecontrol` seam (S531 — registers on the
+  player route, releases on unmount, digits ride the shared digit buffer), and
+  delegates to `wireTizenBridge` with the `RemoteManager` singleton (an
+  injected `options.exit` overrides the default `tizen.application` exit rung).
+  Its returned cleanup unwires the action handler (and with it the route
+  guard), **releases the registered keys**, releases the voice registration,
+  forces quality mode off, and nulls `suppressPropagation` — so nothing from
+  this bridge (or its key/voice registrations) can outlive it.
 - **`remote/registerKeys.ts`** (S509) — the 2020+ key-registration doctrine. A
   Samsung webview will not deliver media-transport / channel / color / Info
   `keydown`s unless the app first declares them via `tizen.tvinputdevice.registerKey`.
