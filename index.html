@@ -85,10 +85,20 @@
       script, fixed bytes; tests/unit/cspPolicy.test.ts re-derives the hash
       from each carrier's own script body, so editing the hatch without
       re-pinning reddens the CSP pin exactly like editing the meta would.
+
+      tizen-061 base-uri LAW: default-src does NOT govern <base> elements —
+      base-uri has no default-source fallback — so before this clause any
+      planted <base href> rewrote document.baseURI, and the tizen-064 hatch
+      resolves its dynamic import through exactly that seam
+      (new URL(src, document.baseURI)). Pinning base-uri 'self' makes the
+      planted <base> inert: the browser ignores it, the seam keeps the
+      document's own origin, and no <base> injection can steer the boot
+      import off-carrier. tests/unit/cspPolicy.test.ts pins the directive
+      against both carriers and re-asserts the baseURI seam it protects.
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'sha256-gCtI6L99QDU8ysEqlmaqxEk95aSaKXNHSdvZHtUwFH0='; style-src 'self' 'unsafe-inline'; img-src 'self' https: http:; media-src 'self' https: http: blob:; connect-src 'self' https: http: ws: wss:;"
+      content="default-src 'self'; script-src 'self' 'sha256-gCtI6L99QDU8ysEqlmaqxEk95aSaKXNHSdvZHtUwFH0='; style-src 'self' 'unsafe-inline'; img-src 'self' https: http:; media-src 'self' https: http: blob:; connect-src 'self' https: http: ws: wss:; base-uri 'self';"
     />
     <title>Phlix</title>
     <style>

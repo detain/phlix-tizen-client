@@ -1,7 +1,8 @@
 /**
  * cspPolicy.test — M-TIZEN-22 (W-min170) script-execution law + tizen-051
  * img-src alignment (the data: drop onto the safeTvImageSrc house law) +
- * tizen-064 escape-hatch hash law (S-tizen-52).
+ * tizen-064 escape-hatch hash law (S-tizen-52) + tizen-061 base-uri law
+ * (S-tizen-39).
  *
  * Pins BOTH carriers of the widget CSP (index.html source + the shipped
  * package/index.html mirror — the freshness gate keeps them together) and
@@ -24,6 +25,13 @@
  *  4. img-src carries NO data: (tizen-051) — the binding-layer house law
  *     (safeTvImageSrc, M-TIZEN-39) already refuses data: art URLs, so the
  *     CSP grants no door the app's own law does not walk through.
+ *  5. base-uri is 'self' (tizen-061) — default-src does NOT govern <base>
+ *     elements, so without this directive a planted <base href> rewrites
+ *     document.baseURI, and the tizen-064 hatch resolves its dynamic import
+ *     through exactly that seam (new URL(src, document.baseURI)). Pinning
+ *     base-uri 'self' makes the browser ignore a planted <base>, so no
+ *     <base> injection can steer the boot import off-carrier. The hatch
+ *     shape pin re-asserts the seam the directive protects.
  * Plus the structural shape: each carrier contains EXACTLY ONE inline
  * <script> element, and it IS the escape hatch (dynamic import() of the
  * bundle URL, .catch painting #phlix-app); every other <script> is an
@@ -111,6 +119,11 @@ describe('cspPolicy — script-src self+hash, tizen-064 hatch law (M-TIZEN-22, t
       expect(hatch).toContain('import(');
       expect(hatch).toContain('.catch(');
       expect(hatch).toContain("getElementById('phlix-app')");
+      // tizen-061: the hatch resolves the bundle URL against document.baseURI
+      // — the very seam base-uri 'self' locks down. If the hatch ever stops
+      // using it, the directive pin above must be re-adjudicated, not dropped
+      // silently.
+      expect(hatch).toContain('document.baseURI');
       // The hatch is textContent-only (the renderBootFailure idiom): no
       // HTML sinks, no document.write, no eval inside the admitted bytes.
       expect(hatch).not.toMatch(/innerHTML|outerHTML|document\.write|\beval\s*\(/);
@@ -137,6 +150,16 @@ describe('cspPolicy — script-src self+hash, tizen-064 hatch law (M-TIZEN-22, t
       expect(imgSrc).toBeDefined();
       expect(imgSrc).toBe("img-src 'self' https: http:");
       expect(imgSrc).not.toContain('data:');
+    });
+
+    it(`${carrier}: base-uri is 'self' — a planted <base> cannot redirect the boot import (tizen-061)`, () => {
+      // default-src does NOT govern <base>: base-uri has no fallback, so an
+      // unpinned document lets injected markup rewrite document.baseURI —
+      // exactly the seam the tizen-064 hatch resolves its dynamic import
+      // through (new URL(src, document.baseURI)). 'self' makes the browser
+      // ignore a planted <base>, so the hatch keeps the document's own origin.
+      const baseUri = directive(cspContent(source), 'base-uri');
+      expect(baseUri, "base-uri 'self' must be declared").toBe("base-uri 'self'");
     });
   }
 
