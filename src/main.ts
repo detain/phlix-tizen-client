@@ -31,7 +31,7 @@ import './styles/tv-loading.css';
 import { resolveAppConfig, pushAddressHistory, sanitizeServerAddress, resolveCredentialBase, CredentialTransportInsecureError } from './resolveConfig';
 import { createConnectScan } from './discovery/connectScan';
 import { resolveLocale, messagesForLocale } from './i18n';
-import { setTizenLocale, tTizen } from './i18n/tizen';
+import { setTizenLocale, tTizen, TIZEN_EN } from './i18n/tizen';
 import { probeBootBase } from './bootProbe';
 import { resolveDeviceId } from './deviceId';
 import { installTizenBridge, readPhlixAppContext } from './tizenBridge';
@@ -707,7 +707,14 @@ async function bootInto(
 
   const deviceHeaders = buildPhlixHeaders({
     deviceId,
-    deviceName: 'Phlix for Samsung TV',
+    // S-tizen-027 (phlix-tizen-068): the brand string flows from the tizen
+    // catalog — the same key quickConnect.eyebrow DISPLAYS — so a dev chrome
+    // reword is a one-line edit in src/i18n/tizen/locales/en.ts (whose
+    // byte-identity pin in tizenI18n.test.ts rotates with it), not a hunt
+    // through code. The EN key specifically: docs/i18n.md "What is
+    // deliberately NOT in the catalog → Wire identity" keeps the server-facing
+    // deviceName byte-identical English on every locale (main.test.ts pins it).
+    deviceName: TIZEN_EN.quickConnect.eyebrow,
     deviceType: 'samsung-tizen'
   });
 

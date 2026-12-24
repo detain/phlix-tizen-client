@@ -153,7 +153,7 @@ const EXPECTED: Record<string, string> = {
   "recommendations.failed": "Failed to load recommendations",
   "recommendations.heading": "For You",
   "recommendations.headingEllipsis": "For You…",
-  "recommendations.headingCount": "{count} Recommendations",
+  "recommendations.headingCount": "{count} Recommendation | {count} Recommendations",
   "recommendations.loadingAria": "Loading recommendations",
   "recommendations.loading": "Loading recommendations…",
   "recommendations.empty": "No recommendations yet. Keep watching to get personalized suggestions.",
@@ -305,8 +305,22 @@ describe('tizen-own catalog — integrity', () => {
 
   it('english plurals ride on One/Other key pairs, never pipe templates', () => {
     // The en table renders every plural via explicit keys with caller-side
-    // count selection; pipe templates are a locale-override mechanism only.
+    // count selection; pipe templates are a locale-override mechanism only —
+    // with ONE named exception (S-tizen-027 / phlix-tizen-037):
+    // recommendations.headingCount shipped as the flat '{count}
+    // Recommendations' and rendered "1 Recommendations" at count=1, while all
+    // five latin overrides already carried the CLDR pipe. The base now mirrors
+    // them and the accessor selects the form by `params.count`. Rotate the
+    // exception only from a measured red, exactly like the additive-pipe list
+    // in tests/unit/i18nLocales.test.ts (whose en-baseline arm mirrors this
+    // one — the two pins must name the same key).
+    const PIPE_EXCEPTIONS: readonly string[] = ['recommendations.headingCount'];
     for (const [key, value] of Object.entries(actual)) {
+      if (PIPE_EXCEPTIONS.includes(key)) {
+        expect(value, `pipe exception ${key} must select a form by count`).toContain('{count}');
+        expect(value.split('|').length, `pipe exception ${key} segment count`).toBe(2);
+        continue;
+      }
       expect(value, `unexpected pipe template at ${key}`).not.toContain(' | ');
     }
   });
@@ -410,6 +424,17 @@ describe('tTizen accessor semantics', () => {
     expect(t('common.retry', { count: 0 })).toBe('0 retries');
     expect(t('common.retry')).toBe('{count} retries');
     expect(t('common.retry', { count: 'x' })).toBe('x retries'); // NaN count picks the other form; the string param still interpolates
+  });
+
+  it('recommendations.headingCount renders the singular at count=1 (S-tizen-027)', () => {
+    // phlix-tizen-037: the flat en template rendered "1 Recommendations".
+    // The pipe now carries the honest CLDR forms through the REAL catalog —
+    // the accessor (not a synthetic override) selects them by `params.count`,
+    // the same call RecommendationsScreen.vue makes.
+    setTizenLocale('en');
+    expect(tTizen('recommendations.headingCount', { count: 1 })).toBe('1 Recommendation');
+    expect(tTizen('recommendations.headingCount', { count: 2 })).toBe('2 Recommendations');
+    expect(tTizen('recommendations.headingCount', { count: 0 })).toBe('0 Recommendations');
   });
 
   it('mergeTizenMessages: undefined is the base, partial groups fall back per key', () => {

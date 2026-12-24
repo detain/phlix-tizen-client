@@ -205,6 +205,20 @@
     <div id="phlix-quick-connect"></div>
     <div id="phlix-telemetry-consent"></div>
     <div id="phlix-screensaver"></div>
+    <!--
+      ACCEPTED PRE-i18n POSTURE (review tizen-066, S-tizen-027): the hint below
+      is English-only BY DESIGN and stays that way. This splash is the S515
+      AD-3 CSS-only first-frame carrier — zero JS in its lifecycle — so it
+      paints before `boot()` can resolve a locale; there is no translator to
+      call at this point in the document's life. The word is NOT an orphan: it
+      is cataloged as `boot.splashHint` in src/i18n/tizen/locales/en.ts (the
+      literal rides there for translators) and tests/unit/tizenI18n.test.ts
+      pins this markup against that catalog value, so the two can never drift
+      silently. Localizing the first frame is a build-time concern (the
+      package-step could stamp the tag's locale into the static HTML); it is
+      deliberately out of scope here — see "What is deliberately NOT in the
+      catalog → CSS-only splash" in docs/i18n.md.
+    -->
     <div id="phlix-splash" aria-hidden="true">
       <span class="phlix-splash__wordmark">Phlix</span>
       <span class="phlix-splash__rule"></span>

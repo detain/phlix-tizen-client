@@ -194,7 +194,14 @@ const recommendations = {
   failed: 'Failed to load recommendations',
   heading: 'For You',
   headingEllipsis: 'For You…',
-  headingCount: '{count} Recommendations',
+  // S-tizen-027 (phlix-tizen-037): the flat template rendered "1
+  // Recommendations". The English base now carries the CLDR One|Other pipe the
+  // five latin overrides already used — the accessor picks a form by
+  // `params.count` through ui's `selectPluralTemplate` (index.ts), so the
+  // singular is honest at count=1 and the call site is unchanged. Every OTHER
+  // en plural keeps the One/Other key-pair convention; the named exception is
+  // pinned in tests/unit/tizenI18n.test.ts + i18nLocales.test.ts.
+  headingCount: '{count} Recommendation | {count} Recommendations',
   loadingAria: 'Loading recommendations',
   loading: 'Loading recommendations…',
   empty: 'No recommendations yet. Keep watching to get personalized suggestions.',

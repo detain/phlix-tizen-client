@@ -76,7 +76,7 @@ import { ApiClient, useApiBase, useAuthStore } from '@phlix/ui';
 import { createPairingSession, type PairingPhase, type PairingSession } from './quickConnectSession';
 import { sanitizeServerAddress, pushAddressHistory } from '../resolveConfig';
 import { createGuardedStorage, SERVER_URL_KEY } from '../guardedStorage';
-import { tTizen } from '../i18n/tizen';
+import { tTizen, TIZEN_EN } from '../i18n/tizen';
 
 const apiBase = useApiBase();
 const auth = useAuthStore();
@@ -145,7 +145,10 @@ function beginSession(): void {
   const client = new ApiClient({ baseUrl: apiBase.value });
   session = createPairingSession({
     client,
-    identity: { deviceName: 'Phlix for Samsung TV', deviceType: 'samsung-tizen' },
+    // S-tizen-027 (phlix-tizen-068): same catalog source as main.ts's
+    // deviceName — the EN key, because this identity is a WIRE value posted to
+    // the server (docs/i18n.md "Wire identity" law), not displayed chrome.
+    identity: { deviceName: TIZEN_EN.quickConnect.eyebrow, deviceType: 'samsung-tizen' },
     isVisible: () =>
       mounted.value && onScreen.value && !auth.isLoggedIn && !dismissed.value && mode.value === 'pairing',
     applyTokens: (tokens) => {

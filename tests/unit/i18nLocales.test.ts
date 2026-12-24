@@ -105,8 +105,13 @@ function segments(value: string): number {
   return value.split('|').length;
 }
 
-// The 12 tizen-own keys where English hardcodes a plural while passing
-// `count`: latin locales carry the honest 2-segment pipe, ja one segment.
+// The 12 tizen-own keys where the call site passes `count` over a plural:
+// latin locales carry the honest 2-segment pipe, ja one segment.
+// S-tizen-027 (phlix-tizen-037): `recommendations.headingCount` left the
+// English-hardcoded premise — its en baseline now carries the same 2-segment
+// pipe (the zero-pipe law below names it as the single exception), so that
+// key's latin entry is parity, not addition. The list stays the pin either
+// way: it is the EXACT set latin locales must pipe.
 const TIZEN_ADDITIVE_PIPES: readonly string[] = [
   'chapters.countAria',
   'audioTracks.countAria',
@@ -234,6 +239,19 @@ describe('real-bundle E2E — Spanish actually renders (and English survives gap
     expect(mergedEn.common.retry).toBe(DEFAULT_MESSAGES.common.retry);
     setTizenLocale('en');
     for (const [key, value] of EN_TIZEN) {
+      if (value.includes('|')) {
+        // S-tizen-027 (phlix-tizen-037): recommendations.headingCount is the
+        // en catalog's one pipe template. A pipe key CANNOT round-trip its
+        // raw template parameterless — the documented accessor law degrades a
+        // missing count to the LAST (other) form. Byte-identity for it rides
+        // the integrity pins in tizenI18n.test.ts (value + segment law + the
+        // count=1/count>1 render); here the degraded form is the honest pin.
+        const parts = value.split('|').map((p) => p.trim());
+        expect(tTizen(key as TizenMessageKey), `en drift at ${key}`).toBe(
+          parts[parts.length - 1],
+        );
+        continue;
+      }
       expect(tTizen(key as TizenMessageKey), `en drift at ${key}`).toBe(value);
     }
   });
@@ -550,8 +568,26 @@ describe('tizen-own catalogs — key-set, placeholders, plurals', () => {
     }
   });
 
-  it('English own-catalog baseline keeps ZERO pipes (One/Other keys, not templates)', async () => {
+  it('English own-catalog baseline keeps ZERO pipes except the named headingCount pipe', async () => {
+    // The en table renders plurals via One/Other KEY pairs with caller-side
+    // count selection; pipe templates are a locale-override mechanism — with
+    // ONE measured exception, rotated in by S-tizen-027 (phlix-tizen-037):
+    // `recommendations.headingCount` shipped as the flat '{count}
+    // Recommendations', so count=1 rendered "1 Recommendations" in the default
+    // locale while all five latin overrides already carried the honest pipe.
+    // The en baseline now carries the 2-segment CLDR pipe the overrides mirror
+    // (the accessor selects by `params.count` through ui's
+    // selectPluralTemplate). Rotate this exception only from a measured red,
+    // per the additive-pipe doctrine above.
+    const EN_PIPE_EXCEPTIONS: readonly string[] = ['recommendations.headingCount'];
     for (const [key, value] of EN_TIZEN) {
+      if (EN_PIPE_EXCEPTIONS.includes(key)) {
+        expect(segments(value), `en ${key} must carry the 2-segment pipe`).toBe(2);
+        for (const part of value.split('|')) {
+          expect(part, `en ${key} pipe part missing {count}`).toContain('{count}');
+        }
+        continue;
+      }
       expect(value.includes('|'), `en ${key} unexpectedly pipes`).toBe(false);
     }
   });

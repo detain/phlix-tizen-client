@@ -100,13 +100,13 @@ const tvSettings = {
   telemetryLabel: 'Estadísticas de uso anónimas',
   telemetryOn: 'Activado',
   telemetryOff: 'Desactivado',
-  telemetryHint: 'Pulsa OK para activar o desactivar las estadísticas de uso anónimas. Una única señal periódica (ID del dispositivo, versión de la app), sin títulos ni cuenta.',
+  telemetryHint: 'Pulsa OK para activar o desactivar las estadísticas de uso anónimas. Una sola señal periódica (ID del dispositivo, versión de la app), sin títulos ni cuenta.',
 };
 
 const telemetry = {
   aria: 'Ayuda a mejorar Phlix',
   title: '¿Compartir estadísticas de uso anónimas?',
-  body: 'Una única señal periódica (ID del dispositivo, versión de la app) — sin títulos, sin cuenta. No se envía nada hasta que elijas; puedes cambiarlo después en Ajustes de TV.',
+  body: 'Una sola señal periódica (ID del dispositivo, versión de la app) — sin títulos, sin cuenta. No se envía nada hasta que elijas; puedes cambiarlo después en Ajustes de TV.',
   enable: 'Activar',
   notNow: 'Ahora no',
 };
