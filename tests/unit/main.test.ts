@@ -760,6 +760,82 @@ describe('boot (Tizen renderer entry)', () => {
     errorSpy.mockRestore();
   });
 
+  // S-tizen-002 (tizen-002 High) — the requests-store server-base generation
+  // (S-tizen-45 / phlix-tizen-056) shipped a MECHANISM with no HOST: `main.ts`
+  // never called `setServerBaseGeneration`, so on the live path a join after a
+  // Connect re-point still coalesced onto the pre-switch server's in-flight
+  // fetch. boot() now seeds the persisted base and every onConnectionChange
+  // re-points the key space with a `<base>#<epoch>` stamp (epoch bumped only on
+  // an actual base change). These are REAL-store assertions — the singleton
+  // main.ts talks to is spied on, and the coalescing hole is driven end-to-end.
+  it('S-tizen-002: boot seeds + Connect rebinds announce the requests-store server-base generation, and a stale-base in-flight fetch cannot fulfill the post-rebind join', async () => {
+    globalThis.localStorage.setItem('phlix.serverUrl', 'http://tv-a:8096');
+    globalThis.localStorage.setItem('phlix.deviceId', 'tizen-fixed');
+
+    const mod = await import('@/main');
+    const { useRequestsStore } = await import('@/api/useRequestsStore');
+    const store = useRequestsStore();
+    const announce = vi.spyOn(store, 'setServerBaseGeneration');
+    await mod.boot();
+
+    // Boot seeds the persisted base under this boot's first epoch.
+    expect(announce).toHaveBeenCalledWith('http://tv-a:8096#1');
+    announce.mockClear();
+
+    const cfg = createPhlixApp.mock.calls.at(-1)?.[0] as {
+      onConnectionChange: (url: string | null) => void;
+    };
+
+    // A re-point announces the NEW base with a bumped epoch.
+    cfg.onConnectionChange('http://tv-b:8096');
+    expect(announce).toHaveBeenCalledWith('http://tv-b:8096#2');
+    announce.mockClear();
+
+    // The SAME base again is identity — no re-announce, so the current key
+    // space stays joinable (a repeated callback must never partition).
+    cfg.onConnectionChange('http://tv-b:8096');
+    expect(announce).not.toHaveBeenCalled();
+
+    // END-TO-END hole pin: a fetch started under tv-b is still in flight when
+    // the base moves to tv-c. A join after the switch opens its OWN entry and
+    // is never served tv-b's (stale-origin) reply.
+    let releaseB: (value: string) => void = () => {};
+    const fetchB = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          releaseB = resolve;
+        }),
+    );
+    const inflightB = store.request({ id: 'album-1' }, fetchB);
+
+    cfg.onConnectionChange('http://tv-c:8096');
+    expect(announce).toHaveBeenLastCalledWith('http://tv-c:8096#3');
+
+    const fetchC = vi.fn(async () => 'SERVER-C');
+    const joined = store.request({ id: 'album-1' }, fetchC);
+    expect(fetchC).toHaveBeenCalledTimes(1); // did NOT coalesce onto tv-b's call
+
+    releaseB('SERVER-B');
+    const [first, second] = await Promise.all([inflightB, joined]);
+    expect(first).toBe('SERVER-B'); // the pre-switch caller keeps its own reply
+    expect(second).toBe('SERVER-C'); // the post-switch joiner is served by the new server
+
+    // An A→B→A return RE-partitions (a retired epoch's in-flight fetch must not
+    // be resumable just because the address string matches).
+    announce.mockClear();
+    cfg.onConnectionChange('http://tv-c:8096');
+    expect(announce).not.toHaveBeenCalled();
+    cfg.onConnectionChange('http://tv-b:8096');
+    expect(announce).toHaveBeenCalledWith('http://tv-b:8096#4');
+
+    // Clearing the connection returns the key space to the unbound default.
+    announce.mockClear();
+    cfg.onConnectionChange(null);
+    expect(announce).toHaveBeenCalledWith(null);
+
+    announce.mockRestore();
+  });
+
   // S-tizen-03 (phlix-tizen-009): logout happens inside the sealed bundle, but
   // its RESULT is observable through the auth store. Leaving an identity must
   // retire the relay wiring (its provider caches a minted relay bearer for the

@@ -31,7 +31,13 @@
  * rewrote the old entry's fetcher in place. The cure binds the entry-key space to
  * an opaque SERVER-BASE GENERATION the host announces via
  * `setServerBaseGeneration` (same connection-change family as S-tizen-03's relay
- * rewire / identity reset, phlix-tizen-003/009): every key is parsed with the
+ * rewire / identity reset, phlix-tizen-003/009). S-tizen-45 landed the MECHANISM;
+ * S-tizen-002 landed the HOST — `src/main.ts` seeds the persisted base at boot and
+ * re-announces from `onConnectionChange` on every re-point and clear, stamping
+ * `base#epoch` (epoch bumped only on an actual base change) so a return to a
+ * previously-used base opens a fresh partition instead of rejoining the retired
+ * epoch's in-flight fetch. The stamp stays opaque here — this module still never
+ * parses a URL: every key is parsed with the
  * current generation, so a post-switch call opens its OWN entry and the retired
  * partition's in-flight replies can only reach the subscribers that joined under
  * it. This is deliberately NOT a second race defense and adds no drop site — the

@@ -37,6 +37,7 @@ import { resolveDeviceId } from './deviceId';
 import { installTizenBridge, readPhlixAppContext } from './tizenBridge';
 import { installGamepadBridge } from './remote/gamepadBridge';
 import { resolveHubRelayConfig, openHubRelayConnection, closeHubRelayConnection, insecureRelayHatchEnabled } from './api/hubRelay';
+import { useRequestsStore } from './api/useRequestsStore';
 import { RELAY_PATH_KEY, RELAY_PORT_KEY } from './endpointOverrides';
 import { installRuntimeFailureCapture, recordRuntimeFailure, readRuntimeFailures, describeThrown, formatRuntimeFailureLine } from './runtimeDiagnostics';
 import { createGuardedStorage, inMemoryStorage as inMemoryStorageShared, SERVER_URL_KEY } from './guardedStorage';
@@ -734,6 +735,30 @@ async function bootInto(
       : null;
   }
 
+  // S-tizen-002 (tizen-002 High) — the requests-store coalescing key is
+  // partitioned by the SERVER-BASE GENERATION the host announces (review
+  // phlix-tizen-056 landed the mechanism in S-tizen-45, but main.ts never
+  // announced one, so on the live path a join after a Connect re-point kept
+  // sharing the pre-switch server's in-flight fetch — the hole the store
+  // docblock promises closed). Announce an opaque `base#epoch` stamp: the
+  // epoch bumps ONLY on an actual base change, so a repeated same-base
+  // callback stays identity (the store's documented law — announcing an
+  // unchanged base is not a reset), while an A→B→A return re-partitions
+  // instead of rejoining the retired A epoch's in-flight fetch. Boot seeds
+  // the persisted base; an empty base leaves the unbound null default
+  // untouched. Same connection-change family as the S-tizen-03 relay
+  // rewire above.
+  let requestsBase: string | null = null;
+  let requestsEpoch = 0;
+  function announceRequestsBase(address: string | null): void {
+    if (address === requestsBase) return; // identity — not a reset
+    requestsBase = address;
+    useRequestsStore().setServerBaseGeneration(
+      address === null ? null : `${address}#${++requestsEpoch}`,
+    );
+  }
+  announceRequestsBase(apiBase || null);
+
   // S-tizen-49 — a connection settled by the user (or @phlix/ui) during the
   // probe window is a decision made WITH the screen in front of them; the
   // deferred advisory steer below is cancelled by it. Stays advisory-to-
@@ -782,6 +807,12 @@ async function bootInto(
           // match it even when storage writes throw (the next boot re-seeds
           // from durable storage anyway).
           applySyncPlaySocketHint(address);
+          // S-tizen-002 — the requests-store partition moves with the
+          // session: announced BEFORE the persist, on the same in-memory-
+          // first law as the socket hint above — a storage failure must not
+          // leave a post-switch join sharing the pre-switch server's
+          // in-flight fetch for the rest of the run.
+          announceRequestsBase(address);
           storage.setItem(SERVER_URL_KEY, address);
           // S529 / AD-24 — record the address in the bounded history that seeds
           // the first-run connect suggestions (privilege-honest: this is the
@@ -807,6 +838,10 @@ async function bootInto(
         // Clearing the slot must clear the hint too — a stale wsUrl would
         // keep the bundle dialing the abandoned server.
         applySyncPlaySocketHint(null);
+        // S-tizen-002 — same law for the dedup key space: with no server,
+        // calls return to the unbound default partition and the retired
+        // generation's entries stop accepting joins.
+        announceRequestsBase(null);
         storage.removeItem(SERVER_URL_KEY);
         // S-tizen-03: with no server, nothing may keep the relay consumer alive.
         relayBase = '';
