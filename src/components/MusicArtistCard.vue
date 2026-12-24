@@ -60,6 +60,7 @@ const emit = defineEmits<{
         :alt="tTizen('music.artistPhotoAlt', { name: artist.name })"
         class="music-artist-card__poster"
         loading="lazy"
+        decoding="async"
       />
       <div
         v-else

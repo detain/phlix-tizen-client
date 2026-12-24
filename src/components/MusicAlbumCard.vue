@@ -60,6 +60,7 @@ const emit = defineEmits<{
         :alt="tTizen('music.albumArtAria', { title: album.title })"
         class="music-album-card__cover"
         loading="lazy"
+        decoding="async"
       />
       <div
         v-else

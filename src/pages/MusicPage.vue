@@ -258,6 +258,7 @@ watch(() => musicStore.currentView, loadInitialData);
           referrerpolicy="no-referrer"
           :alt="tTizen('music.albumArtAria', { title: musicStore.currentAlbum.title })"
           class="music-page__album-art"
+          decoding="async"
         >
         <div
           v-else

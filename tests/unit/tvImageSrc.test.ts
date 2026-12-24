@@ -116,5 +116,15 @@ describe('safeTvImageSrc — shipped-source pins (all four wire-art binding site
         expect(tag).toContain('referrerpolicy="no-referrer"');
       }
     });
+
+    // S-tizen-040 (tizen-062): art <img> decode off the main thread — a TV
+    // webview that sync-decodes a poster stalls the D-pad paint on scroll-in.
+    it(`${site}: art <img> decodes async (no main-thread decode stall on card imagery)`, () => {
+      const imgTags = [...source.matchAll(/<img\b[^>]*>/gs)].map((m) => m[0]);
+      expect(imgTags.length).toBeGreaterThan(0);
+      for (const tag of imgTags) {
+        expect(tag).toContain('decoding="async"');
+      }
+    });
   }
 });

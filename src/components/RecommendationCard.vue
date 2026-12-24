@@ -59,6 +59,7 @@ const emit = defineEmits<{
         :alt="tTizen('recommendations.posterAlt', { title: item.title })"
         class="recommendation-card__poster"
         loading="lazy"
+        decoding="async"
       >
       <div
         v-else
