@@ -189,6 +189,22 @@ describe('polyfills', () => {
       expect(cloned.b.c).not.toBe(original.b.c);
     });
 
+    it('shim(undefined) returns undefined (tizen-043: native parity on the undefined leg)', async () => {
+      // The native structuredClone(undefined) answers undefined; the JSON
+      // round-trip alone threw SyntaxError there (JSON.stringify(undefined)
+      // is not a string). The shim must match the native on this leg.
+      vi.resetModules();
+      Object.defineProperty(globalThis, 'structuredClone', {
+        value: undefined,
+        configurable: true,
+        writable: true,
+      });
+
+      await import('@/polyfills');
+
+      expect(globalThis.structuredClone(undefined)).toBeUndefined();
+    });
+
     it('does not overwrite an already-present native structuredClone', async () => {
       vi.resetModules();
       const sentinel = function sentinelStructuredClone() {

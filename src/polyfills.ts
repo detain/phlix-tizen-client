@@ -48,8 +48,15 @@ declare global {
 if (typeof globalThis.structuredClone !== 'function') {
   // Deep-clone fallback. Adequate for the JSON-safe config/state objects
   // phlix-ui clones; intentionally narrow (no Map/Set/Date support needed).
-  (globalThis as { structuredClone: <T>(_value: T) => T }).structuredClone = <T>(_value: T): T =>
-    JSON.parse(JSON.stringify(_value)) as T;
+  // tizen-043: the JSON round-trip is not total where the native is —
+  // structuredClone(undefined) answers undefined, but JSON.stringify(undefined)
+  // yields undefined (not a string), so JSON.parse coerces it to "undefined"
+  // and throws SyntaxError. The early-return matches the native on its
+  // undefined leg; every other input keeps the JSON path unchanged.
+  (globalThis as { structuredClone: <T>(_value: T) => T }).structuredClone = <T>(_value: T): T => {
+    if (_value === undefined) return undefined as T;
+    return JSON.parse(JSON.stringify(_value)) as T;
+  };
 }
 
 /**
