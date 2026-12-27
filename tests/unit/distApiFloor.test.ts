@@ -443,7 +443,19 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       // is 2 `crypto.randomUUID(` invocations total (entry's guarded-ternary
       // host site + hls's try/catch site), both shim-safe by shape. Pin the
       // whole-bundle call total so a NEW unguarded arrival still reddens.
-      expect(countMatchesAcrossAssets(/crypto\.randomUUID\(/g)).toBe(2);
+      // 2→3 (2026-12-27 #v1.1.2 re-vendor, S-sp-020 wave, FROM MEASURED RED):
+      // the third call rides the vendored `LiveTvPage-` chunk — ui's phlix-ui__admin::S-admin-017
+      // fix (phlix-ui `23ed7fdec`, inside the v1.1.1..v1.1.2 span) mints the
+      // series-rule id as `series_id:crypto.randomUUID()` in the create-rule
+      // submit path (phlix-ui/src/pages/admin/LiveTvPage.vue:525). SAFE BY THE
+      // STANDING SHIM, not by a local guard: the call is a USER-ACTION leg
+      // (behind the title/channel validation, inside the try) so it executes
+      // long after `src/polyfills.ts` — imported FIRST in main.ts — has
+      // installed `crypto.randomUUID` on a Chrome-85 engine; and the surface
+      // itself is behind the default-off `VITE_PHLIX_TV_ADMIN` flag, so a
+      // stock widget never loads the chunk. The map arm below carries the
+      // exact per-chunk attribution.
+      expect(countMatchesAcrossAssets(/crypto\.randomUUID\(/g)).toBe(3);
     });
 
     it('keeps the randomUUID token census pinned as an EXACT whole-bundle per-chunk map (RT-106; r1)', () => {
@@ -457,12 +469,21 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       // usePreferencesStore 2 = 9. Pin the EXACT nonzero map so the next
       // off-prefix arrival reddens HERE, naming its chunk, instead of
       // slipping into a false doc total.
+      // 9→10 (2026-12-27 #v1.1.2 re-vendor, S-sp-020 wave, FROM MEASURED RED):
+      // the `LiveTvPage-` chunk arrived with ONE token — the same
+      // phlix-ui__admin::S-admin-017 series-rule mint the call-total arm
+      // attributes (phlix-ui `23ed7fdec`; the token IS that one call, so the
+      // map and the call total move together). Safe by the standing bootstrap
+      // shim + user-action leg + the default-off VITE_PHLIX_TV_ADMIN gate.
       const prefs = assetFiles().filter((f) => f.startsWith('usePreferencesStore-'));
       expect(prefs.length, 'usePreferencesStore chunk present exactly once').toBe(1);
+      const liveTv = assetFiles().filter((f) => f.startsWith('LiveTvPage-'));
+      expect(liveTv.length, 'LiveTvPage chunk present exactly once').toBe(1);
       const expected = new Map<string, number>([
         [entryChunkName(), 6],
         [assetFiles().find((f) => f.startsWith('hls-'))!, 1],
         [prefs[0], 2],
+        [liveTv[0], 1],
       ]);
       const actual = new Map<string, number>();
       for (const f of assetFiles()) {
@@ -473,7 +494,7 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
         [...actual.entries()].sort(),
         'randomUUID whole-bundle per-chunk map (offenders name themselves)',
       ).toEqual([...expected.entries()].sort());
-      expect([...actual.values()].reduce((a, b) => a + b, 0), 'randomUUID token total').toBe(9);
+      expect([...actual.values()].reduce((a, b) => a + b, 0), 'randomUUID token total').toBe(10);
       // Machine-enforce the adjudication that made this arrival SAFE: the
       // store mints ids behind a typeof check on a local crypto handle with
       // the shim-family getRandomValues fallback present in the chunk. If a
@@ -639,7 +660,20 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       // (`.marker-timeline__tick` pair); one old rule re-split. Held-legs by the
       // other css pins: `inset:` 43, `aspect-ratio` 36, `accent-color` 7 — all
       // unchanged, the widening is ring-only. docs/runtime-floor.md re-measured.
-      expect(countAcrossCss(':focus-visible')).toBe(172);
+      // 172→173 (2026-12-27 #v1.1.2 re-vendor, S-sp-020 wave, FROM MEASURED
+      // RED): +1 riding the vendored `.similar-modal__retry` arm group — ui's
+      // phlix-ui__player::S-player-023 retry-in-place fix (phlix-ui
+      // `23ed7fdec`, in the v1.1.1..v1.1.2 span) added the similar-marker
+      // retry button with base/`:focus-visible`/`:hover` rules; the scoped-hash
+      // stripped selector-set diff of index-CrDjfip5.css vs index-5-MOLMw3.css
+      // (+9 rules / −1 re-hashed shimmer keyframe = net +8) shows the retry
+      // trio, the music-bar first/last-child pair (S-player-023) and the RTL
+      // :lang usermenu trio (S-shell-049) — of the nine, exactly the ONE
+      // `.similar-modal__retry:focus-visible` rule carries an above-floor
+      // token. `inset:` 46,
+      // `aspect-ratio` 36, `accent-color` 6 all HOLD — the widening is
+      // ring-only. docs/runtime-floor.md re-measured in the same change.
+      expect(countAcrossCss(':focus-visible')).toBe(173);
       // 43→46 (2026-12-12 #v1.1.0, same re-vendor): +3 `inset:` sites riding the
       // ui art-tile overlay refactor (the album-card/photo-card link washes and
       // the media-card__link scrim, the same wave that added their :focus-visible

@@ -41,6 +41,46 @@ deliberately:
 
 ## [Unreleased]
 
+### Changed — dependency wave S-sp-020: `@phlix/ui` #v1.1.1 → #v1.1.2 (RATIFIED_HOISTS ledger retired EMPTY), `package/` re-vendored — 2026-12-27
+
+The equality era is restored. The phlix-ui v1.1.2 cut (peel `ad7e7fbf`) publishes
+ui's `@phlix/syncplay` edge at #v0.1.11 — EQUAL to this repo's root pin — so the
+one declaration-level divergence the lockwalk ledger has carried since the
+2026-12-16 tidizen rider collapsed, and `tests/unit/lockwalkHoistEquality.test.ts`
+retired its `RATIFIED_HOISTS` entry to the empty map (the windows law) in the same
+commit that moved the pin. This is acceptance bullet 2 of
+`phlix-syncplay::S-sp-020` closing. Owner ruling 39-A (2026-12-27) authorized the
+cut + this re-vendor inside the fix round.
+
+- Pin: `package.json` `@phlix/ui` `github:detain/phlix-ui#v1.1.2` (tag peel
+  `ad7e7fbf…`, ls-remote verified); `package-lock.json` diff surgical 4+/4− (root
+  deps line + the ui node version/resolved + the ui node's syncplay edge). No
+  nested copy materializes (law 5), no other edge moves.
+- Ledger re-pins from measured red, then green: lockwalk laws 1/1a/2/4 (root
+  materialization, ui version, the emptied ledger, the ui syncplay edge now
+  asserted at #v0.1.11) + docsPinConsistency 6 arms + the sync script
+  SOURCE_REF/PIN re-anchor. Locale vendor re-anchored STAMP-ONLY: `git diff
+  6f96158c..ad7e7fbf -- src/i18n` at the ui peel is EMPTY — all fourteen PIN
+  hashes byte-held, zero bundle files rewritten.
+- `package/` re-vendored from a clean `npm ci --allow-git=all` build,
+  determinism x2 (aggregate md5 `afbf0b9cd4c7c5a8f17ccffebe598196` over the 157
+  committed files); census 144 JS / 7 CSS held, 76 asset names rotate, entry
+  chunk `index-BjNtBnUa.js` → `index-DDwBnBRd.js`, entry css
+  `index-CrDjfip5.css` → `index-5-MOLMw3.css` (480,091 → 481,803 bytes).
+- Census figures moved at the new bytes, each attributed in `docs/runtime-floor.md`
+  and machine-pinned in `tests/unit/distApiFloor.test.ts`: `:focus-visible`
+  172 → **173** (the vendored `.similar-modal__retry` ring arm, phlix-ui
+  `23ed7fdec`), `crypto.randomUUID` 9 → **10** tokens / whole-bundle call census
+  2 → 3 (the `LiveTvPage-` chunk's `2d3f80ac6` series-rule mint — user-action leg
+  behind the bootstrap shim install, page gated by the default-off
+  `VITE_PHLIX_TV_ADMIN` flag; adjudicated safe, not silenced). `inset:` 46,
+  `aspect-ratio` 36, `accent-color` 6, `100dvh` 12, `color-mix()` 75, Error-cause 3,
+  `Object.hasOwn` 6 and the transport-duplication 2-mint / frozen 19-token stamp
+  all HOLD.
+- Widget SSOT version UNCHANGED at 1.1.0 (`versionStamping` green proves carrier
+  agreement); docs/runtime-floor.md + docs/ui-port-divergence.md carry dated
+  re-anchor rows.
+
 ### Fixed — CHANGELOG truth pass: release-shape header law amended, unshipped safe-area claim retracted (findings tizen-018, tizen-032) — 2026-12-24
 
 - **What users see:** nothing at runtime — this entry corrects the ledger

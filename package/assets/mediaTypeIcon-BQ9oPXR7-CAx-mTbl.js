@@ -1,0 +1,1 @@
+var e={movie:`film`,series:`tv`,season:`tv`,episode:`tv`,video:`video`,track:`music`,music:`music`,album:`disc`,artist:`mic`,audio:`music`,book:`book`,audiobook:`headphones`,photo:`image`},t=Object.keys(e);function n(n){return!n||!function(e){return t.includes(e)}(n)?`film`:e[n]}export{n as t};

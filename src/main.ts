@@ -191,7 +191,7 @@ export async function buildExtraRoutes(): Promise<RouteRecordRaw[]> {
 // through to @phlix/ui's player via the `playerHlsConfig` field of
 // `PhlixAppConfig`; the vendored player merges this object AFTER its own
 // defaults, so these values win (era-cite re-stamped from the 2026-12-12
-// #v1.1.0 leg with the 2026-12-16 #v1.1.1 re-vendor leg, re-verified not copied: the built
+// #v1.1.0 leg with the 2026-12-16 #v1.1.1 and 2026-12-27 #v1.1.2 re-vendor legs, re-verified not copied: the built
 // `dist/player.js` still threads the injected object into the Hls config
 // flow at the new pin — the literal `hlsConfig: e.hlsConfig` consumer and
 // the `playerHlsConfig` fallback read both survive in the built chunk, and the ui-side
