@@ -41,6 +41,35 @@ deliberately:
 
 ## [Unreleased]
 
+### Fixed — attribution correction: the two `#v1.1.2` "FACT-CHANGED" chunk moves are pre-wave DEP-WAVE-1216 topology (phlix-syncplay::S-sp-020) — 2026-12-27
+
+- **What users see:** nothing at runtime — this entry corrects a record. The
+  v1.1.2 re-anchor row in `docs/ui-port-divergence.md`, and the message of
+  commit `0216c04` which the no-amend law leaves standing, stamped two chunk
+  moves as happening at this wave. Measured against the pre-wave committed
+  bytes (`HEAD~1`, extracted with `git archive HEAD~1 package/assets`), both
+  predate it. History-verbatim law: the appendix row carries the correction
+  inline; nothing below is rewritten.
+- **Measurements.** `useSyncPlayStore-*` was ALREADY absent pre-wave (only
+  `usePreferencesStore-DCF7U7J6-4QfmyA34.js` survives in both trees) — that
+  merge into shared carriers is the 2026-12-16 DEP-WAVE-1216 rolldown
+  re-shape, the lag that wave's own appendix row recorded-not-chased. Its
+  consequences are likewise pre-existing: `wsUrl`/`wsPath` ride the entry alone
+  at BOTH trees (18 + 11 tokens each — the v1.1.0-era 9 + 4 / 9 + 7
+  two-carrier split was superseded there, not here), and the Error-cause third
+  leg sits in the entry at both (`{cause:` per-file census hls 1 + entry 2,
+  total 3 unchanged, so the "Error-cause 3 HOLDS" claim in the wave entry
+  above stands — only the feature-table leg wording it rode in on is pin
+  history). The music `new Audio` site already rode the `MusicLibraryPage-*`
+  fold pre-wave (`MusicLibraryPage-BSGFlDy_-DNv0Im0q.js` = exactly 1) and holds
+  it renamed after (`MusicLibraryPage-CH7cTikc-BuYpzPzD.js` = exactly 1) — this
+  wave moved NO carrier. Row 3's watch pin is re-anchored from these measured
+  bytes, which closes the recorded-not-chased v1.1.1 lag without crediting the
+  move to this wave.
+- **Gate:** docs-only — no test opens `docs/ui-port-divergence.md` (the two
+  grep hits naming it are comment citations); `npm test` re-run after the edit:
+  71 files / 1517 tests, rc 0.
+
 ### Changed — dependency wave S-sp-020: `@phlix/ui` #v1.1.1 → #v1.1.2 (RATIFIED_HOISTS ledger retired EMPTY), `package/` re-vendored — 2026-12-27
 
 The equality era is restored. The phlix-ui v1.1.2 cut (peel `ad7e7fbf`) publishes
