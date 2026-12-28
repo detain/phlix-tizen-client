@@ -66,6 +66,13 @@
                    hwkey-event="enable"/>
 
     <feature name="http://tizen.org/feature/screen.size.all"/>
-    <feature name="http://tizen.org/feature/screen.orientation.landscape"/>
+    <!-- phlix-tizen-017 (S-tizen-012, owner go ruling RULINGS.tsv 2026-12-28): the
+         scaffold-era screen.orientation.landscape <feature> row is dropped. The ID
+         is not documented in the public Tizen TV feature list and could not be
+         confirmed from this tree (docs site mid-migration; the store validator runs
+         outside it, as the acceptance discloses); no call site reads it. Orientation
+         is tizen:setting scope: the screen-orientation="landscape" attribute above
+         is the legitimate declaration and is unchanged. Same scaffold-debris class
+         as the invalid subdomains="*" egress value dropped by phlix-tizen-045. -->
 
 </widget>

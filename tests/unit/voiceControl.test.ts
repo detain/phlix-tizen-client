@@ -336,9 +336,9 @@ describe('voiceControl — no voice API outside the guarded module + config mask
     ]);
     const features = [...xml.matchAll(/<feature name="([^"]+)"/g)].map((m) => m[1]);
     expect(features.some((f) => /voice/i.test(f))).toBe(false);
-    expect(features.sort()).toEqual([
-      'http://tizen.org/feature/screen.orientation.landscape',
-      'http://tizen.org/feature/screen.size.all'
-    ]);
+    // S-tizen-012 (phlix-tizen-017): the scaffold-era screen.orientation.landscape
+    // row was dropped from the manifest — unverifiable against the public Tizen TV
+    // feature list; orientation rides tizen:setting screen-orientation="landscape".
+    expect(features.sort()).toEqual(['http://tizen.org/feature/screen.size.all']);
   });
 });
