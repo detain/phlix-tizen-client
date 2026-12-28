@@ -71,6 +71,7 @@ const boot = {
 const hub = {
   pausedNotice: 'Conexión con el hub en pausa — se reanuda al abrir la aplicación de nuevo.',
   unresolvedNotice: 'No se pudo iniciar {title} — no está disponible ahora mismo.',
+  staleNotice: 'Esa solicitud de reproducir {title} era demasiado antigua para iniciarla — vuelve a pedirlo.',
 };
 
 const chapters = {

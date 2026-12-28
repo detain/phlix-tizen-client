@@ -67,6 +67,7 @@ const boot = {
 const hub = {
   pausedNotice: 'Hub-Verbindung pausiert — setzt ein, wenn du die App erneut öffnest.',
   unresolvedNotice: 'Start von {title} fehlgeschlagen — der Titel ist derzeit nicht verfügbar.',
+  staleNotice: 'Die Anfrage, {title} abzuspielen, war zu alt zum Starten — frage erneut.',
 };
 
 const chapters = {

@@ -703,6 +703,46 @@ describe('boot (Tizen renderer entry)', () => {
     expect(toastWarning.mock.calls.length).toBe(1);
   });
 
+  it('tizen-038: wires onStale to the S510 notice lane — one auto-dismissing warning naming the title', async () => {
+    const resolved = {
+      serverId: 'srv-abc123',
+      hubBaseUrl: 'http://hub-tv:8800',
+      tokenProvider: () => 'relay-tok'
+    };
+    resolveHubRelayConfigMock.mockReturnValue(resolved);
+
+    const mod = await import('@/main');
+    await mod.boot();
+
+    // The staleness seam is no longer unwired: the dispatcher receives an
+    // onStale callback (finding tizen-038: the TIZ-17 guard consumed a too-old
+    // "play X" in silence — the remote user's dead keypress produced zero
+    // feedback).
+    expect(wirePendingPlayMediaDispatcherMock).toHaveBeenCalledWith(
+      fakeSyncPlayStore,
+      expect.objectContaining({ onStale: expect.any(Function) })
+    );
+    const dispatchDeps = wirePendingPlayMediaDispatcherMock.mock.calls.at(-1)![1] as {
+      onStale: (command: { title: string }) => void;
+    };
+
+    // Driving the real callback: the same S510 lane as the refusal notice —
+    // the UI toast store, one non-modal auto-dismissing warning, the
+    // tizen-catalog EN bytes rendered with the stale command's title
+    // interpolated. Unlike the phlix-tizen-058 TTL drain (silent by design —
+    // its notice already fired at refusal time), this IS the stale command's
+    // only disclosure: it never reaches onUnresolved.
+    dispatchDeps.onStale({ title: 'Inception' });
+    expect(toastWarning).toHaveBeenCalledTimes(1);
+    expect(toastWarning.mock.calls[0][0]).toBe(
+      'That request to play Inception was too old to start \u2014 ask again.'
+    );
+    expect(toastWarning.mock.calls[0][1]).toEqual(expect.objectContaining({ duration: 6000 }));
+    // Never a modal, never the D-pad echo lane, and never a stacked second
+    // notice for the same command.
+    expect(toastWarning.mock.calls.length).toBe(1);
+  });
+
   it('S298: opens NOTHING when no hub context resolves (honest no-app-open state)', async () => {
     resolveHubRelayConfigMock.mockReturnValue(null);
 

@@ -85,6 +85,10 @@ const hub = {
   // phlix-tizen-058: a hub/voice “play X” the resolver could not load. One
   // auto-dismissing notice (S510 lane), naming the title that was asked for.
   unresolvedNotice: 'Couldn’t start {title} — it isn’t available right now.',
+  // tizen-038: a hub/voice “play X” the TIZ-17 skew guard consumed unplayed
+  // because the frame sat too far from the TV clock. Same notice lane, same
+  // single disclosure — before this the dead request produced zero feedback.
+  staleNotice: 'That request to play {title} was too old to start — ask again.',
 } satisfies Record<string, string>;
 
 const chapters = {

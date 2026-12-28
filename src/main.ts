@@ -554,6 +554,18 @@ function wireHubRelayConsumer(
         duration: 6000,
       });
     },
+    // tizen-038: the TIZ-17 skew guard consumed a too-old "play X" command in
+    // silence — the seam existed, no host passed it, so the remote user's dead
+    // keypress produced zero feedback. Same S510 notice lane as the refusal
+    // above: one auto-dismissing, non-modal warning naming the title. Unlike
+    // the phlix-tizen-058 expiry drain (silent by design — its notice already
+    // fired at refusal time), this IS the command's only disclosure: a stale
+    // frame is consumed without ever reaching onUnresolved.
+    onStale: ({ title }) => {
+      toast.warning(tTizen('hub.staleNotice', { title }), {
+        duration: 6000,
+      });
+    },
   });
 
   let torn = false;
