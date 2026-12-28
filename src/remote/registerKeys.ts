@@ -2,7 +2,7 @@
  * Tizen remote key registration (S509 — AD-1).
  *
  * On 2020+ Samsung TVs the webview does NOT deliver media-transport / channel /
- * colour / info keys to the DOM unless the app first declares them through the
+ * color / info keys to the DOM unless the app first declares them through the
  * `tizen.tvinputdevice` platform API (three independent studies — rtsp-samsung-tv,
  * tacplayer, pelagica — agree this is mandatory; without it the keys are simply
  * never fired). This module is that declaration.

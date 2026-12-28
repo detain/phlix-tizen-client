@@ -12,7 +12,7 @@
  *
  * If neither names a language present on the item's track rows, the resolver
  * returns `{ language: null }` — meaning "change nothing", which is EXACTLY
- * today's behaviour (S511 AC2: absent-preference stays byte-identical). The
+ * today's behavior (S511 AC2: absent-preference stays byte-identical). The
  * server pre-seeds a default (`en`) for every account, so the "no match" branch
  * — a named language the item has no row for — is the honest definition of
  * "absent" here, alongside the empty/failed fetch the store maps to `null`.
@@ -49,7 +49,7 @@ export interface LanguageLadderResult {
   source: LanguageLadderSource;
 }
 
-/** Trim + lowercase a language tag; empty / non-string normalises to `null`. */
+/** Trim + lowercase a language tag; empty / non-string normalizes to `null`. */
 function normalizeLanguage(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim().toLowerCase();
@@ -72,7 +72,7 @@ export function resolvePreferredLanguage(
     return { language: null, source: 'none' };
   }
 
-  // Index the item's real languages by their normalised key, keeping the first
+  // Index the item's real languages by their normalized key, keeping the first
   // wire spelling seen so the returned value matches `track.language` verbatim.
   const available = new Map<string, string>();
   for (const raw of input.availableLanguages) {

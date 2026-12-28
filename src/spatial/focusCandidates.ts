@@ -78,7 +78,7 @@ export const FOCUS_TRAP_SELECTOR = `[${FOCUS_TRAP_ATTRIBUTE}]`;
 /** Attribute a rating-modal overlay root carries WHILE visible (M-TIZEN-18).
  * The client `RatingModal.vue` that produced it was deleted as an orphan
  * (W-min173) so no surface emits it today — but the BACK ladder keeps the rung
- * deliberately and the pool honours the class the moment a rating modal (here
+ * deliberately and the pool honors the class the moment a rating modal (here
  * or from a future ui bundle carrying the attribute) renders. Provenance
  * narrative lives with the tizenBridge re-export. */
 export const RATING_MODAL_ATTRIBUTE = 'data-rating-modal';

@@ -12,7 +12,7 @@
  * The findings' 2 s silence window is the shipped constant (CODE WINS re-
  * derivation: no competing value anywhere on tip); the caller injects it in
  * tests. The ONE-buffer law: exactly one instance exists at runtime, owned by
- * the `RemoteManager` singleton, fed by routed keydowns AND recognised numeric
+ * the `RemoteManager` singleton, fed by routed keydowns AND recognized numeric
  * voice phrases (S531's coordinate-on-arrival) — never a forked digit path
  * (grep-pinned in the suite). A push beyond {@link DIGIT_BUFFER_MAX} is flood
  * evidence and abandons the queue without committing (review m1).

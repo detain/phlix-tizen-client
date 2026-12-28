@@ -134,7 +134,7 @@ const PLATFORM = 'tizen';
  * (rather than importing ApiClient's class shape) keeps the sender unit-testable
  * with a bare fake, and matches how `quickConnectClient.ts` treats its transport.
  * The literal request site below names its receiver `client` on purpose — the
- * `routeManifest.gate` scanner recognises `client.post('…')` and pins the tuple.
+ * `routeManifest.gate` scanner recognizes `client.post('…')` and pins the tuple.
  */
 export interface HeartbeatTransport {
   post<T = unknown>(endpoint: string, data?: unknown): Promise<T>;

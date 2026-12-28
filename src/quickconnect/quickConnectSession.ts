@@ -184,7 +184,7 @@ function isUnsupportedRefusal(status: number): boolean {
 }
 
 /**
- * Build a single pairing session. The returned `run()` is cancellable via
+ * Build a single pairing session. The returned `run()` is cancelable via
  * `stop()` at the next await boundary; a second `run()` on the same handle is a
  * programming error, so a fresh session is created per attempt (retry = rebuild).
  */

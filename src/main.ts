@@ -1036,7 +1036,7 @@ async function bootInto(
   createApp(TelemetryConsent).use(pinia).mount('#phlix-telemetry-consent');
   if (apiBase && getConsent(storage)) {
     // S-tizen-10: the boot base is passed as a binding ANNOTATION (the deps
-    // already carry it) so rebindTelemetry recognises this sender as live-on-
+    // already carry it) so rebindTelemetry recognizes this sender as live-on-
     // that-base and a Connect to the same address is a no-op.
     startTelemetry(buildTelemetryDeps({ storage, baseUrl: apiBase }), apiBase);
   }

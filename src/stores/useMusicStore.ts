@@ -158,7 +158,7 @@ export const useMusicStore = defineStore('phlix-music', () => {
   // ── Paging state ──────────────────────────────────────────────────────────
   /** TRUE library artist count from the server's `total` (NOT `artists.length`). */
   const artistsTotal = ref(0);
-  /** TRUE album count for the current listing, honouring any `?artist=` filter. */
+  /** TRUE album count for the current listing, honoring any `?artist=` filter. */
   const albumsTotal = ref(0);
   /** Artist name the loaded `albums` are filtered to server-side, or null. */
   const albumsArtistFilter = ref<string | null>(null);

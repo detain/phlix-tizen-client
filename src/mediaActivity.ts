@@ -61,7 +61,7 @@ let originalAudio: typeof globalThis.Audio | null = null;
 
 /**
  * Reclaim entries whose element has been collected. Sweeps from the tail so
- * `splice` never skips a neighbour; O(n) over a registry bounded by the
+ * `splice` never skips a neighbor; O(n) over a registry bounded by the
  * construction sites (ui mounts at most two elements per music page).
  */
 function sweepDeadRefs(): void {

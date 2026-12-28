@@ -68,7 +68,7 @@ export const AUDIO_TRACK_APPLY_UNSUPPORTED_UI_STORE =
  * of reach (the named refusal above stands untouched), but a choice is NOT
  * wasted: this page records it through `useTrackPreferenceStore` — per-item
  * memory now and pushed to the account's `preferred_audio_language` through the
- * existing settings endpoint — so the selection survives and is honoured on any
+ * existing settings endpoint — so the selection survives and is honored on any
  * surface that can apply it (and by the server's own defaulting). On load the
  * currently preferred language is resolved from the same ladder and shown as a
  * marker, without pretending a row is actively playing (AC2: with no preference

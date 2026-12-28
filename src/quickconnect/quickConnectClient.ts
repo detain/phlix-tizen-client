@@ -67,7 +67,7 @@ export interface PairingOffer {
   readonly expiresAtSeconds: number | null;
 }
 
-/** The state a `…/{code}/status` poll reports, normalised to a closed set. */
+/** The state a `…/{code}/status` poll reports, normalized to a closed set. */
 export type PairingStatus = 'pending' | 'approved' | 'denied' | 'expired' | 'unknown';
 
 /** `POST …/quick-connect/{code}/token` → the device's freshly-minted token pair. */
@@ -142,7 +142,7 @@ export async function initiatePairing(
 
 /**
  * One poll of a code's approval state. A non-2xx is thrown by `client` (a
- * transient network blip); a 2xx with a shape we do not recognise normalises to
+ * transient network blip); a 2xx with a shape we do not recognize normalizes to
  * `'unknown'` — the caller keeps polling within budget rather than trusting a
  * half-read body.
  */

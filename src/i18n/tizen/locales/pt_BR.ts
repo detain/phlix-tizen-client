@@ -5,7 +5,7 @@
  * Language decisions (translation-judgment inventory, estate review):
  * - Brazilian register with "você" (Netflix/Disney+ pt-BR standard). NOT
  *   European Portuguese: "ecrã"/"telemóvel"/"iniciar sessão em" pt-PT forms
- *   are deliberately avoided in favour of "tela"/"celular"/"entrar na TV".
+ *   are deliberately avoided in favor of "tela"/"celular"/"entrar na TV".
  * - The registry key is the region tag `pt_BR` itself (see normalizeLocaleTag
  *   in src/i18n/index.ts — every `pt-*` device signal resolves here).
  * - Brands/technical tokens kept verbatim: Phlix, Samsung TV, PiP, SDH, Mono,

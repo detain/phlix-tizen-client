@@ -11,7 +11,7 @@
  * DIGIT_* keydowns feed the ONE shared digit-commit buffer (below), which
  * drains as a single DIGIT_COMMIT action on the existing `action` channel.
  * While a typing target holds focus, digits stay byte-identical to the old
- * passthrough — no buffer, no preventDefault. Recognised numeric voice
+ * passthrough — no buffer, no preventDefault. Recognized numeric voice
  * phrases (S531) enter through the SAME `pressDigit` seam — never a forked
  * digit path. The commit law: `action` carries exactly ONE silent
  * DIGIT_COMMIT per burst; a refused or flood-abandoned digit emits nothing.
@@ -334,7 +334,7 @@ export class RemoteManager {
 
   /**
    * Shared entry for ONE digit action name (e.g. 'DIGIT_7') into the single
-   * commit buffer (S535). Routed keydowns and recognised numeric voice phrases
+   * commit buffer (S535). Routed keydowns and recognized numeric voice phrases
    * both arrive here — the ONE-buffer law's choke point. Non-digit names are
    * refused without touching the queue.
    *

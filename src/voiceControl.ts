@@ -6,7 +6,7 @@
  * `FOREGROUND` service level so a spoken "play"/"pause"/"7"/… drives the SAME
  * actions the remote keys already do. Every touch is guarded (a missing API)
  * and wrapped (a throwing API), so an absent or broken `voicecontrol` — the
- * common case across TV profiles — is a SILENT NO-OP and app behaviour is
+ * common case across TV profiles — is a SILENT NO-OP and app behavior is
  * byte-identical without voice. This mirrors the `remote/registerKeys.ts` /
  * `deviceId.ts` idiom: a thin pure seam that takes a `tizenLike` argument so a
  * unit test drives a hand-built object and a non-Tizen (browser dev / jsdom)
@@ -16,7 +16,7 @@
  *
  * The default command list is mapped onto EXISTING `KeyMapping` action names —
  * phrases come from `KeyMapping.getDisplayName`, so there is no parallel label
- * table (AC#1). A recognised command is delivered to an injected `onAction`
+ * table (AC#1). A recognized command is delivered to an injected `onAction`
  * seam; in production the bridge wires that seam to `RemoteManager` — non-digit
  * actions re-enter the SINGLE existing action pipeline via `emit('action', …)`
  * that `wireTizenBridge` already consumes, and digit actions enter the same
@@ -90,7 +90,7 @@ export const SERVICE_LEVEL = 'FOREGROUND';
  * drawn ONLY from existing `KeyMapping` action names. Each phrase is the
  * action's own display name (`KeyMapping.getDisplayName`) — no forked label
  * table; for digits that display name IS the spoken numeral. Since S535 the
- * digit entries are live: a recognised DIGIT_* lands on the shared
+ * digit entries are live: a recognized DIGIT_* lands on the shared
  * digit-commit buffer through the same seam as physical keys (ONE handler).
  */
 const VOICE_TRANSPORT_ACTIONS: readonly ActionName[] = [
@@ -116,7 +116,7 @@ export const DEFAULT_VOICE_COMMANDS: readonly VoiceCommand[] = [
   ...VOICE_DIGIT_ACTIONS
 ].map((action) => ({ phrase: KeyMapping.getDisplayName(action), action }));
 
-/** Route a recognised spoken phrase back to its existing ActionName, or null. */
+/** Route a recognized spoken phrase back to its existing ActionName, or null. */
 export function phraseToAction(
   phrase: string,
   commands: readonly VoiceCommand[] = DEFAULT_VOICE_COMMANDS
@@ -154,7 +154,7 @@ export function resolveVoiceControl(tizenLike?: TizenLike | null): VoiceControlL
 /**
  * Register the command list + result listener while the app is foregrounded, and
  * return a teardown that releases exactly what this call acquired. Absent API →
- * a silent no-op teardown (identical behaviour pinned). Every platform call is
+ * a silent no-op teardown (identical behavior pinned). Every platform call is
  * try/caught so a throwing profile can never break the caller's mount lifecycle.
  */
 export function registerVoiceCommands(

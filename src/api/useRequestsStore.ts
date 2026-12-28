@@ -175,7 +175,7 @@ export function createRequestsStore(): RequestsStore {
   const listeners = new Map<symbol, (value: unknown) => void>();
   // Current server-base generation (056): the first component of every entry key
   // parsed here. `null` is the unbound boot default — with it the key space is
-  // byte-identical to the legacy args-only behaviour (TN-8: this only picks
+  // byte-identical to the legacy args-only behavior (TN-8: this only picks
   // WHICH entry a call joins; it is not a second race defense and adds no drop
   // site). The host announces a new value on every Connect re-point.
   let serverBaseGeneration: string | null = null;

@@ -1,6 +1,6 @@
 /**
  * useActionToastStore — transient "active control" captions for the TV (S516 / AD-13,
- * queue generalised by S526 / AD-10).
+ * queue generalized by S526 / AD-10).
  *
  * A TV has no hover. The viewer only learns which control the D-pad landed on
  * (or what a transport key just did) if the app SAYS so. This store owns that
@@ -9,7 +9,7 @@
  *
  * S516 shipped ONE slot: a re-show replaced whatever was up, so a burst of
  * rapid transient actions (queue add/remove, subtitle/audio switching) clobbered
- * each other and only the last survived. S526 generalises the slot into a
+ * each other and only the last survived. S526 generalizes the slot into a
  * BOUNDED FIFO: announcements arrive in order, at most `ACTION_TOAST_QUEUE_CAP`
  * wait their turn, the OLDEST is evicted at the cap, and exactly ONE timer is
  * ever armed (draining the queue re-arms the same single window). The S510
@@ -17,7 +17,7 @@
  * one caption at a time — ordering lives here, in the store.
  *
  * The noise-suppression posture is preserved deliberately:
- *   - empty text is refused (focus landing on an unlabelled control announces
+ *   - empty text is refused (focus landing on an unlabeled control announces
  *     nothing — only actionable labels reach the viewer);
  *   - a caption identical to the CURRENT one restarts its window instead of
  *     stacking (held-key repeats refresh, exactly as S516 pinned);

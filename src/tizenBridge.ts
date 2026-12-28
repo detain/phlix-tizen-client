@@ -441,7 +441,7 @@ export function createQuickConnectLayer(): BackLayer {
  * means (emit `close`; the host unmounts). Without this layer the ladder
  * fell past modal-close straight into `history-back` — the page underneath
  * navigated while the modal the viewer wanted gone stayed up. Ranking sits
- * between the two neighbours by z-order reality: BELOW the full-bleed
+ * between the two neighbors by z-order reality: BELOW the full-bleed
  * z-12000 quick-connect takeover (the visible card answers first) and ABOVE
  * the generic ui focus-trap probe (this overlay covers trap surfaces).
  */
@@ -743,7 +743,7 @@ export function wireTizenBridge(
  * globalProperties hand-off), resolves the player store, and delegates to the
  * pure wiring helper. No-op safe if the RemoteManager singleton is unavailable.
  *
- * S509 (AD-1): registers the 2020+ `tvinputdevice` media / channel / colour keys
+ * S509 (AD-1): registers the 2020+ `tvinputdevice` media / channel / color keys
  * once here — at app-ready, alongside the rest of the bridge — and releases
  * exactly those keys in the returned teardown (the same install/teardown pairing
  * the route guard uses, so there is no listener leak; M-TIZEN-09 pruned the dead
@@ -794,7 +794,7 @@ export function installTizenBridge(
   // same hook — the quality guard must stay the first, see the install tests'
   // guard census).
 
-  // S509 — declare the 2020+ media / channel / colour keys to the platform now
+  // S509 — declare the 2020+ media / channel / color keys to the platform now
   // (app-ready; M-TIZEN-09 pruned MediaPrevious + Info from the set — dead
   // actions — while the channel pair stays as the documented live-TV-zap
   // swallow). Returns a teardown releasing only what it acquired; a no-op when
@@ -805,13 +805,13 @@ export function installTizenBridge(
   // S531 (AD-23) — guarded VoiceControl. Register the transport + digit command
   // list ONLY while the player route is mounted and release on unmount, riding
   // the same route seam the quality guard uses (single-writer B-seam: this is the
-  // mount hook, nothing more). A recognised non-digit phrase re-enters the
+  // mount hook, nothing more). A recognized non-digit phrase re-enters the
   // EXISTING action pipeline through `remoteManager.emit('action', …)` so voice
-  // is never a second dispatcher; since S535 a recognised DIGIT phrase enters the
+  // is never a second dispatcher; since S535 a recognized DIGIT phrase enters the
   // ONE shared digit-commit buffer through `remoteManager.pressDigit` — the same
   // handler physical digit keys use, so a spoken "1-2-3" drains as the same
   // DIGIT_COMMIT action. A `tizen.voicecontrol` that is absent or throws (the
-  // common TV case) makes this a silent no-op — app behaviour byte-identical.
+  // common TV case) makes this a silent no-op — app behavior byte-identical.
   const releaseVoiceControl = installVoiceControlRegistration({
     getRoute,
     router,
