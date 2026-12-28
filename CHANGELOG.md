@@ -41,6 +41,38 @@ deliberately:
 
 ## [Unreleased]
 
+### Fixed — the deferred boot steer no longer yanks a viewer mid-navigation (phlix-tizen-030, S-tizen-022) — 2026-12-27
+
+- **What users see:** with a set-but-unreachable server, a D-pad press made
+  while the ≤6 s boot probe is still in flight used to get the route pulled
+  out from under the viewer the moment the verdict landed — a detail page
+  halfway opened snapped back to Connect. The advisory now stands down when
+  the user is not at rest where boot left them; an unattended boot still
+  lands on Connect exactly as S-tizen-49 shipped it.
+- **Mechanism.** The post-verdict `router.replace({ name: 'connect' })` at
+  the tail of `bootInto` was gated only on `userSettledConnection`. `bootInto`
+  now registers an OBSERVE-ONLY `beforeEach`/`afterEach` pair on the typed
+  router read (S-tizen-62 choke) that tracks whether a navigation is in
+  flight and latches boot's first CONFIRMED landing path (`afterEach`'s
+  failure argument: a refused navigation never becomes the baseline). The
+  steer additionally suppresses while a navigation is in flight or when
+  `currentRoute.fullPath` has moved past that landing. The S-tizen-49 law is
+  preserved verbatim: the first navigation is never intercepted — the guard
+  returns undefined and the steer stays post-verdict, owned by the replace.
+  Both releases ride the S-tizen-48 `bootTeardowns` list, so an aborted boot
+  leaves no guards on a dead router.
+- **Tests:** four pins in the steer suite drive the REAL guards boot
+  registers — in-flight suppresses, settled-past-boot suppresses, a refused
+  first navigation does not latch the baseline, and a settle AT the landing
+  path still steers to Connect. The three retired-interceptor assertions
+  (`routerBeforeEach` never called) are re-anchored to the new law: the
+  observer registers on every boot and its guard returns undefined.
+  `npm test`: 71 files / 1521 tests (was 1517), rc 0. Gate statics
+  (`typecheck` + `typecheck:tests` + `lint`) rc 0, zero new warnings.
+  Zero new request sites — scan stays 25, `app/config.xml` and the manifest
+  fixture byte-identical; no `package/` re-render (lane precedent:
+  S-tizen-002/S-tizen-021 src-code steps).
+
 ### Fixed — attribution correction: the two `#v1.1.2` "FACT-CHANGED" chunk moves are pre-wave DEP-WAVE-1216 topology (phlix-syncplay::S-sp-020) — 2026-12-27
 
 - **What users see:** nothing at runtime — this entry corrects a record. The

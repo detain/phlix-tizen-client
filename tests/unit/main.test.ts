@@ -15,8 +15,22 @@ const fakePinia = { __pinia: true };
 // `beforeEach` stays so the pins can assert the RETIRED mechanism never runs.
 const routerUnregister = vi.fn();
 const routerBeforeEach = vi.fn(() => routerUnregister);
+// S-tizen-022 (finding tizen-030) — boot now registers an OBSERVE-ONLY
+// beforeEach/afterEach pair so the deferred steer can see whether a
+// navigation is in flight / where boot landed. The fake answers both seams
+// and carries the live `currentRoute` the tail compares against.
+const routerAfterEach = vi.fn(() => routerUnregister);
+const fakeCurrentRoute: { value: { name: string; fullPath: string } } = {
+  value: { name: 'browse', fullPath: '/app' }
+};
 const routerReplace = vi.fn(async (..._args: unknown[]) => {});
-const fakeRouter = { __router: true, beforeEach: routerBeforeEach, replace: routerReplace };
+const fakeRouter = {
+  __router: true,
+  beforeEach: routerBeforeEach,
+  afterEach: routerAfterEach,
+  currentRoute: fakeCurrentRoute,
+  replace: routerReplace
+};
 const mountSpy = vi.fn();
 const fakeApp = {
   mount: mountSpy,
@@ -222,6 +236,8 @@ describe('boot (Tizen renderer entry)', () => {
     applyPendingPlayMediaMock.mockClear();
     probeServerMock.mockReset().mockImplementation(async () => true);
     routerBeforeEach.mockClear().mockReturnValue(routerUnregister);
+    routerAfterEach.mockClear().mockReturnValue(routerUnregister);
+    fakeCurrentRoute.value = { name: 'browse', fullPath: '/app' };
     routerUnregister.mockClear();
     routerReplace.mockReset();
     vi.unstubAllEnvs();
@@ -1095,6 +1111,8 @@ describe('S515/S-tizen-49 boot probe — optimistic mount + deferred steer', () 
     openHubRelayConnectionMock.mockClear();
     probeServerMock.mockReset().mockImplementation(async () => true);
     routerBeforeEach.mockClear().mockReturnValue(routerUnregister);
+    routerAfterEach.mockClear().mockReturnValue(routerUnregister);
+    fakeCurrentRoute.value = { name: 'browse', fullPath: '/app' };
     routerUnregister.mockClear();
     routerReplace.mockReset().mockImplementation(async (..._args: unknown[]) => {});
     globalThis.localStorage.clear();
@@ -1155,12 +1173,19 @@ describe('S515/S-tizen-49 boot probe — optimistic mount + deferred steer', () 
     expect(routerReplace).toHaveBeenCalledWith({ name: 'connect' });
   });
 
-  it('reachable base → boots as before, NO steer and NO retired beforeEach guard', async () => {
+  it('reachable base → boots as before, NO steer; the steer observer never intercepts', async () => {
     const mod = await import('@/main');
     routerBeforeEach.mockClear();
     globalThis.localStorage.setItem('phlix.serverUrl', 'http://alive:8096');
     await mod.boot();
-    expect(routerBeforeEach).not.toHaveBeenCalled();
+    // S-tizen-022: boot now registers an observe-only beforeEach/afterEach
+    // PAIR for the deferred steer. The S-tizen-49 law it must not become is
+    // an INTERCEPTOR: the retired mechanism blocked the first navigation.
+    // The guard is registered, but invoking it returns undefined — never a
+    // cancel, never a redirect.
+    expect(routerBeforeEach).toHaveBeenCalled();
+    const guard = routerBeforeEach.mock.calls.at(-1)?.[0] as () => unknown;
+    expect(guard()).toBeUndefined();
     expect(routerReplace).not.toHaveBeenCalled();
     expect(mountSpy).toHaveBeenCalledWith('#phlix-app');
   });
@@ -1182,9 +1207,13 @@ describe('S515/S-tizen-49 boot probe — optimistic mount + deferred steer', () 
     expect(cfg.apiBase).toBe('http://dead:8096');
     expect(globalThis.localStorage.getItem('phlix.serverUrl')).toBe('http://dead:8096');
 
-    // S-tizen-49: the ONE-SHOT pre-mount guard is gone forever — the first
-    // navigation is never intercepted; the post-verdict replace owns the steer.
-    expect(routerBeforeEach).not.toHaveBeenCalled();
+    // S-tizen-49: the ONE-SHOT pre-mount INTERCEPTOR is gone forever — the
+    // first navigation is never blocked; the post-verdict replace owns the
+    // steer. S-tizen-022's observe-only pair rides the same router and must
+    // keep that law: registered, but its guard returns undefined.
+    expect(routerBeforeEach).toHaveBeenCalled();
+    const guard = routerBeforeEach.mock.calls.at(-1)?.[0] as () => unknown;
+    expect(guard()).toBeUndefined();
     expect(routerUnregister).not.toHaveBeenCalled();
     expect(routerReplace).toHaveBeenCalledTimes(1);
     expect(routerReplace).toHaveBeenCalledWith({ name: 'connect' });
@@ -1219,7 +1248,12 @@ describe('S515/S-tizen-49 boot probe — optimistic mount + deferred steer', () 
     const mod = await import('@/main');
     await mod.boot();
     expect(probeServerMock).not.toHaveBeenCalled();
-    expect(routerBeforeEach).not.toHaveBeenCalled();
+    // S-tizen-022: the observe-only steer pair registers on EVERY boot (it
+    // rides the same typed router read); the empty-base law it must not
+    // break is that NOTHING moves — the retired interceptor never blocked,
+    // and neither does the observer.
+    const guard = routerBeforeEach.mock.calls.at(-1)?.[0] as () => unknown;
+    expect(guard()).toBeUndefined();
     expect(routerReplace).not.toHaveBeenCalled();
     expect(createPhlixApp).toHaveBeenLastCalledWith(
       expect.objectContaining({ apiBase: '', requireConnection: true })
@@ -1235,7 +1269,8 @@ describe('S515/S-tizen-49 boot probe — optimistic mount + deferred steer', () 
       throw new Error('probe must never sink boot');
     });
     await expect(mod.boot()).resolves.toBeUndefined();
-    expect(routerBeforeEach).not.toHaveBeenCalled();
+    // The observer registers (S-tizen-022) but the throwing probe still
+    // degrades to the steer — boot resolves and the advisory replace fires.
     expect(routerReplace).toHaveBeenCalledTimes(1);
     expect(mountSpy).toHaveBeenCalledWith('#phlix-app');
   });
@@ -1247,6 +1282,130 @@ describe('S515/S-tizen-49 boot probe — optimistic mount + deferred steer', () 
     routerReplace.mockRejectedValueOnce(new Error('navigation rejected'));
     await expect(mod.boot()).resolves.toBeUndefined();
     expect(routerReplace).toHaveBeenCalledTimes(1);
+  });
+
+  // S-tizen-022 (finding tizen-030) — the steer stands down while the viewer
+  // is not at rest where boot left them. Both signals are driven through the
+  // REAL guards boot registered on the fake router, so these pin the shipped
+  // mechanism, not a parallel copy of the decision.
+  it('navigation in flight when the verdict lands → steer suppressed (no yank)', async () => {
+    const mod = await import('@/main');
+    await new Promise((res) => setTimeout(res, 0));
+    const beforeBaseline = routerBeforeEach.mock.calls.length;
+    const { release } = gatedProbe(false);
+    routerReplace.mockClear();
+    globalThis.localStorage.setItem('phlix.serverUrl', 'http://dead:8096');
+    const bootPromise = mod.boot();
+    await vi.waitFor(() => {
+      expect(routerBeforeEach.mock.calls.length).toBeGreaterThan(beforeBaseline);
+    });
+
+    // A D-pad press started a navigation while the probe was in flight — the
+    // beforeEach guard fires, the afterEach has not landed yet.
+    const guard = routerBeforeEach.mock.calls.at(-1)?.[0] as () => unknown;
+    expect(guard()).toBeUndefined(); // observe-only: the guard never intercepts
+
+    release();
+    await bootPromise;
+    // The user was mid-move when the verdict landed: the advisory yields.
+    expect(routerReplace).not.toHaveBeenCalled();
+  });
+
+  it('route settled PAST boot landing when the verdict lands → steer suppressed', async () => {
+    const mod = await import('@/main');
+    await new Promise((res) => setTimeout(res, 0));
+    const afterBaseline = routerAfterEach.mock.calls.length;
+    const { release } = gatedProbe(false);
+    routerReplace.mockClear();
+    globalThis.localStorage.setItem('phlix.serverUrl', 'http://dead:8096');
+    const bootPromise = mod.boot();
+    await vi.waitFor(() => {
+      expect(routerAfterEach.mock.calls.length).toBeGreaterThan(afterBaseline);
+    });
+
+    const before = routerBeforeEach.mock.calls.at(-1)?.[0] as () => unknown;
+    const after = routerAfterEach.mock.calls.at(-1)?.[0] as (
+      to: { fullPath: string },
+      from: unknown,
+      failure: unknown
+    ) => unknown;
+
+    // Boot's own initial navigation settles at /app — that is the landing
+    // path the tail compares against…
+    before();
+    after({ fullPath: '/app' }, undefined, null);
+    // …then the user presses into a detail page and it CONFIRMS before the
+    // verdict lands (afterEach clears in-flight and currentRoute moved on).
+    before();
+    after({ fullPath: '/app/detail/5' }, undefined, null);
+    fakeCurrentRoute.value = { name: 'detail', fullPath: '/app/detail/5' };
+
+    release();
+    await bootPromise;
+    // Route already past boot: the steer must not yank them back.
+    expect(routerReplace).not.toHaveBeenCalled();
+  });
+
+  it('a refused first navigation does not latch the landing baseline', async () => {
+    const mod = await import('@/main');
+    await new Promise((res) => setTimeout(res, 0));
+    const afterBaseline = routerAfterEach.mock.calls.length;
+    const { release } = gatedProbe(false);
+    routerReplace.mockClear();
+    globalThis.localStorage.setItem('phlix.serverUrl', 'http://dead:8096');
+    const bootPromise = mod.boot();
+    await vi.waitFor(() => {
+      expect(routerAfterEach.mock.calls.length).toBeGreaterThan(afterBaseline);
+    });
+
+    const before = routerBeforeEach.mock.calls.at(-1)?.[0] as () => unknown;
+    const after = routerAfterEach.mock.calls.at(-1)?.[0] as (
+      to: { fullPath: string },
+      from: unknown,
+      failure: unknown
+    ) => unknown;
+
+    // A navigation that FAILED (guard-aborted) settles in-flight but must
+    // not become the baseline — and the route never moved, so the unattended
+    // steer still lands on Connect.
+    before();
+    after({ fullPath: '/app/never' }, undefined, { type: 'aborted' });
+
+    release();
+    await bootPromise;
+    expect(routerReplace).toHaveBeenCalledTimes(1);
+    expect(routerReplace).toHaveBeenCalledWith({ name: 'connect' });
+  });
+
+  it('unattended boot: navigation settles AT the landing path → steer still fires', async () => {
+    const mod = await import('@/main');
+    await new Promise((res) => setTimeout(res, 0));
+    const afterBaseline = routerAfterEach.mock.calls.length;
+    const { release } = gatedProbe(false);
+    routerReplace.mockClear();
+    globalThis.localStorage.setItem('phlix.serverUrl', 'http://dead:8096');
+    const bootPromise = mod.boot();
+    await vi.waitFor(() => {
+      expect(routerAfterEach.mock.calls.length).toBeGreaterThan(afterBaseline);
+    });
+
+    const before = routerBeforeEach.mock.calls.at(-1)?.[0] as () => unknown;
+    const after = routerAfterEach.mock.calls.at(-1)?.[0] as (
+      to: { fullPath: string },
+      from: unknown,
+      failure: unknown
+    ) => unknown;
+
+    // The observer pair is LIVE on every boot: even with the guards driven
+    // through a full settle at boot's own landing path (the user is exactly
+    // where boot left them), the dead-base steer still lands on Connect.
+    before();
+    after({ fullPath: '/app' }, undefined, null);
+
+    release();
+    await bootPromise;
+    expect(routerReplace).toHaveBeenCalledTimes(1);
+    expect(routerReplace).toHaveBeenCalledWith({ name: 'connect' });
   });
 });
 
@@ -1426,6 +1585,8 @@ describe('runtime failure visibility (error-visibility brief)', () => {
     openHubRelayConnectionMock.mockClear();
     probeServerMock.mockReset().mockImplementation(async () => true);
     routerBeforeEach.mockClear().mockReturnValue(routerUnregister);
+    routerAfterEach.mockClear().mockReturnValue(routerUnregister);
+    fakeCurrentRoute.value = { name: 'browse', fullPath: '/app' };
     routerReplace.mockReset();
     globalThis.localStorage.clear();
   });
@@ -1702,6 +1863,8 @@ describe('enforceIdleSessionCap (shared-TV idle re-auth belt, phlix-tizen-048)',
     fakeAuth.user = null;
     probeServerMock.mockReset().mockImplementation(async () => true);
     routerBeforeEach.mockClear().mockReturnValue(routerUnregister);
+    routerAfterEach.mockClear().mockReturnValue(routerUnregister);
+    fakeCurrentRoute.value = { name: 'browse', fullPath: '/app' };
     routerReplace.mockReset();
     vi.unstubAllEnvs();
     globalThis.localStorage.clear();

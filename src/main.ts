@@ -943,6 +943,33 @@ async function bootInto(
   // steer at the tail reuses this single typed read, never a fresh raw one.
   const { pinia, router } = readPhlixAppContext(application);
 
+  // S-tizen-022 (finding tizen-030) — navigation observer for the deferred
+  // steer at the tail of this function. That steer was gated ONLY on
+  // userSettledConnection, so a viewer who began navigating while the probe
+  // was in flight got their route pulled out from under them when the
+  // verdict landed. This pair OBSERVES and never intercepts — the S-tizen-49
+  // law that the first navigation is never blocked stands: the guard returns
+  // undefined and the steer stays post-verdict, owned by the replace below.
+  // It records whether a navigation is in flight and the path boot LANDED
+  // on, so the tail can stand down while the user is moving or has settled
+  // past that landing. Both releases ride bootTeardowns (S-tizen-48): an
+  // aborted boot must not leave guards registered against a dead router.
+  let navigationInFlight = false;
+  let bootLandedPath: string | null = null;
+  bootTeardowns.push(
+    router.beforeEach(() => {
+      navigationInFlight = true;
+    }),
+    router.afterEach((to, _from, failure) => {
+      // Settled means settled — confirmed OR failed: nothing is in flight
+      // anymore. The landing path latches only on a CONFIRMED navigation,
+      // so a refused/aborted first attempt never becomes the baseline the
+      // tail compares against.
+      navigationInFlight = false;
+      if (!failure && bootLandedPath === null) bootLandedPath = to.fullPath;
+    }),
+  );
+
   // S298 — the hub-relay pending_command consumer, open whenever the app is
   // open (never room-join-only). No-op when no hub context is configured.
   // S-tizen-03: boot keeps the teardown handle (and the live base) so the
@@ -1063,8 +1090,19 @@ async function bootInto(
   // never rejects, and a boot aborted earlier never reaches this line:
   // renderBootFailure owns the screen then, and the S-tizen-48 teardown
   // drain runs untouched around it.
+  //
+  // S-tizen-022 (finding tizen-030) — the steer now ALSO stands down when the
+  // viewer is not at rest where boot left them: a navigation still in flight
+  // when the verdict lands, or a route that has already moved past boot's
+  // landing path. Without this, the advisory yanked a user mid-navigation —
+  // their D-pad press owned the screen, and the replace pulled the route out
+  // from under them. Both signals come from the observe-only guards above;
+  // an unattended boot never navigates before the verdict, so the classic
+  // dead-base path still lands on Connect exactly as S-tizen-49 shipped it.
   const bootProbeVerdict = await probePromise;
-  if (bootProbeVerdict === 'unreachable' && !userSettledConnection) {
+  const userHasMoved =
+    navigationInFlight || (bootLandedPath !== null && router.currentRoute.value.fullPath !== bootLandedPath);
+  if (bootProbeVerdict === 'unreachable' && !userSettledConnection && !userHasMoved) {
     // S-tizen-62: reuses the ONE typed boundary read above (same object the
     // raw re-read returned — globalProperties are installed once per app).
     void router.replace({ name: 'connect' }).catch(() => {
