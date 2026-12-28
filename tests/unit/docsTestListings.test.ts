@@ -96,12 +96,19 @@ function citationResolves(citation: string): boolean {
   return existsSync(path.join(REPO, 'tests', 'unit', citation));
 }
 
-/** `createApp(Component)...mount('#host')` calls in src/main.ts as [component, host]. */
+/**
+ * `createApp(Component)...mount('#host')` calls in src/main.ts as
+ * [component, host]. Two shapes are recognized: the plain single-statement
+ * chain, and the S-tizen-032 (finding tizen-044) ledger shape where the app
+ * is captured first so its `unmount()` can ride the teardown list
+ * (`const a = createApp(X)...; a.mount('#host')`). The two regexes are
+ * disjoint: the first cannot cross the capture statement's `;`, the second
+ * requires it immediately before the mount.
+ */
 function mountedApps(mainTs: string): Array<[string, string]> {
-  return [...mainTs.matchAll(/createApp\((\w+)\)[^;]*?\.mount\('(#[^']+)'\)/g)].map((m) => [
-    m[1],
-    m[2],
-  ]);
+  const chained = [...mainTs.matchAll(/createApp\((\w+)\)[^;]*?\.mount\('(#[^']+)'\)/g)];
+  const captured = [...mainTs.matchAll(/createApp\((\w+)\)[^;]*?;\s*\w+\.mount\('(#[^']+)'\)/g)];
+  return [...chained, ...captured].map((m) => [m[1], m[2]]);
 }
 
 /** `#phlix-*` host div ids declared in index.html. */

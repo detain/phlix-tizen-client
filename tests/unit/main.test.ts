@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { PhlixMessagesConfig } from '@phlix/ui';
 
 // --- Module mocks -----------------------------------------------------------
@@ -196,9 +198,12 @@ vi.mock('@/telemetry', () => ({
 }));
 
 // Second-app (createApp) mock — chainable use().use().mount().
+// S-tizen-032 (finding tizen-044) — the boot tail now also reads `unmount`
+// (each root app's release rides the teardown ledger), so the fake carries it.
 const secondMount = vi.fn();
 const secondUse = vi.fn();
-const secondApp = { use: secondUse, mount: secondMount };
+const secondUnmount = vi.fn();
+const secondApp = { use: secondUse, mount: secondMount, unmount: secondUnmount };
 secondUse.mockReturnValue(secondApp);
 vi.mock('vue', () => ({
   createApp: vi.fn(() => secondApp),
@@ -221,6 +226,7 @@ describe('boot (Tizen renderer entry)', () => {
     installTizenBridge.mockClear().mockReturnValue(() => {});
     secondMount.mockClear();
     secondUse.mockClear().mockReturnValue(secondApp);
+    secondUnmount.mockClear();
     resolveHubRelayConfigMock.mockClear().mockReturnValue(null);
     openHubRelayConnectionMock.mockClear();
     localStorageTokenStoreMock.mockClear();
@@ -2067,6 +2073,7 @@ describe('S-tizen-48 — boot-failure teardown list (phlix-tizen-059)', () => {
     installMediaActivityProbe.mockClear().mockReturnValue(() => {});
     secondMount.mockClear();
     secondUse.mockClear().mockReturnValue(secondApp);
+    secondUnmount.mockClear();
     resolveHubRelayConfigMock.mockClear().mockReturnValue(relayConfig);
     openHubRelayConnectionMock.mockClear();
     localStorageTokenStoreMock.mockClear();
@@ -2188,5 +2195,130 @@ describe('S-tizen-48 — boot-failure teardown list (phlix-tizen-059)', () => {
     const screen = document.getElementById('phlix-app')?.textContent ?? '';
     expect(screen).toContain('s-tizen-48-mask-check');
     expect(screen).not.toContain('gamepad-release-broke');
+  });
+});
+
+// S-tizen-032 (finding tizen-044) — the boot TAIL ledger. The five root apps
+// mounted after `stopIdentityWatch` (spatial host + the four overlays) attach
+// live listeners the original S-tizen-48 list never released. Their
+// `unmount()` disposers now ride the same ledger: a healthy boot retires them
+// UNCONSUMED (the live app owns the mounts), an aborted boot drains them LIFO
+// — mounts go first, then the bridge/watch/relay legs they were layered on.
+// The third pin is the AUDIT: a new boot mount without its ledger push
+// reddens it, which is the review tripwire the finding asked to be pinned.
+describe('S-tizen-032 — boot-tail mount disposers in the teardown ledger (tizen-044)', () => {
+  const relayConfig = { hubUrl: 'http://hub.test:8803', serverId: 'hub-1' };
+  beforeEach(() => {
+    vi.resetModules();
+    createPhlixApp.mockClear().mockReturnValue(fakeApp);
+    mountSpy.mockClear();
+    buildPhlixHeaders.mockClear().mockReturnValue(FAKE_HEADERS);
+    installTizenBridge.mockClear().mockReturnValue(() => {});
+    installGamepadBridge.mockClear().mockReturnValue(() => {});
+    installMediaActivityProbe.mockClear().mockReturnValue(() => {});
+    secondMount.mockClear();
+    secondUse.mockClear().mockReturnValue(secondApp);
+    secondUnmount.mockClear();
+    resolveHubRelayConfigMock.mockClear().mockReturnValue(relayConfig);
+    openHubRelayConnectionMock.mockClear();
+    localStorageTokenStoreMock.mockClear();
+    closeHubRelayConnectionMock.mockClear();
+    trackPrefReset.mockClear();
+    musicReset.mockClear();
+    watchMock.mockClear().mockReturnValue(() => {});
+    fakeAuth.isLoggedIn = false;
+    fakeAuth.user = null;
+    toastWarning.mockClear().mockReturnValue(4242);
+    toastDismiss.mockClear();
+    wirePendingPlayMediaDispatcherMock.mockClear().mockReturnValue(() => {});
+    applyPendingPlayMediaMock.mockClear();
+    probeServerMock.mockReset().mockImplementation(async () => true);
+    routerBeforeEach.mockClear().mockReturnValue(routerUnregister);
+    routerAfterEach.mockClear().mockReturnValue(routerUnregister);
+    routerUnregister.mockClear();
+    routerReplace.mockReset();
+    vi.unstubAllEnvs();
+    globalThis.localStorage.clear();
+  });
+
+  afterEach(() => {
+    // The abort test installs PERSISTENT secondMount/secondUnmount
+    // implementations (the throw must survive five mount calls of one boot);
+    // mockClear in the beforeEaches does not drop an implementation, so this
+    // is where they go back to inert or they would sink every later boot test.
+    secondMount.mockReset();
+    secondUnmount.mockReset();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('healthy boot: the five root apps stay mounted — no unmount runs on the success path', async () => {
+    const mod = await import('@/main');
+    await mod.boot();
+    // Implicit (module-load) + explicit boot: ten root-app mounts, zero
+    // unmounts. Draining a healthy boot's mounts WOULD be the bug (the S-
+    // tizen-48 wrapper law: success retires the RECORD, not the hooks).
+    expect(secondMount).toHaveBeenCalledWith('#phlix-spatial-host');
+    expect(secondMount).toHaveBeenCalledWith('#phlix-action-toast-overlay');
+    expect(secondMount).toHaveBeenCalledWith('#phlix-quick-connect');
+    expect(secondMount).toHaveBeenCalledWith('#phlix-telemetry-consent');
+    expect(secondMount).toHaveBeenCalledWith('#phlix-screensaver');
+    expect(secondUnmount).not.toHaveBeenCalled();
+  });
+
+  it('aborted boot: an overlay mount failing mid-tail drains every mounted app unmount LIFO before the older legs', async () => {
+    const order: string[] = [];
+    const tizenRelease = vi.fn(() => order.push('tizen'));
+    const gamepadRelease = vi.fn(() => order.push('gamepad'));
+    const mediaRelease = vi.fn(() => order.push('media'));
+    const stopWatch = vi.fn(() => order.push('watch'));
+    const dispatcherRelease = vi.fn(() => order.push('relay'));
+    installTizenBridge.mockReturnValue(tizenRelease);
+    installGamepadBridge.mockReturnValue(gamepadRelease);
+    installMediaActivityProbe.mockReturnValue(mediaRelease);
+    watchMock.mockReturnValue(stopWatch);
+    wirePendingPlayMediaDispatcherMock.mockReturnValue(dispatcherRelease);
+    const mod = await import('@/main');
+    // Fail the SIXTH root-app mount (screensaver) of the explicit boot: the
+    // five disposers pushed before it (spatial, toast, quick-connect,
+    // telemetry) must all drain, in reverse install order, ahead of the
+    // watch/relay/gamepad/tizen/media legs installed earlier in boot.
+    secondMount.mockImplementation((selector: string) => {
+      if (selector === '#phlix-screensaver') {
+        throw new Error('s-tizen-032-abort-marker');
+      }
+    });
+    secondUnmount.mockImplementation(() => {
+      order.push('unmount');
+    });
+    const closesBefore = closeHubRelayConnectionMock.mock.calls.length;
+    await expect(mod.boot()).rejects.toThrow('s-tizen-032-abort-marker');
+    // Four mount disposers (the fifth never pushed — its mount threw) went
+    // first, then the pre-mount legs in their proven S-tizen-48 order.
+    expect(order).toEqual([
+      'unmount',
+      'unmount',
+      'unmount',
+      'unmount',
+      'watch',
+      'relay',
+      'gamepad',
+      'tizen',
+      'media',
+    ]);
+    // The relay leg's socket-close half rode the same teardown (unchanged law).
+    expect(closeHubRelayConnectionMock).toHaveBeenCalledTimes(closesBefore + 1);
+  });
+
+  it('LEDGER AUDIT: every boot-tail createApp mount carries a matching unmount disposer push', () => {
+    // The review tripwire: a new root app mounted at the tail WITHOUT its
+    // `bootTeardowns.push(() => app.unmount())` makes these counts diverge.
+    const source = readFileSync(resolve(__dirname, '../../src/main.ts'), 'utf8');
+    const mounts = source.match(/createApp\(/g) ?? [];
+    const disposers = source.match(/bootTeardowns\.push\(\(\) => \w+\.unmount\(\)\);/g) ?? [];
+    // Five root apps mount at the tail (spatial + the four overlays) — the
+    // main app itself goes through createPhlixApp, which never matches.
+    expect(mounts.length).toBeGreaterThanOrEqual(5);
+    expect(disposers.length).toBe(mounts.length);
   });
 });

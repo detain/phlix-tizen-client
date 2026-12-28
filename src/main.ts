@@ -1034,11 +1034,23 @@ async function bootInto(
   );
   bootTeardowns.push(stopIdentityWatch);
 
+  // S-tizen-032 (finding tizen-044) — LEDGER LAW for the boot tail: every
+  // root app mounted below attaches live listeners (spatial engine, keypress
+  // toast dismiss, self-gating polls, the screensaver tick + keydown wake),
+  // so each mount's `unmount()` is pushed onto bootTeardowns the moment it
+  // succeeds. A healthy boot retires the record UNCONSUMED (S-tizen-48
+  // wrapper law — the live app owns the hooks); an aborted boot drains them
+  // LIFO, so no overlay can outlive the failure screen it was mounted for.
+  // A NEW boot mount that skips its ledger push trips the bootTeardowns
+  // audit in tests/unit/main.test.ts (createApp-site count vs unmount count).
+  //
   // Mount the spatial-nav host as a SECOND app sharing the main app's pinia +
   // router, so it observes the same preferences + route state. createPhlixApp
   // publishes them as untyped global properties; the S-tizen-62 choke typed
   // them ONCE above — both apps ride that single boundary.
-  createApp(SpatialNavHost).use(pinia).use(router).mount('#phlix-spatial-host');
+  const spatialNavApp = createApp(SpatialNavHost).use(pinia).use(router);
+  spatialNavApp.mount('#phlix-spatial-host');
+  bootTeardowns.push(() => spatialNavApp.unmount());
 
   // RT-100 + RT-101 (w13-L4): a chapter rail, a skip-intro control and a PiP
   // surface originally shipped as root-mounted apps here (AD-16/AD-15 era).
@@ -1055,7 +1067,9 @@ async function bootInto(
   // the main app's pinia (one caption store, one slot), so every remote key and
   // D-pad landing gets its ~1 s glanceable echo. Presentational only: it never
   // takes focus (no tabindex, aria-hidden) and dismisses on the next key press.
-  createApp(ActionToastOverlay).use(pinia).mount('#phlix-action-toast-overlay');
+  const actionToastApp = createApp(ActionToastOverlay).use(pinia);
+  actionToastApp.mount('#phlix-action-toast-overlay');
+  bootTeardowns.push(() => actionToastApp.unmount());
 
   // S520 AD-25 — mount the quick-connect pairing surface as a FOURTH root app
   // sharing the main app's pinia (one auth store), so it observes the SAME
@@ -1064,7 +1078,9 @@ async function bootInto(
   // instant `useAuthStore().setTokens` lands a pairing, and issues zero requests
   // while hidden. The redeemed tokens hand back through that EXISTING seam — no
   // second token store is introduced anywhere in the flow.
-  createApp(QuickConnectPanel).use(pinia).mount('#phlix-quick-connect');
+  const quickConnectApp = createApp(QuickConnectPanel).use(pinia);
+  quickConnectApp.mount('#phlix-quick-connect');
+  bootTeardowns.push(() => quickConnectApp.unmount());
 
   // S521 AD-27 — mount the one-time telemetry consent card as a FIFTH root app
   // sharing the main app's pinia. It self-gates on "never decided && a server is
@@ -1072,7 +1088,9 @@ async function bootInto(
   // heartbeat sender is only armed here when consent was ALREADY granted on a
   // prior launch (start-when-opted-in); a fresh opt-in is armed by the card
   // itself. The bounded payload + swallow-all live entirely in ./telemetry.
-  createApp(TelemetryConsent).use(pinia).mount('#phlix-telemetry-consent');
+  const telemetryConsentApp = createApp(TelemetryConsent).use(pinia);
+  telemetryConsentApp.mount('#phlix-telemetry-consent');
+  bootTeardowns.push(() => telemetryConsentApp.unmount());
   if (apiBase && getConsent(storage)) {
     // S-tizen-10: the boot base is passed as a binding ANNOTATION (the deps
     // already carry it) so rebindTelemetry recognizes this sender as live-on-
@@ -1087,7 +1105,9 @@ async function bootInto(
   // privilege change: the keep-awake leg is WITHHELD (the as-shipped manifest
   // grants no privilege/display — TN-2/S503 forbids pre-adding; see
   // ./screensaver's privilege verdict), and the overlay half needs no grant.
-  createApp(ScreenSaverOverlay).use(pinia).mount('#phlix-screensaver');
+  const screenSaverApp = createApp(ScreenSaverOverlay).use(pinia);
+  screenSaverApp.mount('#phlix-screensaver');
+  bootTeardowns.push(() => screenSaverApp.unmount());
 
   // S-tizen-49 (phlix-tizen-060) — DEFERRED ADVISORY STEER: the boot-probe
   // verdict is collected only now, after the optimistic mount, so the ≤6 s
