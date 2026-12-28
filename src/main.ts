@@ -1027,6 +1027,17 @@ async function bootInto(
       }
       trackPreference.resetForIdentityChange();
       music.resetForIdentityChange();
+      // S-tizen-007 (tizen-007): the dedup store is account-cached state too —
+      // an in-flight coalesce started by the person who just left must not
+      // still be joinable by the person who arrives. `clear()` drops every
+      // entry and cancels every pending refresh timer; awaiting callers are
+      // unaffected (their promises belong to the retired entry object and
+      // still settle), but a NEW join can no longer land on the previous
+      // person's in-flight fetch. This is the hygiene leg; the recommendations
+      // key ALSO carries the account dimension at its own call site
+      // (src/screens/RecommendationsScreen.vue), so the split holds even if a
+      // watcher flush is deferred.
+      useRequestsStore().clear();
       if (next !== null) {
         rewireRelayConsumer();
       }

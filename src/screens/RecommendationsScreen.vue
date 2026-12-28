@@ -16,6 +16,7 @@ import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { ApiClient } from '@phlix/ui';
 import { useApiBase } from '@phlix/ui';
+import { useAuthStore } from '@phlix/ui';
 import type { UserRecommendation } from '@phlix/contracts';
 import RecommendationCard from '../components/RecommendationCard.vue';
 import { useRequestsStore } from '../api/useRequestsStore';
@@ -30,9 +31,14 @@ const apiBase = useApiBase();
 // S530 (AD-15): a single client for the screen's lifetime (this used to build a
 // fresh `ApiClient` on every `load()`), plus the shared request-dedup store so a
 // double-mount or a spammed Retry collapses to one GET. The recommendation list is
-// a fixed query (`?limit=20`), so it keys on a stable shape.
+// a fixed query (`?limit=20`), so it keys on a stable shape — and since
+// S-tizen-007 that shape carries the ACCOUNT dimension (see `load()`).
 const client = new ApiClient({ baseUrl: apiBase.value });
 const requests = useRequestsStore();
+// S-tizen-007 (tizen-007): `/api/v1/me/recommendations` is per-person, so its
+// dedup key must be per-person too. Same in-component seam QuickConnectPanel
+// and ParentalControlsPage already use.
+const auth = useAuthStore();
 
 const items = ref<UserRecommendation[]>([]);
 const loading = ref(true);
@@ -53,8 +59,19 @@ async function load(): Promise<void> {
   errorDetail.value = null;
 
   try {
+    // S-tizen-007 (tizen-007): the coalesce key carries the account dimension,
+    // with the EXACT identity string main.ts's identity watch computes —
+    // `user.id`, the `'session'` sentinel for a logged-in session with no id
+    // (the tizen-060 decision, documented in src/api/useRequestsStore.ts), or
+    // null when signed out. Pre-cure the key was {kind, limit} only, so an
+    // A→B swap inside the coalesce window coalesced B's join onto A's in-flight
+    // fetch and delivered A's payload (incl. signed streamUrls) to B. The
+    // account rides the key itself, not a watcher reset, so the split holds
+    // regardless of watcher flush timing; the watch's clear() in main.ts is the
+    // hygiene leg for keys that carry no account dimension.
+    const account = auth.isLoggedIn ? (auth.user?.id ?? 'session') : null;
     const data = await requests.request(
-      { kind: 'recommendations', limit: 20 },
+      { kind: 'recommendations', limit: 20, account },
       () =>
         client.get<RecommendationApiResponse>('/api/v1/me/recommendations', {
           limit: '20',

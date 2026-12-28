@@ -54,6 +54,36 @@
  * change — the store is transport-agnostic over an injected `fetcher` and never
  * touches the wire or a URL literal itself.
  *
+ * ## The account dimension — a caller-side key law, not a store mechanism (007)
+ *
+ * Review phlix-tizen-007 (S-tizen-007): a per-person endpoint must not coalesce
+ * across people. `GET /api/v1/me/recommendations` is served per account, yet its
+ * call site keyed on `{kind, limit}` alone, so an A→B identity swap inside the
+ * coalesce window let B's join ride A's in-flight fetch and hand A's payload
+ * (including signed streamUrls) to B. The cure is deliberately NOT a new store
+ * concept: the store still partitions on `JSON.stringify(args)` plus the server
+ * base above, and the CALLER puts the account in `args` — see
+ * `src/screens/RecommendationsScreen.vue`. `src/main.ts`'s identity watch also
+ * calls `clear()` on every identity transition as the hygiene leg, so a key that
+ * carries no account dimension cannot outlive the person who created it.
+ *
+ * DECISION on the id-less session (finding phlix-tizen-060): the account value is
+ * `auth.isLoggedIn ? (auth.user?.id ?? 'session') : null` — the SAME expression
+ * main.ts's identity watch already computes, kept byte-identical so the two legs
+ * can never disagree. The `'session'` sentinel therefore collapses every
+ * logged-in session whose `user.id` is absent into ONE partition, which is
+ * ACCEPTED, not fixed: the server's `/me` surface resolves the person from the
+ * bearer token, never from a client-side id, so a client that cannot name the
+ * person cannot tell two such persons apart at any seam — inventing a second
+ * discriminator here (a token fingerprint, a profile hash) would be a fabricated
+ * identity claim of exactly the class `docs/runtime-floor.md` forbids, and the
+ * sealed `@phlix/ui` auth store exposes no richer field to key on. The residual
+ * exposure is bounded to the coalesce window of an id-less session, and the
+ * identity watch's `clear()` fires on any transition that DOES carry an id, so
+ * an id-less→id-ful swap is split by both legs. If `@phlix/ui` ever publishes a
+ * stable per-person identifier for id-less sessions, the sentinel is the single
+ * line to retire — and this paragraph names it.
+ *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
  */
