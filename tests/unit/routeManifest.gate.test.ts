@@ -156,6 +156,20 @@
  * rotated from measured red with the lockwalk pin in the same commit; the
  * dated paragraphs above stand as the record. Fixture re-vendor + literal
  * rotation; 0 behavior.
+ * S-ctr-019 vendor rotation (2026-12-28, run d28ctr03): the fixture is
+ * re-vendored byte-for-byte to `dist/server-route-manifest.json` AS TAGGED in
+ * contracts #v0.5.10 (tag peel 56d3b7fe; regen #43 @ phlix-server `7c78e57a…`,
+ * 436 tuples) — +livetv rails ×9, +people ×2, +lyrics, +readiness, +auth
+ * password legs ×2, +playlists import/export ×2, +admin plugins jobs,
+ * ZERO removals; cmp-proven tag blob → this file (md5 a03f7dfd…). Additions
+ * cannot unserve or un-absent anything: the scan sites / per-file coverage,
+ * the S279-class dead-rail tripwires and the WS/relay OUT-of-manifest pins all
+ * re-verified green against the new bytes. LEDGERED SKEW: package.json still
+ * pins #v0.5.9 — this estate-wide row rotates VENDORS, not pins; the re-pin is
+ * a separate dep-wave job (v0.5.10 carries typed-breaking union narrowings).
+ * The installed-copy arm below pins BOTH sides of the divergence and reddens
+ * the commit that moves either. Provenance/total/length/md5/unique pins
+ * rotated from the measured red; 0 behavior.
  *
  * MATCHING IS EXACT, NEVER SUBSTRING: `{param}` segments are compared as
  * whole path segments (both server `{id}` and client `${...}` canonicalise to
@@ -512,46 +526,57 @@ export const S535_DIGIT_BUFFER_TOKEN = 'S535DIGITBUFX9P1';
 
 describe(`${GATE_ID} — vendored manifest integrity`, () => {
   it('is the contracts artifact derived from phlix-server @ the pinned sha', () => {
-    expect(manifest.provenance.serverSha).toBe('262f01d3785f9a674ab18293809f3462c64ea077');
-    expect(manifest.provenance.total).toBe(418);
-    expect(manifest.routes).toHaveLength(418);
+    expect(manifest.provenance.serverSha).toBe('7c78e57a4ffe3ac459ad3568df9fd718a20b2aab');
+    expect(manifest.provenance.total).toBe(436);
+    expect(manifest.routes).toHaveLength(436);
     expect(manifest.provenance.generator).toBe('scripts/generate-server-route-manifest.mjs');
   });
 
   it('is byte-identical to the sibling contracts artifact it vendors', () => {
-    // md5 of `@phlix/contracts` `dist/server-route-manifest.json` — bytes
-    // vendored from contracts master `6335d818…` (UNTAGGED regen era, regen @
-    // server `413765b6…`; the then-latest tag #v0.5.7 still carried the
-    // superseded 415 bytes at the 5-client lag cure (2026-11-11) — superseded
-    // in turn by #v0.5.8, which ships exactly these 418 bytes, S-tizen-56);
+    // md5 of `@phlix/contracts` `dist/server-route-manifest.json` AS TAGGED in
+    // #v0.5.10 (tag peel 56d3b7fe, regen #43 @ server `7c78e57a…`, 436 tuples
+    // — a03f7dfd…; the superseded eras above stand as the record: this copy
+    // rode `c2111cd3…`/418 @ 413765b6 and `626e475b…`/418 @ 262f01d3);
     // the fixture was byte-copied
     // from the canonical payload, and this md5 is that equality's proof — one
     // source across the estate; any drift here means this copy was edited (the
     // artifact says "do not").
     const raw = readFileSync(MANIFEST_PATH);
     const md5 = createHash('md5').update(raw).digest('hex');
-    expect(md5).toBe('626e475b3ad74a7b670d0554ae0c027e');
+    expect(md5).toBe('a03f7dfdf87cfa76df8a147ae8274d07');
     const unique = new Set(manifest.routes.map(([m, r]) => `${m} ${r}`));
-    expect(unique.size).toBe(418);
+    expect(unique.size).toBe(436);
   });
 
-  it('byte-matches the INSTALLED @phlix/contracts artifact at the pinned tag', () => {
+  it('carries the LEDGERED vendor-first skew against the INSTALLED @phlix/contracts copy', () => {
     // S-tizen-56 (phlix-tizen-070): the #v0.5.8 tag leg claimed fixture == the
     // installed node_modules copy in PROSE; machine-enforce it. The vendored
     // fixture must equal the manifest the pinned dependency actually ships,
     // byte-for-byte. A RED here means the pin moved under the fixture (a
     // re-vendor is due) or this copy drifted — never skip silently: npm ci
     // installs the dep, and vitest cannot run without node_modules anyway.
+    // S-ctr-019 (2026-12-28) LEDGERS a temporary divergence in this arm's
+    // idiom, lockwalk-style (disclosure record, never a silence machine): the
+    // estate-wide row rotated VENDORS, not pins, so the vendored fixture is
+    // the #v0.5.10 tag bytes (a03f7dfd…) while package.json still pins
+    // #v0.5.9 and npm ci installs the 418-era bytes (626e475b…). The pin is
+    // deliberately NOT moved here: v0.5.10 carries typed-breaking union
+    // narrowings that need a compile against the new d.ts — a dep-wave job,
+    // not a manifest rotation's. The dep wave that re-pins #v0.5.9→#v0.5.10
+    // rotates installedMd5 below to a03f7dfd… and bytesMatch back to true in
+    // the same commit; any movement of either side reddens THIS pin first.
     const installed = readFileSync(
       path.join(REPO_ROOT, 'node_modules', '@phlix/contracts', 'dist', 'server-route-manifest.json'),
     );
     const vendored = readFileSync(MANIFEST_PATH);
     expect({
       installedMd5: createHash('md5').update(installed).digest('hex'),
+      vendoredMd5: createHash('md5').update(vendored).digest('hex'),
       bytesMatch: Buffer.compare(installed, vendored) === 0,
     }).toEqual({
       installedMd5: '626e475b3ad74a7b670d0554ae0c027e',
-      bytesMatch: true,
+      vendoredMd5: 'a03f7dfdf87cfa76df8a147ae8274d07',
+      bytesMatch: false,
     });
   });
 });
