@@ -25,9 +25,17 @@ import {
   DEFAULT_VOICE_COMMANDS,
   SERVICE_LEVEL
 } from '@/voiceControl';
-import KeyMapping from '@/remote/KeyMapping';
+import KeyMapping, { type ActionName } from '@/remote/KeyMapping';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
+
+/**
+ * S-tizen-004: `ActionName` is a closed literal union now. The `digits` list
+ * below is INDEPENDENTLY re-derived from a template (a pin must not reuse the
+ * production tuple or it goes tautological), so its widened `string` element
+ * type crosses into the predicate through this one named cast.
+ */
+const asActionName = (name: string): ActionName => name as ActionName;
 
 /** The complete set of ActionNames the app already knows (from KEY_MAP values). */
 const KNOWN_ACTIONS = new Set<string>(Object.values(KeyMapping.KEY_MAP));
@@ -218,7 +226,7 @@ describe('voiceControl — default commands reuse existing ActionNames (AC#1)', 
     // action's OWN display name (the numeral) — no forked label table.
     for (const action of digits) {
       expect(KNOWN_ACTIONS.has(action)).toBe(true);
-      expect(KeyMapping.isDigit(action)).toBe(true);
+      expect(KeyMapping.isDigit(asActionName(action))).toBe(true);
     }
     expect(phraseToAction('4')).toBe('DIGIT_4');
     expect(phraseToAction('0')).toBe('DIGIT_0');

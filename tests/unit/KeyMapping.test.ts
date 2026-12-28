@@ -1,5 +1,20 @@
 import { describe, it, expect } from 'vitest';
-import KeyMapping from '@/remote/KeyMapping';
+import KeyMapping, {
+  DIGIT_ACTION_NAMES,
+  KNOWN_ACTION_NAMES,
+  type ActionName,
+  type KnownActionName
+} from '@/remote/KeyMapping';
+
+/**
+ * S-tizen-004 (finding tizen-004) — `ActionName` is now a CLOSED literal union,
+ * so a retired or invented name no longer compiles at a call site: that IS the
+ * cure. The fall-through pins below deliberately probe the predicates with such
+ * names (the runtime defense-in-depth the M-TIZEN-09/M-TIZEN-01 audit keeps),
+ * so they cross the boundary through this one cast, which names the intent
+ * instead of hiding it in an unexplained `as`.
+ */
+const outOfVocabulary = (name: string): ActionName => name as ActionName;
 
 describe('KeyMapping', () => {
   describe('mapKeyCode', () => {
@@ -78,12 +93,12 @@ describe('KeyMapping', () => {
       // longer even be produced by mapKeyCode, and stay out of every set.
       expect(KeyMapping.isImmediate('LEFT')).toBe(false);
       expect(KeyMapping.isImmediate('ENTER')).toBe(false);
-      expect(KeyMapping.isImmediate('RED')).toBe(false);
-      expect(KeyMapping.isImmediate('GREEN')).toBe(false);
-      expect(KeyMapping.isImmediate('BLUE')).toBe(false);
-      expect(KeyMapping.isImmediate('MENU')).toBe(false);
-      expect(KeyMapping.isImmediate('INFO')).toBe(false);
-      expect(KeyMapping.isImmediate('TOOLS')).toBe(false);
+      expect(KeyMapping.isImmediate(outOfVocabulary('RED'))).toBe(false);
+      expect(KeyMapping.isImmediate(outOfVocabulary('GREEN'))).toBe(false);
+      expect(KeyMapping.isImmediate(outOfVocabulary('BLUE'))).toBe(false);
+      expect(KeyMapping.isImmediate(outOfVocabulary('MENU'))).toBe(false);
+      expect(KeyMapping.isImmediate(outOfVocabulary('INFO'))).toBe(false);
+      expect(KeyMapping.isImmediate(outOfVocabulary('TOOLS'))).toBe(false);
     });
   });
 
@@ -96,7 +111,8 @@ describe('KeyMapping', () => {
 
     it('refuses everything a viewer could believe was echoed', () => {
       // Immediate consumer actions:
-      for (const key of ['PLAY', 'PAUSE', 'STOP', 'BACK', 'HOME', 'NEXT', 'VOLUME_UP', 'MUTE', 'FAST_FORWARD', 'REWIND']) {
+      const echoed: ActionName[] = ['PLAY', 'PAUSE', 'STOP', 'BACK', 'HOME', 'NEXT', 'VOLUME_UP', 'MUTE', 'FAST_FORWARD', 'REWIND'];
+      for (const key of echoed) {
         expect(KeyMapping.isSilentAction(key), key).toBe(false);
       }
       // Digits themselves are NOT silent (they are plain numeral input echoes
@@ -115,7 +131,7 @@ describe('KeyMapping', () => {
     });
 
     it('the channel pair stays immediate+handled — silencing the caption did not change the swallow', () => {
-      for (const key of ['CHANNEL_UP', 'CHANNEL_DOWN']) {
+      for (const key of ['CHANNEL_UP', 'CHANNEL_DOWN'] as const) {
         expect(KeyMapping.isImmediate(key), key).toBe(true);
         expect(KeyMapping.isHandled(key), key).toBe(true);
       }
@@ -142,9 +158,9 @@ describe('KeyMapping', () => {
       expect(KeyMapping.isHandled('ENTER')).toBe(false);
       // Retired by M-TIZEN-09: no longer mapped AND no longer swallowed —
       // their codes reach the webview/system unhandled (honest pass-through).
-      expect(KeyMapping.isHandled('RED')).toBe(false);
-      expect(KeyMapping.isHandled('MENU')).toBe(false);
-      expect(KeyMapping.isHandled('INFO')).toBe(false);
+      expect(KeyMapping.isHandled(outOfVocabulary('RED'))).toBe(false);
+      expect(KeyMapping.isHandled(outOfVocabulary('MENU'))).toBe(false);
+      expect(KeyMapping.isHandled(outOfVocabulary('INFO'))).toBe(false);
     });
   });
 
@@ -175,14 +191,14 @@ describe('KeyMapping', () => {
     // can even produce them. A caption for a dead key was part of the lie.
     it('has no display rows for the retired M-TIZEN-09 actions', () => {
       for (const dead of ['PREVIOUS', 'RED', 'GREEN', 'BLUE', 'MENU', 'INFO', 'TOOLS']) {
-        expect(KeyMapping.getDisplayName(dead)).toBe(dead);
+        expect(KeyMapping.getDisplayName(outOfVocabulary(dead))).toBe(dead);
       }
     });
 
     it('returns the action itself for unknown actions (lines 160-164)', () => {
-      expect(KeyMapping.getDisplayName('CUSTOM_ACTION')).toBe('CUSTOM_ACTION');
+      expect(KeyMapping.getDisplayName(outOfVocabulary('CUSTOM_ACTION'))).toBe('CUSTOM_ACTION');
       expect(KeyMapping.getDisplayName('UNKNOWN_123')).toBe('UNKNOWN_123');
-      expect(KeyMapping.getDisplayName('FOO_BAR')).toBe('FOO_BAR');
+      expect(KeyMapping.getDisplayName(outOfVocabulary('FOO_BAR'))).toBe('FOO_BAR');
     });
   });
 
@@ -272,7 +288,7 @@ describe('KeyMapping', () => {
       expect(KeyMapping.isDigit('DIGIT_0')).toBe(true);
       expect(KeyMapping.isDigit('DIGIT_9')).toBe(true);
       for (const other of ['PLAY', 'ENTER', 'BACK', 'UNKNOWN_1', '0']) {
-        expect(KeyMapping.isDigit(other)).toBe(false);
+        expect(KeyMapping.isDigit(outOfVocabulary(other))).toBe(false);
       }
     });
 
@@ -314,12 +330,12 @@ describe('KeyMapping', () => {
 
     it('digitValue parses DIGIT_0..9 to its numeral and refuses everything else', () => {
       for (let n = 0; n <= 9; n++) {
-        expect(KeyMapping.digitValue(`DIGIT_${n}`)).toBe(String(n));
+        expect(KeyMapping.digitValue(outOfVocabulary(`DIGIT_${n}`))).toBe(String(n));
       }
       expect(KeyMapping.digitValue('PLAY')).toBeNull();
-      expect(KeyMapping.digitValue('DIGIT_10')).toBeNull();
+      expect(KeyMapping.digitValue(outOfVocabulary('DIGIT_10'))).toBeNull();
       expect(KeyMapping.digitValue('DIGIT_COMMIT')).toBeNull();
-      expect(KeyMapping.digitValue('')).toBeNull();
+      expect(KeyMapping.digitValue(outOfVocabulary(''))).toBeNull();
     });
 
     it('captions the commit action with a real display name (toast surface need)', () => {
@@ -334,13 +350,13 @@ describe('KeyMapping', () => {
     it('collapses the play/pause wire aliases onto one representative', () => {
       // 415/19/66/10252 are one physical toggle arriving under several names;
       // the floor MUST meter them together or a single click floods emits.
-      for (const alias of ['PLAY', 'PAUSE', 'PLAY_PAUSE']) {
+      for (const alias of ['PLAY', 'PAUSE', 'PLAY_PAUSE'] as const) {
         expect(KeyMapping.floorGroup(alias)).toBe('PLAY_PAUSE');
       }
     });
 
     it('meters every other action — known or UNKNOWN_n — by its own name', () => {
-      for (const name of ['STOP', 'BACK', 'HOME', 'FAST_FORWARD', 'YELLOW', 'UNKNOWN_999']) {
+      for (const name of ['STOP', 'BACK', 'HOME', 'FAST_FORWARD', 'YELLOW', 'UNKNOWN_999'] as const) {
         expect(KeyMapping.floorGroup(name)).toBe(name);
       }
     });
@@ -380,6 +396,54 @@ describe('KeyMapping', () => {
       // is keyed by CODE, never by action name (see RemoteManager pins).
       expect(KeyMapping.mapKeyCode(10252)).toBe('PLAY_PAUSE');
       expect(KeyMapping.isCharacterCollisionCode(10252)).toBe(false);
+    });
+  });
+
+  // S-tizen-004 (finding tizen-004) — the closed literal union is now the
+  // vocabulary's single source. `ActionName` stopped being `= string`, so a
+  // misspelled name fails vue-tsc at every write site; these pins hold the
+  // RUNTIME mirror of that guarantee (the type itself is erased at runtime, so
+  // the census runs against the exported tuple that declares it).
+  describe('S-tizen-004 — the closed ActionName union (literal, not string)', () => {
+    it('every KEY_MAP value is a declared union member', () => {
+      const declared = new Set<string>(KNOWN_ACTION_NAMES);
+      for (const [code, action] of Object.entries(KeyMapping.KEY_MAP)) {
+        expect(declared.has(action), `KEY_MAP[${code}] = ${action}`).toBe(true);
+      }
+    });
+
+    it('the union declares exactly the KEY_MAP values plus the DIGIT_COMMIT drain', () => {
+      // DIGIT_COMMIT is the one vocabulary entry that is NOT a key code — the
+      // S535 buffer drain is named, never mapped (see the S535 pin above).
+      // Everything else in the union must be reachable from a code, and no
+      // retired M-TIZEN-09 name may creep back in.
+      const mapped = new Set<string>(Object.values(KeyMapping.KEY_MAP));
+      const unionOnly = KNOWN_ACTION_NAMES.filter((n) => !mapped.has(n));
+      expect(unionOnly).toEqual(['DIGIT_COMMIT']);
+      // Non-vacuous: the map really carries names the union declares.
+      expect(mapped.size).toBeGreaterThan(0);
+    });
+
+    it('the union has no duplicate member (a doubled name would mask drift)', () => {
+      expect(new Set(KNOWN_ACTION_NAMES).size).toBe(KNOWN_ACTION_NAMES.length);
+    });
+
+    it('the digit tuple is the ten DIGIT_0..9 names, in order, all in the union', () => {
+      const expected = Array.from({ length: 10 }, (_, n) => `DIGIT_${n}`) as KnownActionName[];
+      expect(DIGIT_ACTION_NAMES).toEqual(expected);
+      for (const d of DIGIT_ACTION_NAMES) {
+        expect(KNOWN_ACTION_NAMES).toContain(d);
+        expect(KeyMapping.isDigit(d)).toBe(true);
+      }
+    });
+
+    it('an unmapped code still yields the UNKNOWN_<code> escape', () => {
+      // The union keeps the honest token for a code nobody mapped; this is the
+      // `UNKNOWN_${number}` arm, so it typechecks WITHOUT a cast.
+      const unknown: ActionName = KeyMapping.mapKeyCode(999);
+      expect(unknown).toBe('UNKNOWN_999');
+      expect(KeyMapping.isImmediate(unknown)).toBe(false);
+      expect(KeyMapping.isHandled(unknown)).toBe(false);
     });
   });
 });

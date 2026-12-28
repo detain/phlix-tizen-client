@@ -44,7 +44,7 @@
  * @license   MIT
  */
 
-import KeyMapping, { type ActionName } from './remote/KeyMapping';
+import KeyMapping, { DIGIT_ACTION_NAMES, type ActionName } from './remote/KeyMapping';
 
 /** The subset of `tizen.voicecontrol` this module touches. All four are required. */
 export interface VoiceControlLike {
@@ -105,11 +105,14 @@ const VOICE_TRANSPORT_ACTIONS: readonly ActionName[] = [
   // derived from the ONE vocabulary, so dead keys mean dead phrases).
 ];
 
-/** DIGIT_0 … DIGIT_9 — the numeral phrases, from the ONE digit vocabulary. */
-const VOICE_DIGIT_ACTIONS: readonly ActionName[] = Array.from(
-  { length: 10 },
-  (_, n) => `DIGIT_${n}`
-);
+/**
+ * DIGIT_0 … DIGIT_9 — the numeral phrases, from the ONE digit vocabulary.
+ * S-tizen-004: this now READS the `KeyMapping` tuple instead of re-deriving the
+ * names with a template literal, so the ten phrases are pinned to the same
+ * declared entries the key codes and the buffer feed use (the old `DIGIT_${n}`
+ * build compiled to `string`, which is the alias hole the finding names).
+ */
+const VOICE_DIGIT_ACTIONS: readonly ActionName[] = DIGIT_ACTION_NAMES;
 
 export const DEFAULT_VOICE_COMMANDS: readonly VoiceCommand[] = [
   ...VOICE_TRANSPORT_ACTIONS,

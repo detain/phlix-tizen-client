@@ -49,13 +49,83 @@
  * NOTHING here must change to enable it. Until that consumer lands, the
  * silent-action law below stands as written: a committed burst echoes nothing
  * the app does not do.
+ *
+ * S-tizen-004 (finding tizen-004 [High]) closes the type hole the whole trail
+ * above kept working AROUND. `ActionName` used to be `export type ActionName =
+ * string`, so every set, list, KEY_MAP value and display row below admitted ANY
+ * string: a typo ('PALY') compiled silently and became a runtime no-op, and the
+ * bridge's action switch could only be policed by a hand-maintained census test.
+ * It is now the closed literal union `KNOWN_ACTION_NAMES` plus the
+ * `UNKNOWN_<code>` escape, so the compiler — not a reviewer — refuses an
+ * undeclared name, and `tizenBridge.ts` can narrow its switch with a type guard
+ * instead of an assertion.
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
  */
 
-export type ActionName = string;
+/**
+ * THE closed remote-action vocabulary (S-tizen-004 / finding tizen-004).
+ *
+ * One entry per name the app can actually dispatch, in KEY_MAP order. This
+ * tuple is the SINGLE source of the union below: `ActionName` is its element
+ * type plus the `UNKNOWN_<code>` escape, so a name that exists nowhere here
+ * cannot be written into KEY_MAP, into a classification set, into a display
+ * row, into the bridge's BRIDGED/NON_BRIDGED lists, or into an `ActionEvent`
+ * — the compiler refuses it (that is the whole cure: the old `= string` alias
+ * let every one of those sites accept a typo and turn it into a silent
+ * runtime no-op). Exported so `KeyMapping.test.ts` can census it against
+ * `KEY_MAP` at runtime (the union itself is invisible to a running test).
+ */
+export const KNOWN_ACTION_NAMES = [
+  'LEFT',
+  'UP',
+  'RIGHT',
+  'DOWN',
+  'ENTER',
+  'BACK',
+  'HOME',
+  'PLAY',
+  'STOP',
+  'PAUSE',
+  'FAST_FORWARD',
+  'REWIND',
+  'NEXT',
+  'YELLOW',
+  'VOLUME_UP',
+  'VOLUME_DOWN',
+  'MUTE',
+  'PLAY_PAUSE',
+  'CHANNEL_UP',
+  'CHANNEL_DOWN',
+  'DIGIT_0',
+  'DIGIT_1',
+  'DIGIT_2',
+  'DIGIT_3',
+  'DIGIT_4',
+  'DIGIT_5',
+  'DIGIT_6',
+  'DIGIT_7',
+  'DIGIT_8',
+  'DIGIT_9',
+  'DIGIT_COMMIT'
+] as const;
 
-const KEY_MAP: Record<number, ActionName> = {
+/** Every name the vocabulary declares (no `UNKNOWN_<code>` escape). */
+export type KnownActionName = (typeof KNOWN_ACTION_NAMES)[number];
+
+/**
+ * The honest token for a key code nobody mapped: `mapKeyCode` names it, and
+ * RemoteManager's `keydown`/`keyup` observations and the immediate-floor
+ * ledger carry it at runtime. It stays part of `ActionName` — dropping it
+ * would force a cast at every unmapped-key site, which is the lie in the
+ * other direction.
+ */
+export type UnknownActionName = `UNKNOWN_${number}`;
+
+/** A remote action name: a declared vocabulary entry, or an unmapped key. */
+export type ActionName = KnownActionName | UnknownActionName;
+
+const KEY_MAP: Record<number, KnownActionName> = {
   // Navigation (kept in the code map for logging, but NOT classified as
   // repeatable/immediate/handled — spatial-nav owns these).
   37: 'LEFT',
@@ -156,7 +226,7 @@ const KEY_MAP: Record<number, ActionName> = {
 // stay repeatable AND join IMMEDIATE below: the press taps one ±10 s step,
 // holding past the delay adds 30 s steps at the throttled cadence. Arrows are
 // intentionally out — spatial-nav handles repeat navigation itself.
-const REPEATABLE_ACTIONS: ReadonlySet<ActionName> = new Set([
+const REPEATABLE_ACTIONS: ReadonlySet<ActionName> = new Set<ActionName>([
   'FAST_FORWARD',
   'REWIND'
 ]);
@@ -170,7 +240,7 @@ const REPEATABLE_ACTIONS: ReadonlySet<ActionName> = new Set([
 // choice is set membership on the existing emit-on-keydown branch
 // (RemoteManager.ts isImmediate), NOT a new keyup-repeat-detector state
 // machine — zero invention beyond classification.
-const IMMEDIATE_ACTIONS: ReadonlySet<ActionName> = new Set([
+const IMMEDIATE_ACTIONS: ReadonlySet<ActionName> = new Set<ActionName>([
   'BACK',
   'HOME',
   'PLAY',
@@ -215,7 +285,7 @@ const IMMEDIATE_FLOOR_GROUP: Partial<Record<ActionName, ActionName>> = {
 // note). The digit names are the ONE vocabulary: key codes 48–57 map to these,
 // voice digit phrases resolve to these, and RemoteManager.pressDigit accepts
 // these; the joined burst commits as the DIGIT_COMMIT action below.
-const DIGIT_ACTIONS: ReadonlySet<ActionName> = new Set([
+export const DIGIT_ACTION_NAMES = [
   'DIGIT_0',
   'DIGIT_1',
   'DIGIT_2',
@@ -226,12 +296,17 @@ const DIGIT_ACTIONS: ReadonlySet<ActionName> = new Set([
   'DIGIT_7',
   'DIGIT_8',
   'DIGIT_9'
-]);
+] as const satisfies readonly ActionName[];
+
+/** One named digit key (S509 vocabulary; the voice phrase list reuses this). */
+export type DigitActionName = (typeof DIGIT_ACTION_NAMES)[number];
+
+const DIGIT_ACTIONS: ReadonlySet<ActionName> = new Set<ActionName>(DIGIT_ACTION_NAMES);
 
 // S535 (AD-22): the single action a digit-burst drain emits on the existing
 // action channel. Not a key code — a named vocabulary entry like DIGIT_* was
 // (one vocabulary, no forked names).
-const DIGIT_COMMIT_ACTION: ActionName = 'DIGIT_COMMIT';
+const DIGIT_COMMIT_ACTION: KnownActionName = 'DIGIT_COMMIT';
 
 /**
  * M-TIZEN-01 (W-min170): the SILENT-action law. These actions have NO positive
@@ -249,7 +324,7 @@ const DIGIT_COMMIT_ACTION: ActionName = 'DIGIT_COMMIT';
  * Predicate exposed so the ONE set is the single source (caption layer and any
  * future echo surface consume this, never re-enumerate).
  */
-const SILENT_ACTIONS: ReadonlySet<ActionName> = new Set([
+const SILENT_ACTIONS: ReadonlySet<ActionName> = new Set<ActionName>([
   DIGIT_COMMIT_ACTION,
   'CHANNEL_UP',
   'CHANNEL_DOWN'
@@ -257,7 +332,7 @@ const SILENT_ACTIONS: ReadonlySet<ActionName> = new Set([
 
 // Keys for which RemoteManager calls preventDefault. Arrows + ENTER are NOT
 // here, so the browser/spatial-nav receive them unimpeded.
-const HANDLED_ACTIONS: ReadonlySet<ActionName> = new Set([
+const HANDLED_ACTIONS: ReadonlySet<ActionName> = new Set<ActionName>([
   ...REPEATABLE_ACTIONS,
   ...IMMEDIATE_ACTIONS
 ]);
@@ -279,7 +354,14 @@ const HANDLED_ACTIONS: ReadonlySet<ActionName> = new Set([
  */
 const CHARACTER_COLLISION_CODES: ReadonlySet<number> = new Set([66]);
 
-const DISPLAY_NAMES: Record<string, string> = {
+/**
+ * One display row per vocabulary name (S-tizen-004): typed
+ * `Record<KnownActionName, string>`, so a NEW action name that reaches the
+ * union without a row here fails vue-tsc — the caption surface can no longer
+ * be quietly half-covered. The retired M-TIZEN-09 names are deliberately NOT
+ * in the union, so they correctly have no row.
+ */
+const DISPLAY_NAMES: Record<KnownActionName, string> = {
   LEFT: 'Left Arrow',
   RIGHT: 'Right Arrow',
   UP: 'Up Arrow',
@@ -333,7 +415,9 @@ const KeyMapping = {
 
   /** Map Tizen key code to action name. */
   mapKeyCode(keyCode: number): ActionName {
-    return KEY_MAP[keyCode] || `UNKNOWN_${keyCode}`;
+    // The interpolation is a `number` (not a literal), so TS widens the template
+    // to `string`; the shape is nonetheless exactly `UNKNOWN_${number}`.
+    return KEY_MAP[keyCode] || (`UNKNOWN_${keyCode}` as UnknownActionName);
   },
 
   /** Whether the action repeats while held (seek accel / volume). */
@@ -385,7 +469,9 @@ const KeyMapping = {
   /** Human-readable display name for an action. */
   getDisplayName(action: ActionName): string {
     if (action in DISPLAY_NAMES) {
-      return DISPLAY_NAMES[action];
+      // The `in` test above is the proof this token has a row; `UNKNOWN_<code>`
+      // never passes it, so the narrowed read below cannot miss.
+      return DISPLAY_NAMES[action as KnownActionName];
     }
     return action;
   },

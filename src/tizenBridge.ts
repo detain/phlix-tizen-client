@@ -179,7 +179,7 @@ const QUALITY_TRIGGER_SELECTOR = '.quality-menu .phlix-select__trigger';
  * D-pad. ENTER is omitted — the player has no ENTER shortcut, and the Select
  * needs it to confirm a rung.
  */
-export const QUALITY_NAV_KEYS: ReadonlySet<ActionName> = new Set([
+export const QUALITY_NAV_KEYS: ReadonlySet<ActionName> = new Set<ActionName>([
   'LEFT',
   'RIGHT',
   'UP',
@@ -189,15 +189,18 @@ export const QUALITY_NAV_KEYS: ReadonlySet<ActionName> = new Set([
 /**
  * The bridge's OWN declared action vocabulary (phlix-tizen-095).
  *
- * `KeyMapping.ActionName` is a bare string alias, so the old switch's
- * `default: break` could never be proven exhaustive — a new action added to
- * the KEY_MAP would reach here and SILENTLY no-op forever. The two lists
- * below + the typed classifier in `wireTizenBridge` turn that into a
+ * `KeyMapping.ActionName` used to be a bare `string` alias, so the old
+ * switch's `default: break` could never be proven exhaustive — a new action
+ * added to the KEY_MAP would reach here and SILENTLY no-op forever. The two
+ * lists below + the typed classifier in `wireTizenBridge` turn that into a
  * COMPILE-TIME tripwire: growing `BRIDGED_ACTION_NAMES` without adding the
  * matching case fails vue-tsc on the `never` assignment, and growing the
  * KEY_MAP with a name in neither list is caught by the census pin in
  * `tizenBridge.test.ts` (bridged ∪ non-bridged == every immediate/repeatable
  * name the KEY_MAP can dispatch, plus the parked DIGIT_COMMIT drain).
+ * Since S-tizen-004 (finding tizen-004) the alias is the CLOSED literal union,
+ * so the `satisfies readonly ActionName[]` clauses below are now a real check,
+ * not a formality: a misspelled name in either list fails vue-tsc.
  *
  * Kept deliberately in sync with the switch's handled cases: PLAY,
  * PLAY_PAUSE, PAUSE, STOP, FAST_FORWARD, REWIND, NEXT, VOLUME_UP,
@@ -237,6 +240,18 @@ export type NonBridgedActionName = (typeof NON_BRIDGED_ACTION_NAMES)[number];
 
 const BRIDGED_ACTION_SET: ReadonlySet<ActionName> = new Set<ActionName>(BRIDGED_ACTION_NAMES);
 const NON_BRIDGED_ACTION_SET: ReadonlySet<ActionName> = new Set<ActionName>(NON_BRIDGED_ACTION_NAMES);
+
+/**
+ * S-tizen-004 (finding tizen-004): narrow an incoming bus action to the
+ * bridge's declared vocabulary. This replaces the blind `as BridgedActionName`
+ * cast the classifier used before — with `ActionName` now a real literal
+ * union, a guard is what lets the switch's `never`-tripwire carry the full
+ * type-level weight (a cast could hide a name the lists drifted out of step
+ * with the KEY_MAP; this cannot).
+ */
+function asBridgedAction(key: ActionName): BridgedActionName | null {
+  return BRIDGED_ACTION_SET.has(key) ? (key as BridgedActionName) : null;
+}
 
 function findQualityTrigger(): HTMLElement | null {
   if (typeof document === 'undefined') return null;
@@ -621,10 +636,12 @@ export function wireTizenBridge(
     // channel spellings), so codes outside the surviving set no longer even
     // arrive as actions. The switch then runs on the TYPED union, whose
     // default arm is the compile-time tripwire — see the docblock on
-    // BRIDGED_ACTION_NAMES.
+    // BRIDGED_ACTION_NAMES. S-tizen-004: the narrowing is a real type guard
+    // (`asBridgedAction`), not an assertion, so the tripwire covers every
+    // path into the switch.
     if (NON_BRIDGED_ACTION_SET.has(action.key)) return;
-    if (!BRIDGED_ACTION_SET.has(action.key)) return;
-    const bridged = action.key as BridgedActionName;
+    const bridged = asBridgedAction(action.key);
+    if (bridged === null) return;
     switch (bridged) {
       case 'PLAY':
       case 'PLAY_PAUSE':
