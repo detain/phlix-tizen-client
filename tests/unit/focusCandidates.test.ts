@@ -568,8 +568,8 @@ describe('focusCandidates', () => {
       }
 
       // 36 coalesced bursts, ZERO full re-scans: the old shape ran refresh()
-      // on every one of them (measured pre-change: 1 + 36 = 37 full scans for
-      // this exact cadence; pinned by the same counter on the legacy wiring).
+      // on every one of them (measured pre-change on a scratch copy of the
+      // legacy wiring: 1 + 36 = 37 full scans for this exact cadence).
       expect(active.fullScanCount()).toBe(1);
       // Correctness survives the cadence: the anchor stays registered and
       // every transient that mounted + churned + unmounted released cleanly.
@@ -690,6 +690,108 @@ describe('focusCandidates', () => {
       // the whole pool — the candidate still registers despite zero geometry.
       // (The opacity arm above needs no layout and is honest in jsdom.)
       expect(registry.has(root.querySelector<HTMLElement>('#plain')!)).toBe(true);
+    });
+
+    // S-tizen-015 r2 (review critical): the r2 landing moved churn observation
+    // (`disabled`/`hidden`/`style`) off `root` onto a second binding scoped to
+    // the routed `<main id="main">`. That strands every focusable OUTSIDE the
+    // container: the ui shell renders its top bar, actions, skip link, footer
+    // and drawer BEFORE `<main id="main">` (@phlix/ui dist phlix-ui.js:204-232)
+    // and modals Teleport to body — an in-place flip on those produced no
+    // record from either observer, so the pool drifted from the interactive
+    // set in BOTH directions. These pins use production geometry (root =
+    // document.body, the real SpatialNavHost wiring) and assert REAL pool
+    // membership; both redden against 2772d4ad and hold on the cure (churn
+    // rides the root binding again, incrementality — the source of the 36→1
+    // cadence win — is untouched).
+    function productionScaffold(html: string): void {
+      // SpatialNavHost.vue mounts the watcher with root: document.body.
+      document.body.innerHTML = html;
+      // Module-scope `root` for afterEach: a detached scratch node, so its
+      // remove() never eats the body these pins own.
+      root = makeElement('div');
+      registry = new Set<HTMLElement>();
+    }
+
+    function teardownProductionBody(): void {
+      watcher?.destroy();
+      watcher = null;
+      document.body.innerHTML = '';
+    }
+
+    it('r2: releases an out-of-container focusable that flips to disabled (shell bar + teleported modal)', async () => {
+      productionScaffold(
+        '<div class="shell">' +
+          '<header class="shell__bar"><nav><button id="navbtn">Movies</button></nav></header>' +
+          '<main id="main"><button id="inmain">Card</button></main>' +
+        '</div>' +
+        '<div id="teleported"><button id="modalbtn">Confirm</button></div>'
+      );
+      const active = (watcher = createFocusCandidateWatcher({
+        root: document.body,
+        registry,
+        active: true
+      }));
+      const nav = document.getElementById('navbtn')!;
+      const modal = document.getElementById('modalbtn')!;
+      const inMain = document.getElementById('inmain')!;
+      expect(registry.has(nav)).toBe(true);
+      expect(registry.has(modal)).toBe(true);
+      expect(registry.has(inMain)).toBe(true);
+
+      // In-place churn OUTSIDE the routed container: the top-bar entry goes
+      // disabled (auth-gated nav), the teleported modal hides.
+      nav.setAttribute('disabled', '');
+      modal.setAttribute('hidden', '');
+      await flushMutations();
+
+      expect(registry.has(nav)).toBe(false);
+      expect(nav.hasAttribute('data-focusable')).toBe(false);
+      expect(registry.has(modal)).toBe(false);
+      // The in-container control is untouched by their churn.
+      expect(registry.has(inMain)).toBe(true);
+      // …and the cure did not buy correctness with cadence: still ONE scan.
+      expect(active.fullScanCount()).toBe(1);
+
+      teardownProductionBody();
+    });
+
+    it('r2: admits an out-of-container focusable that becomes operable after the first scan', async () => {
+      productionScaffold(
+        '<div class="shell">' +
+          '<header class="shell__bar"><nav><button id="navbtn" disabled>Movies</button></nav></header>' +
+          '<main id="main"><button id="inmain" disabled>Card</button></main>' +
+        '</div>' +
+        '<div id="teleported"><button id="modalbtn" disabled>Confirm</button></div>'
+      );
+      const active = (watcher = createFocusCandidateWatcher({
+        root: document.body,
+        registry,
+        active: true
+      }));
+      const nav = document.getElementById('navbtn')!;
+      const modal = document.getElementById('modalbtn')!;
+      const inMain = document.getElementById('inmain')!;
+      // Construction scan admits none of them — all start disabled.
+      expect(registry.has(nav)).toBe(false);
+      expect(registry.has(modal)).toBe(false);
+      expect(registry.has(inMain)).toBe(false);
+
+      // A sign-in resolves: the shell-bar entry and the teleported modal
+      // become operable IN PLACE, outside the routed container.
+      nav.removeAttribute('disabled');
+      modal.removeAttribute('disabled');
+      inMain.removeAttribute('disabled');
+      await flushMutations();
+
+      expect(registry.has(nav)).toBe(true);
+      expect(registry.has(modal)).toBe(true);
+      expect(registry.has(inMain)).toBe(true);
+      expect(nav.getAttribute('data-focusable')).toBe(AUTO_FOCUS_MARKER);
+      // The admission is incremental, not a re-scope: still ONE scan.
+      expect(active.fullScanCount()).toBe(1);
+
+      teardownProductionBody();
     });
   });
 });
