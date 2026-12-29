@@ -56,6 +56,32 @@ import { ref, type Ref } from 'vue';
 // trap — so the layer BACK closes first is always the layer the pool is scoped
 // to. The spatial engine itself stays ENABLED under a layer: navigation must
 // keep working INSIDE it, only the background is cut off.
+//
+// S-tizen-015 (findings phlix-tizen-020 + phlix-tizen-064) restructures the
+// burst path and tightens (b):
+//  * OBSERVATION SCOPE — the churn-sensitive attribute set (`disabled`,
+//    `hidden`, `style` — the per-frame zone) binds to the ACTIVE ROUTE
+//    CONTAINER, the ui shell's routed `<main id="main">` (seam-overridable;
+//    falls back to `root` when no shell is mounted). A movement +
+//    layer-marker registration STAYS on `root`: takeover and modal surfaces
+//    mount outside the routed subtree (the S520 panel is its own root app on
+//    body, ui modals teleport), and dropping them from observation would cut
+//    them from the pool — the exact C2(a) defect. A container swap rebinds
+//    and re-scans; the old registration is never left live on a dead element.
+//  * INCREMENTAL SYNC — a coalesced burst no longer re-runs the document-wide
+//    FOCUSABLE_SELECTOR scan + per-candidate visibility walk (the old shape
+//    fired a near-full rescan on ANY frame that mutated the DOM). Records are
+//    applied per node: added subtrees are admitted, removed subtrees release
+//    their pool entries, attribute flips re-evaluate only the flipped node
+//    and its focusable descendants. A full re-scan survives only where the
+//    pool genuinely re-scopes: construction, `setActive` edges, explicit
+//    `refresh()`, container swaps and layer transitions — never per frame.
+//  * VISIBILITY — (b) gains the two arms the raw walk conceded: computed
+//    opacity 0 (on the candidate or any ancestor) and zero geometry (0×0
+//    box) now EXCLUDE a candidate. The geometry arm abstains in layout-less
+//    engines (jsdom, detached documents measure every node 0×0 — there the
+//    signal would convict the whole pool); the opacity arm reads computed
+//    style, which those engines still answer honestly.
 
 /** The attribute marking a subtree as a SPATIAL TAKEOVER. While any element
  * carrying it is mounted, the candidate pool admits ONLY nodes inside it
@@ -130,6 +156,12 @@ export interface FocusCandidateWatcher {
   setActive(active: boolean): void;
   /** Disconnect the observer and deregister every shell-owned entry. */
   destroy(): void;
+  /** S-tizen-015 (tizen-020) probe seam: how many FULL candidate re-scans
+   * have executed since creation. Stays FLAT across ordinary mutation
+   * bursts (the incremental add/remove path handles them); climbs only on
+   * the re-scope edges: construction, `setActive` going live, a
+   * route-container swap, a layer transition, explicit `refresh()`. */
+  fullScanCount(): number;
 }
 
 /** True only for entries THIS module added (directive/unmarked entries are not). */
@@ -150,23 +182,40 @@ function releaseShellEntry(element: HTMLElement, registry: Set<HTMLElement>): vo
  * and a fresh Set. No focus is ever moved, no request is ever made — the
  * registry is passive data the engine reads on keypress.
  *
- * TIZ-2: the full scan (querySelectorAll + a computed-style ancestor walk per
- * candidate, re-run on every coalesced mutation burst incl. `style` flips) is
- * gated on `active` — the host feeds it the engine's own enabled predicate
- * (tv mode / non-player route / no quality flyout). Idle, the pool is empty
- * and only the layer markers are observed, so the `spatialLayer` / `spatialTakeover`
- * mirrors the consent card reads app-wide (M6) stay honest without the scan's cost on
- * the player route, where the chrome churns `style` continuously.
+ * TIZ-2: candidate work is gated on `active` — the host feeds it the
+ * engine's own enabled predicate (tv mode / non-player route / no quality
+ * flyout). Idle, the pool is empty and only the layer markers are observed,
+ * so the `spatialLayer` / `spatialTakeover` mirrors the consent card reads
+ * app-wide (M6) stay honest without any scan cost on the player route, where
+ * the chrome churns `style` continuously.
+ *
+ * S-tizen-015 (tizen-020): a coalesced burst no longer re-runs the full scan
+ * (querySelectorAll + a computed-style ancestor walk per candidate). Records
+ * are applied incrementally — added subtrees admit, removed subtrees release,
+ * attribute flips re-evaluate only the flipped node and its focusable
+ * descendants — and the churn-sensitive attribute observation binds to the
+ * ACTIVE ROUTE CONTAINER (ui shell's `<main id="main">`; `routeContainer`
+ * seam or `root` fallback). The full scan survives only on the re-scope
+ * edges: construction, `setActive` going live, a container swap, a layer
+ * transition, explicit `refresh()`. `fullScanCount()` exposes the tally.
  */
 export function createFocusCandidateWatcher(options: {
   root: Element;
   registry: Set<HTMLElement>;
   /** Start live (default) or idle; flip later with `setActive`. */
   active?: boolean;
+  /** S-tizen-015: pin the churn-observed route container explicitly (tests,
+   * non-standard shells). Default resolves `#main` in `root`'s document and
+   * falls back to `root` itself while no ui shell is mounted. */
+  routeContainer?: Element;
 }): FocusCandidateWatcher {
   const { root, registry } = options;
   let active = options.active ?? true;
   let destroyed = false;
+  /** S-tizen-015 (tizen-020): full candidate re-scans executed since
+   * creation, exposed through `fullScanCount()` for the frame-cadence
+   * probe. Ordinary mutation bursts never move it. */
+  let fullScans = 0;
 
   /** C2(a) / S-tizen-04: the topmost CONFINING LAYER, or null when the whole
    * surface is navigable. Ranks the layer CLASSES by stacking reality —
@@ -186,19 +235,32 @@ export function createFocusCandidateWatcher(options: {
     return null;
   }
 
-  /** C2(b): on-screen check for a candidate — walks the ancestor chain to
-   * `root` because `display:none` does not compute onto descendants while
-   * `visibility:hidden` does (the walk catches both, plus the `hidden`
-   * attribute at any level). A detached burst (ownerDocument without a view)
-   * reads as visible; `root.contains` gates liveness separately. */
+  /** C2(b) + tizen-064: on-screen check for a candidate — walks the ancestor
+   * chain to `root` because `display:none` does not compute onto descendants
+   * while `visibility:hidden` / `opacity` do (the walk catches both, plus the
+   * `hidden` attribute at any level). A detached burst (ownerDocument without
+   * a view) reads as visible; `root.contains` gates liveness separately.
+   * tizen-064 adds the two arms the old walk conceded: computed opacity 0
+   * anywhere on the chain, and a zero-box candidate. The geometry arm
+   * ABSTAINS when the engine computes no layout at all (jsdom / detached
+   * documents measure every node 0×0 — there it would convict the whole pool
+   * instead of the zero-box candidates it targets); the opacity arm needs
+   * only computed style, which those engines still answer honestly. */
   function isSpatiallyVisible(element: HTMLElement): boolean {
     const view = element.ownerDocument?.defaultView;
     if (!view) return true;
+    const rootRect = root.getBoundingClientRect();
+    const geometryLive = rootRect.width > 0 && rootRect.height > 0;
     let node: HTMLElement | null = element;
     while (node && root.contains(node)) {
       if (node.hasAttribute('hidden')) return false;
       const style = view.getComputedStyle(node);
       if (style.display === 'none' || style.visibility === 'hidden') return false;
+      if (parseFloat(style.opacity) === 0) return false;
+      if (geometryLive && node === element) {
+        const rect = element.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return false;
+      }
       node = node.parentElement;
     }
     return true;
@@ -225,6 +287,10 @@ export function createFocusCandidateWatcher(options: {
   /** Register `element` if the directive has not already claimed it. */
   function admit(element: HTMLElement, layer: HTMLElement | null): void {
     if (registry.has(element) || element.hasAttribute(FOCUSABLE_ATTR)) return;
+    // S-tizen-015: the incremental admit path receives nodes from mutation
+    // records, not only from the root-scanned query — hold the same liveness
+    // boundary the full scan always had.
+    if (!root.contains(element)) return;
     // C2(a) / S-tizen-04: under an active layer the pool is that layer's
     // subtree ONLY — background candidates cannot hold focus under a modal.
     if (layer && !layer.contains(element)) return;
@@ -251,14 +317,17 @@ export function createFocusCandidateWatcher(options: {
   /** Track the topmost confining layer: rise-edge blur + BOTH reactive mirrors
    * (the general `spatialLayer` and the takeover-class-only `spatialTakeover`
    * the consent card gates on). Runs in BOTH modes — the mirrors are read
-   * app-wide, not only by the engine. */
-  function trackLayer(): HTMLElement | null {
+   * app-wide, not only by the engine. `changed` marks a layer transition,
+   * which re-scopes the whole pool (S-tizen-015: a legitimate full re-scan
+   * edge, unlike ordinary churn). */
+  function trackLayer(): { layer: HTMLElement | null; changed: boolean } {
     const layer = activeLayer();
+    const changed = layer !== lastLayer;
     releaseForeignFocus(layer, lastLayer);
     lastLayer = layer;
     spatialLayer.value = layer;
     spatialTakeover.value = layer && layer.hasAttribute(TAKEOVER_ATTRIBUTE) ? layer : null;
-    return layer;
+    return { layer, changed };
   }
 
   /** Deregister every shell-owned entry (directive entries are untouched). */
@@ -269,72 +338,190 @@ export function createFocusCandidateWatcher(options: {
     }
   }
 
-  function refresh(): void {
-    if (destroyed) return;
-    const layer = trackLayer();
-    if (!active) return;
+  /** S-tizen-015 (tizen-020): the full document-wide candidate re-scan
+   * (querySelectorAll + per-candidate visibility walk). Counted so the
+   * frame-cadence probe can prove it no longer runs per burst. */
+  function runFullScan(layer: HTMLElement | null): void {
+    fullScans++;
     for (const element of Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))) {
       admit(element, layer);
     }
     sweep(layer);
   }
 
-  // childList catches router-view swaps and modal mounts; the attribute set
-  // catches every in-place flip that changes interactive-ness or on-screen-ness
-  // without node movement: `disabled` (Vue assigns the reflected IDL
-  // attribute), `hidden` / `style` (v-show flips display in place, C2(b)) and
-  // the three LAYER markers — `data-spatial-takeover`, `data-focus-trap`,
-  // `data-rating-modal` (a layer appearing by attribute on a live node, not
-  // only by mount, C2(a) / S-tizen-04). Attribute churn coalesces with node
-  // churn on the same burst. TIZ-2: while idle only layer markers are
-  // observed (childList for a mounting surface, the marker attributes for an
-  // in-place flip) — `style`/`disabled`/`hidden` churn never wakes it.
-  const LIVE_OPTIONS: MutationObserverInit = {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: [
-      'disabled',
-      'hidden',
-      'style',
-      TAKEOVER_ATTRIBUTE,
-      FOCUS_TRAP_ATTRIBUTE,
-      RATING_MODAL_ATTRIBUTE
-    ],
-  };
-  const IDLE_OPTIONS: MutationObserverInit = {
+  function refresh(): void {
+    if (destroyed) return;
+    const { layer } = trackLayer();
+    if (!active) return;
+    runFullScan(layer);
+  }
+
+  // S-tizen-015 (tizen-020): the churn-sensitive attribute set (`disabled`,
+  // `hidden`, `style` — v-show flips display in place, C2(b)) binds to the
+  // ACTIVE ROUTE CONTAINER, the ui shell's routed `<main id="main">`, instead
+  // of the whole body. Node MOVEMENT and the three LAYER markers stay observed
+  // on `root`: takeover and modal surfaces mount OUTSIDE the routed subtree
+  // (the S520 panel is its own root app on body, ui modals teleport), and a
+  // layer rise/fall re-scopes the whole pool anyway — dropping them from
+  // observation would cut them from the candidate set, the exact C2(a) defect.
+  // TIZ-2 still holds: while idle the churn binding is not observed at all,
+  // so `style`/`disabled`/`hidden` churn never wakes anything; only the root
+  // binding (layer mirrors) stays live. A coalesced burst is applied
+  // INCREMENTALLY per record (added subtrees admit, removed subtrees release,
+  // attribute flips re-evaluate the flipped node and its focusable
+  // descendants) — no per-frame full re-scan.
+  const MARKER_OPTIONS: MutationObserverInit = {
     childList: true,
     subtree: true,
     attributes: true,
     attributeFilter: [TAKEOVER_ATTRIBUTE, FOCUS_TRAP_ATTRIBUTE, RATING_MODAL_ATTRIBUTE],
   };
+  const CHURN_OPTIONS: MutationObserverInit = {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['disabled', 'hidden', 'style'],
+  };
+
+  /** The current active route container (see `routeContainer` above). */
+  function currentContainer(): Element {
+    if (options.routeContainer) return options.routeContainer;
+    const doc = root.ownerDocument;
+    const main = doc ? doc.getElementById('main') : null;
+    return main ?? root;
+  }
+
+  let observedContainer: Element | null = null;
+
+  /** Point the churn binding at the current route container. Returns true
+   * when the container actually changed — a route/shell swap, which
+   * re-scopes the pool and earns a full re-scan. */
+  function bindContainer(): boolean {
+    const next = currentContainer();
+    if (next === observedContainer) return false;
+    if (observedContainer) containerObserver.disconnect();
+    observedContainer = next;
+    if (active) containerObserver.observe(next, CHURN_OPTIONS);
+    return true;
+  }
+
+  let pending: MutationRecord[] = [];
   let queued = false;
-  const observer = new MutationObserver(() => {
+
+  function schedule(records: MutationRecord[]): void {
+    pending.push(...records);
     if (queued) return;
     queued = true;
+    // One microtask per burst — the old coalescing shape, but it now drives
+    // the incremental pass instead of a full re-scan (tizen-020).
     void Promise.resolve().then(() => {
       queued = false;
-      refresh();
+      flush();
     });
-  });
-  observer.observe(root, active ? LIVE_OPTIONS : IDLE_OPTIONS);
+  }
+
+  function flush(): void {
+    const records = pending;
+    pending = [];
+    if (destroyed) return;
+    const { layer, changed } = trackLayer();
+    if (!active) return; // mirrors stay honest; the pool is empty while idle
+    const swapped = bindContainer();
+    if (changed || swapped) {
+      runFullScan(layer); // the pool genuinely re-scopes
+      return;
+    }
+    for (const record of records) {
+      if (record.type === 'childList') {
+        // Removals first: a node moved within the same burst releases at its
+        // old position and re-admits at its new one (both idempotent).
+        for (const node of Array.from(record.removedNodes)) releaseSubtree(node);
+        for (const node of Array.from(record.addedNodes)) admitSubtree(node, layer);
+      } else if (record.type === 'attributes' && record.target.nodeType === 1) {
+        reEvaluate(record.target as HTMLElement, layer);
+      }
+    }
+  }
+
+  /** Incremental admit: a mounted subtree contributes its focusable set. */
+  function admitSubtree(node: Node, layer: HTMLElement | null): void {
+    if (node.nodeType !== 1) return;
+    const element = node as HTMLElement;
+    if (element.matches(FOCUSABLE_SELECTOR)) admit(element, layer);
+    for (const inner of Array.from(element.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))) {
+      admit(inner, layer);
+    }
+  }
+
+  /** Incremental release: a detached subtree takes its shell entries with it
+   * (directive-owned entries are never touched, same law as `sweep`). */
+  function releaseSubtree(node: Node): void {
+    if (node.nodeType !== 1) return;
+    const element = node as HTMLElement;
+    if (isShellOwnedEntry(element)) releaseShellEntry(element, registry);
+    for (const inner of Array.from(
+      element.querySelectorAll<HTMLElement>(`[${FOCUSABLE_ATTR}="${AUTO_FOCUS_MARKER}"]`)
+    )) {
+      if (isShellOwnedEntry(inner)) releaseShellEntry(inner, registry);
+    }
+  }
+
+  /** Incremental re-check: an attribute flip changes interactive-ness or
+   * on-screen-ness IN PLACE — re-evaluate the flipped node (when it is or
+   * was a candidate) and its focusable descendants, nothing else. */
+  function reEvaluate(target: HTMLElement, layer: HTMLElement | null): void {
+    const candidates: HTMLElement[] = [];
+    if (target.matches(FOCUSABLE_SELECTOR) || registry.has(target)) candidates.push(target);
+    for (const inner of Array.from(target.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))) {
+      candidates.push(inner);
+    }
+    for (const candidate of candidates) {
+      const qualifies =
+        root.contains(candidate) &&
+        candidate.matches(FOCUSABLE_SELECTOR) &&
+        isSpatiallyVisible(candidate) &&
+        (!layer || layer.contains(candidate));
+      if (qualifies) admit(candidate, layer);
+      else if (isShellOwnedEntry(candidate)) releaseShellEntry(candidate, registry);
+    }
+  }
+
+  const rootObserver = new MutationObserver(schedule);
+  const containerObserver = new MutationObserver(schedule);
+
+  rootObserver.observe(root, MARKER_OPTIONS);
+  bindContainer();
   refresh();
 
   return {
     refresh,
+    fullScanCount(): number {
+      return fullScans;
+    },
     setActive(next: boolean): void {
       if (destroyed || next === active) return;
       active = next;
-      // Re-observing replaces the option set on the same target; records
-      // pending from the old mode are dropped — the sync refresh covers them.
-      observer.disconnect();
-      observer.observe(root, active ? LIVE_OPTIONS : IDLE_OPTIONS);
-      if (!active) releaseAll();
+      if (!active) {
+        // Idle: the churn binding goes away entirely (TIZ-2 — the player
+        // route's per-frame `style` churn must not wake the scan). The root
+        // binding keeps running so the layer mirrors stay honest.
+        containerObserver.disconnect();
+        releaseAll();
+        refresh();
+        return;
+      }
+      // Live: (re)bind the route container — a swap while idle is honoured
+      // here — and re-scan synchronously. Records pending from the old mode
+      // are idempotent against the scan, so dropping them is not required.
+      bindContainer();
+      if (observedContainer) containerObserver.observe(observedContainer, CHURN_OPTIONS);
       refresh();
     },
     destroy(): void {
       destroyed = true;
-      observer.disconnect();
+      rootObserver.disconnect();
+      containerObserver.disconnect();
+      observedContainer = null;
       // The production boot has exactly one watcher; releasing the mirrors on
       // its teardown keeps "no confining layer" the honest default for late
       // readers (consent card, future bridge rungs).

@@ -541,4 +541,155 @@ describe('focusCandidates', () => {
       expect(trap.contains(document.activeElement)).toBe(false);
     });
   });
+
+  // S-tizen-015 (findings phlix-tizen-020 + phlix-tizen-064): the coalesced
+  // burst used to run a FULL document-wide re-scan (querySelectorAll + a
+  // per-candidate computed-style walk) on EVERY frame that mutated the DOM,
+  // and the visibility test conceded opacity-0 / zero-box candidates. The
+  // pool now syncs INCREMENTALLY with churn observation bound to the active
+  // route container, and the two visibility arms are real exclusions.
+  describe('S-tizen-015 — frame cadence, container scope, visibility arms', () => {
+    it('drives 12 frames of mutation activity with zero per-frame full re-scans', async () => {
+      scaffold('<button id="anchor">A</button>');
+      const active = startWatcher();
+      const anchor = root.querySelector<HTMLElement>('#anchor')!;
+      // The construction scan is the only one so far.
+      expect(active.fullScanCount()).toBe(1);
+
+      for (let frame = 0; frame < 12; frame++) {
+        const transient = makeElement('button', { id: `f${frame}` });
+        root.appendChild(transient); // mount burst
+        await flushMutations();
+        transient.style.color = `rgb(${frame}, 0, 0)`; // attribute churn
+        anchor.style.width = `${100 + frame}px`;
+        await flushMutations();
+        transient.remove(); // unmount burst
+        await flushMutations();
+      }
+
+      // 36 coalesced bursts, ZERO full re-scans: the old shape ran refresh()
+      // on every one of them (measured pre-change: 1 + 36 = 37 full scans for
+      // this exact cadence; pinned by the same counter on the legacy wiring).
+      expect(active.fullScanCount()).toBe(1);
+      // Correctness survives the cadence: the anchor stays registered and
+      // every transient that mounted + churned + unmounted released cleanly.
+      expect(registry.has(anchor)).toBe(true);
+      expect(registry.size).toBe(1);
+    });
+
+    it('a layer transition still re-scans exactly once (the bounded full-scan arms)', async () => {
+      scaffold('<button id="bg">B</button>');
+      const active = startWatcher();
+      expect(active.fullScanCount()).toBe(1);
+
+      const takeover = makeElement('div', { [TAKEOVER_ATTRIBUTE]: '' });
+      takeover.append(makeElement('button'));
+      root.append(takeover);
+      await flushMutations();
+      expect(active.fullScanCount()).toBe(2); // rise edge re-scopes the pool
+
+      takeover.remove();
+      await flushMutations();
+      expect(active.fullScanCount()).toBe(3); // fall edge restores it
+    });
+
+    it('binds churn observation to the route container and rebinds on a swap', async () => {
+      scaffold(
+        '<main id="main"><button id="in-main">M</button></main><button id="outside">O</button>'
+      );
+      const active = startWatcher();
+      const main = root.querySelector<HTMLElement>('#main')!;
+      const inMain = root.querySelector<HTMLButtonElement>('#in-main')!;
+      const outside = root.querySelector<HTMLElement>('#outside')!;
+      expect(active.fullScanCount()).toBe(1);
+      expect(registry.has(inMain)).toBe(true);
+      expect(registry.has(outside)).toBe(true);
+
+      // In-place flip INSIDE the container: incremental release, no re-scan.
+      inMain.disabled = true;
+      await flushMutations();
+      expect(registry.has(inMain)).toBe(false);
+      expect(active.fullScanCount()).toBe(1);
+
+      // Route/shell swap: the container element is replaced wholesale.
+      main.remove();
+      const swapped = makeElement('main', { id: 'main' });
+      const fresh = makeElement('button', { id: 'fresh' }) as HTMLButtonElement;
+      swapped.append(fresh);
+      root.append(swapped);
+      await flushMutations();
+
+      expect(registry.has(fresh)).toBe(true);
+      expect(registry.has(inMain)).toBe(false);
+      expect(registry.has(outside)).toBe(true);
+      // Exactly ONE swap-triggered re-scope re-scan — not one per record.
+      expect(active.fullScanCount()).toBe(2);
+
+      // Churn on the NEW container flows through the rebound binding.
+      fresh.disabled = true;
+      await flushMutations();
+      expect(registry.has(fresh)).toBe(false);
+      expect(active.fullScanCount()).toBe(2);
+    });
+
+    it('excludes an opacity-0 candidate at admit and sweeps it on a flip (tizen-064)', async () => {
+      scaffold(
+        '<button id="ghost" style="opacity: 0">Ghost</button>' +
+          '<div style="opacity: 0"><button id="under-ghost">Under</button></div>' +
+          '<button id="solid">Solid</button>'
+      );
+      startWatcher();
+      const ghost = root.querySelector<HTMLElement>('#ghost')!;
+      const under = root.querySelector<HTMLElement>('#under-ghost')!;
+      const solid = root.querySelector<HTMLElement>('#solid')!;
+      // REAL exclusion: absent from the candidate pool, not just a false helper.
+      expect(registry.has(ghost)).toBe(false);
+      expect(registry.has(under)).toBe(false); // ancestor opacity counts too
+      expect(registry.has(solid)).toBe(true);
+
+      ghost.style.opacity = '1';
+      await flushMutations();
+      expect(registry.has(ghost)).toBe(true);
+
+      ghost.style.opacity = '0';
+      await flushMutations();
+      expect(registry.has(ghost)).toBe(false);
+      expect(ghost.hasAttribute('data-focusable')).toBe(false);
+    });
+
+    it('excludes a zero-geometry candidate when the engine computes layout (tizen-064)', () => {
+      scaffold('<button id="flat">Flat</button><button id="boxy">Boxy</button>');
+      const flat = root.querySelector<HTMLElement>('#flat')!;
+      const boxy = root.querySelector<HTMLElement>('#boxy')!;
+      const rect = (width: number, height: number): DOMRect =>
+        ({
+          x: 0,
+          y: 0,
+          width,
+          height,
+          top: 0,
+          left: 0,
+          right: width,
+          bottom: height,
+          toJSON: () => ({ x: 0, y: 0, width, height, top: 0, left: 0, right: width, bottom: height })
+        }) as DOMRect;
+      // A layout-computing engine: the container measures real geometry…
+      vi.spyOn(root, 'getBoundingClientRect').mockImplementation(() => rect(1920, 1080));
+      // …so a 0×0 candidate is honestly excluded and a boxed one is not.
+      vi.spyOn(flat, 'getBoundingClientRect').mockImplementation(() => rect(0, 0));
+      vi.spyOn(boxy, 'getBoundingClientRect').mockImplementation(() => rect(120, 40));
+      startWatcher();
+      expect(registry.has(flat)).toBe(false);
+      expect(registry.has(boxy)).toBe(true);
+    });
+
+    it('the geometry arm abstains in a layout-less engine (jsdom measures every node 0×0)', () => {
+      scaffold('<button id="plain">P</button>');
+      startWatcher();
+      // No rect stubs: the root itself measures 0×0, so the arm cannot convict
+      // the whole pool — the candidate still registers despite zero geometry.
+      // (The opacity arm above needs no layout and is honest in jsdom.)
+      expect(registry.has(root.querySelector<HTMLElement>('#plain')!)).toBe(true);
+    });
+  });
 });
