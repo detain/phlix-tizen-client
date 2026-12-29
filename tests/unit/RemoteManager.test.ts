@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
-import { RemoteManager } from '@/remote/RemoteManager';
+import {
+  RemoteManager,
+  installRemoteManager,
+  type ActionEvent,
+  type KeyEvent
+} from '@/remote/RemoteManager';
 
 // The keyCode → action mapping is exercised via KeyMapping elsewhere; here we
 // drive `onKeyDown` with a minimal fake event (jsdom does not reliably surface
@@ -990,5 +995,123 @@ describe('RemoteManager keyup repeat gate (S-tizen-32)', () => {
       { key: 'FAST_FORWARD', repeat: true }
     ]);
     rm.destroy();
+  });
+});
+
+// S-tizen-018 (findings tizen-023 / tizen-050 / tizen-054) — typing soundness +
+// explicit singleton install. The ACCEPTANCE proof is the first pin: the
+// per-event handler map replaced the union-typed `Handler` + `callback as
+// Handler` cast, so a handler declared for the WRONG event channel must fail
+// typecheck. These `@ts-expect-error` directives are compile-time teeth:
+// `npm run typecheck:tests` reds if the union cast ever returns (an unused
+// directive is an error under strict TS), and they stay honest because the
+// handlers carry EXPLICIT parameter annotations — a `vi.fn()` (any-assignable)
+// would silently satisfy any signature.
+describe('RemoteManager typing soundness (S-tizen-018 / tizen-023)', () => {
+  it('a wrong-event handler FAILS typecheck — the soundness proof', () => {
+    const rm = new RemoteManager();
+    // Positive controls first: the channel's OWN payload compiles.
+    rm.on('action', (data: ActionEvent) => void data.key);
+    rm.on('keydown', (data: KeyEvent) => void data.keyCode);
+    rm.emit('action', { key: 'PLAY' });
+    rm.emit('keydown', { keyCode: 415, mappedKey: 'PLAY' });
+
+    // @ts-expect-error — 'action' takes an ActionEvent handler; a
+    // KeyEvent-declared handler must NOT compile (under the parent's union
+    // `Handler` it did, and misread its argument at runtime).
+    rm.on('action', (data: KeyEvent) => void data);
+    // @ts-expect-error — the reverse direction: 'keydown' refuses an
+    // ActionEvent-declared handler for the same reason.
+    rm.on('keydown', (data: ActionEvent) => void data);
+    // @ts-expect-error — the payload follows the channel: a KeyEvent shape is
+    // not an ActionEvent.
+    rm.emit('action', { keyCode: 415, mappedKey: 'PLAY' });
+    // @ts-expect-error — and the other way: a bare action shape is not a
+    // KeyEvent.
+    rm.emit('keydown', { key: 'PLAY' });
+    rm.destroy();
+  });
+
+  it('onAction takes the narrow ActionEvent callback with no cast', () => {
+    const rm = new RemoteManager();
+    const seen: string[] = [];
+    rm.onAction((data: ActionEvent) => seen.push(data.key));
+    rm.emit('action', { key: 'PLAY' });
+    expect(seen).toEqual(['PLAY']);
+    // @ts-expect-error — onAction is the 'action' channel: a KeyEvent-declared
+    // callback is refused there too (the parent smuggled it via `as Handler`).
+    rm.onAction((data: KeyEvent) => void data);
+    rm.destroy();
+  });
+});
+
+// tizen-050: the hold timer is DISCRIMINATED (`flavour: 'delay' |
+// 'interval'`), so every clear names the flavour it arms. The parent stored
+// one union field and cleared it with BOTH clearTimeout and clearInterval
+// through casts. The mutation tooth below is exactly that pair: a blind
+// double-clear would bump both spies where the discriminated field moves only
+// the one that owns the live timer.
+describe('RemoteManager discriminated repeat timer (S-tizen-018 / tizen-050)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('each hold leg clears with its own flavour — never the blind pair', () => {
+    const rm = new RemoteManager();
+    const clearDelay = vi.spyOn(globalThis, 'clearTimeout');
+    const clearCadence = vi.spyOn(globalThis, 'clearInterval');
+    try {
+      rm.onKeyDown(fakeKeyEvent(417)); // FAST_FORWARD arms the 'delay' leg
+      expect(clearDelay).not.toHaveBeenCalled();
+      expect(clearCadence).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(1000); // delay 500 expires → startKeyRepeat promotes
+      // The promotion's stopKeyRepeat clears the DEAD delay leg — and only it.
+      expect(clearDelay).toHaveBeenCalledTimes(1);
+      expect(clearCadence).not.toHaveBeenCalled(); // the fresh interval survives
+
+      rm.onKeyUp(fakeKeyEvent(417)); // the owner's release clears the INTERVAL leg
+      expect(clearCadence).toHaveBeenCalledTimes(1);
+      // MUTATION TOOTH: under the parent's pair-clear this would be 2 — the
+      // dead delay handle blind-cleared a second time.
+      expect(clearDelay).toHaveBeenCalledTimes(1);
+
+      rm.onKeyDown(fakeKeyEvent(412)); // REWIND arms a delay leg…
+      rm.stopKeyRepeat(); // …and stopKeyRepeat clears exactly that flavour
+      expect(clearDelay).toHaveBeenCalledTimes(2);
+      expect(clearCadence).toHaveBeenCalledTimes(1);
+      rm.destroy();
+    } finally {
+      clearDelay.mockRestore();
+      clearCadence.mockRestore();
+    }
+  });
+});
+
+// tizen-054: the singleton is an EXPLICIT install() — module eval no longer
+// wires globals. The observable law: install is idempotent (one instance, one
+// document wiring), and the wiring is real — a dispatched keydown reaches the
+// singleton's seam exactly once.
+describe('RemoteManager explicit install (S-tizen-018 / tizen-054)', () => {
+  it('installRemoteManager returns the ONE instance and wires the document seam once', () => {
+    const first = installRemoteManager();
+    const second = installRemoteManager();
+    expect(second).toBe(first);
+
+    const seen: KeyEvent[] = [];
+    const unsubscribe = first.on('keydown', (data) => seen.push(data));
+    // jsdom refuses a plain object at dispatchEvent — a REAL event carries the
+    // keyCode via defineProperty, exactly like gamepadBridge.dispatchDomKey.
+    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'keyCode', { get: () => 415 });
+    document.dispatchEvent(event);
+
+    // A double-wire (the install being non-idempotent at the DOM level) would
+    // observe the single keydown twice.
+    expect(seen).toEqual([{ keyCode: 415, mappedKey: 'PLAY' }]);
+    unsubscribe();
   });
 });

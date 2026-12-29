@@ -52,6 +52,17 @@
  * outside this file; nothing here must change to enable it. Until it lands,
  * the silent-action law in remote/KeyMapping.ts governs: no per-press echo,
  * no toast, a committed burst is observed only as the single silent drain.
+ *
+ * S-tizen-018 (findings tizen-023 / tizen-050 / tizen-054) — typing soundness
+ * + explicit singleton install. (1) The listener store is a per-event handler
+ * map keyed by the channel name with one payload type per channel, so the
+ * `callback as Handler` union cast is gone and a handler declared for the
+ * wrong event shape FAILS typecheck (the pin lives in
+ * tests/unit/RemoteManager.test.ts as a `@ts-expect-error`). (2) The hold
+ * timer field is discriminated (`flavour: 'delay' | 'interval'`) — each clear
+ * names the flavour it arms, no blind cast-pair. (3) The module no longer
+ * constructs the singleton at eval time: `installRemoteManager()` is the
+ * explicit, idempotent install, and boot calls it before the main app mounts.
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
  */
@@ -90,8 +101,45 @@ export interface KeyEvent {
   mappedKey: ActionName;
 }
 
-type RemoteEventName = 'action' | 'keydown' | 'keyup';
-type Handler = (_data: ActionEvent | KeyEvent) => void;
+/**
+ * S-tizen-018 (finding tizen-023): THE per-event handler map. One payload type
+ * per channel. The parent stored every subscriber under one union-typed
+ * `Handler = (data: ActionEvent | KeyEvent) => void`, which forced `onAction`
+ * to erase callback contravariance with `callback as Handler` — a handler
+ * declared for the wrong event shape typechecked and misread its argument at
+ * runtime. Under this map `on()`/`off()`/`emit()` are generic in the channel
+ * and `strictFunctionTypes` compares the callback parameter against THAT
+ * channel's payload: a wrong-event handler fails typecheck, which is the proof
+ * the typing is sound (pinned by a `@ts-expect-error` in
+ * tests/unit/RemoteManager.test.ts — if a union cast ever returns, the
+ * directive goes unused and `npm run typecheck:tests` reds).
+ */
+export interface RemoteEventPayloads {
+  action: ActionEvent;
+  keydown: KeyEvent;
+  keyup: KeyEvent;
+}
+
+/** The channel vocabulary — exactly the keys of the payload map. */
+export type RemoteEventName = keyof RemoteEventPayloads;
+
+/** The handler shape one channel accepts: its own payload, never the union. */
+type RemoteHandler<E extends RemoteEventName> = (data: RemoteEventPayloads[E]) => void;
+
+/**
+ * Internal storage. The per-channel pairing is ERASED here and RE-ESTABLISHED
+ * at the public generic surface: `on`/`off`/`emit` are the only doors, and each
+ * takes `(event: E, callback/handler for channel E)` — so the compiler admits
+ * only a channel-correct handler into a channel's list. A mapped-type store
+ * (`{ [E in RemoteEventName]: RemoteHandler<E>[] }`) cannot work: indexing it
+ * by the generic `E` defers to a UNION of the three list types, and pushing a
+ * `RemoteHandler<E>` into that union fails on the contravariant intersection
+ * (TS reports 'never'). This is the shape every typed emitter uses; the
+ * parent's cast sat on the PUBLIC surface (`callback as Handler` behind a
+ * union-typed `Handler`) and let a wrong-event handler compile — these casts
+ * sit inside the store, where the public signatures already refused it.
+ */
+type ErasedHandler = (data: never) => void;
 
 export class RemoteManager {
   enabled = true;
@@ -114,15 +162,27 @@ export class RemoteManager {
    * this to stop the player hijacking the D-pad while the on-screen QualityMenu
    * is being navigated.
    *
-   * This works because RemoteManager's `document` listener is registered at
-   * module-eval time (before @phlix/ui mounts the player), so in the bubble
+   * This works because RemoteManager's `document` listener is registered by
+   * `installRemoteManager()` at the head of boot (S-tizen-018; before
+   * @phlix/ui mounts the player), so in the bubble
    * phase it fires BEFORE those later listeners. The focused control's own
    * target-phase keydown handler has already run by then, so navigation inside
    * that control still works — only the redundant global handlers are stopped.
    */
   suppressPropagation: ((mappedKey: ActionName, _event: KeyboardEvent) => boolean) | null = null;
-  private activeKeyRepeat: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval> | null =
-    null;
+  /**
+   * S-tizen-018 (finding tizen-050): the hold timer is DISCRIMINATED. The
+   * parent stored both flavours in one union field and cleared it with BOTH
+   * clearTimeout and clearInterval through casts that documented nothing of
+   * the invariant. `flavour: 'delay'` is the `keyRepeatDelay` setTimeout armed
+   * by the first press of a seek accelerator; `flavour: 'interval'` is the
+   * `keyRepeatInterval` setInterval cadence the delay's expiry promotes to.
+   * `stopKeyRepeat` clears exactly the flavour the tag names — no cast-pair.
+   */
+  private activeKeyRepeat:
+    | { readonly flavour: 'delay'; readonly timer: ReturnType<typeof setTimeout> }
+    | { readonly flavour: 'interval'; readonly timer: ReturnType<typeof setInterval> }
+    | null = null;
   /**
    * S-tizen-32 (finding phlix-tizen-041): the action the CURRENT key-repeat
    * belongs to — stamped at the hold-delay arm site and by the public
@@ -150,7 +210,7 @@ export class RemoteManager {
       this.emit('action', { key: KeyMapping.DIGIT_COMMIT, value });
     }
   });
-  private listeners = new Map<RemoteEventName, Handler[]>();
+  private listeners = new Map<RemoteEventName, ErasedHandler[]>();
   private readonly boundKeyDown: (_event: KeyboardEvent) => void;
   private readonly boundKeyUp: (_event: KeyboardEvent) => void;
 
@@ -240,9 +300,13 @@ export class RemoteManager {
         // S-tizen-32: stamp the pending hold's owner BEFORE the delay so the
         // gate can answer an unrelated keyup arriving mid-delay.
         this.activeRepeatKey = mappedKey;
-        this.activeKeyRepeat = setTimeout(() => {
-          this.startKeyRepeat(mappedKey);
-        }, this.keyRepeatDelay);
+        // S-tizen-018 (tizen-050): the delay leg carries its flavour tag.
+        this.activeKeyRepeat = {
+          flavour: 'delay',
+          timer: setTimeout(() => {
+            this.startKeyRepeat(mappedKey);
+          }, this.keyRepeatDelay)
+        };
       }
     }
 
@@ -301,9 +365,13 @@ export class RemoteManager {
   startKeyRepeat(key: ActionName): void {
     this.stopKeyRepeat();
     this.activeRepeatKey = key;
-    this.activeKeyRepeat = setInterval(() => {
-      this.emit('action', { key, repeat: true });
-    }, this.keyRepeatInterval);
+    // S-tizen-018 (tizen-050): the cadence leg carries its flavour tag.
+    this.activeKeyRepeat = {
+      flavour: 'interval',
+      timer: setInterval(() => {
+        this.emit('action', { key, repeat: true });
+      }, this.keyRepeatInterval)
+    };
   }
 
   /** Stop key repeat. */
@@ -311,9 +379,15 @@ export class RemoteManager {
     // S-tizen-32: the owner stamp travels with the timer — wherever the
     // cadence dies (matched keyup, disable, destroy, re-arm), so does it.
     this.activeRepeatKey = null;
-    if (this.activeKeyRepeat) {
-      clearTimeout(this.activeKeyRepeat as ReturnType<typeof setTimeout>);
-      clearInterval(this.activeKeyRepeat as ReturnType<typeof setInterval>);
+    const active = this.activeKeyRepeat;
+    if (active) {
+      // S-tizen-018 (tizen-050): the flavour tag picks the clear — the
+      // invariant the cast-pair used to document with its existence.
+      if (active.flavour === 'delay') {
+        clearTimeout(active.timer);
+      } else {
+        clearInterval(active.timer);
+      }
       this.activeKeyRepeat = null;
     }
   }
@@ -352,23 +426,23 @@ export class RemoteManager {
   }
 
   /** Register an action handler (convenience wrapper). */
-  onAction(callback: (_data: ActionEvent) => void): void {
-    this.on('action', callback as Handler);
+  onAction(callback: RemoteHandler<'action'>): void {
+    // S-tizen-018 (tizen-023): no cast — the typed map already keys 'action'
+    // to ActionEvent, so this is the plain delegate the wrapper always meant
+    // to be. (The parent needed `callback as Handler` to smuggle the narrow
+    // callback past the union-typed store.)
+    this.on('action', callback);
   }
 
   /** Register an event handler. Returns an unsubscribe function. */
-  on(event: RemoteEventName, callback: Handler): () => void {
-    if (!this.listeners.has(event)) {
-      this.listeners.set(event, []);
-    }
-    const callbacks = this.listeners.get(event);
-    if (callbacks) {
-      callbacks.push(callback);
-    }
+  on<E extends RemoteEventName>(event: E, callback: RemoteHandler<E>): () => void {
+    const callbacks = this.listeners.get(event) ?? [];
+    callbacks.push(callback);
+    this.listeners.set(event, callbacks);
     return () => this.off(event, callback);
   }
 
-  off(event: RemoteEventName, callback: Handler): void {
+  off<E extends RemoteEventName>(event: E, callback: RemoteHandler<E>): void {
     const callbacks = this.listeners.get(event);
     if (!callbacks) {
       return;
@@ -379,13 +453,15 @@ export class RemoteManager {
     }
   }
 
-  emit(event: RemoteEventName, data: ActionEvent | KeyEvent): void {
+  emit<E extends RemoteEventName>(event: E, data: RemoteEventPayloads[E]): void {
     const callbacks = this.listeners.get(event);
     if (!callbacks) {
       return;
     }
     for (const callback of [...callbacks]) {
-      callback(data);
+      // The re-narrowing is SOUND because the only writer above pairs this
+      // list with exactly channel E's handlers (checked at the public door).
+      (callback as RemoteHandler<E>)(data);
     }
   }
 
@@ -402,5 +478,27 @@ export class RemoteManager {
   }
 }
 
-const remoteManager = new RemoteManager();
-export default remoteManager;
+/**
+ * S-tizen-018 (finding tizen-054): THE singleton, installed explicitly. The
+ * module used to run `new RemoteManager()` at eval time and default-export the
+ * result — merely importing the file wired the global `document` key listeners
+ * as a side effect, which is hostile to test isolation (every importer paid
+ * the wiring, every test file got a live global listener just by reading the
+ * types) and left the boot-ordering invariant invisible. Now NOTHING wires
+ * until `installRemoteManager()` runs: `main.ts` boot calls it at the head of
+ * `bootInto` — strictly before `@phlix/ui` mounts the player, which is what
+ * keeps the `suppressPropagation` bubble-phase ordering law (see the field
+ * docblock) — and the bridge + overlay apps call the same idempotent install.
+ * Re-installing never double-registers: `init()` adds the module's stable
+ * bound handlers, and `addEventListener` ignores an identical (type, listener,
+ * capture) re-add.
+ */
+let remoteManagerSingleton: RemoteManager | null = null;
+
+/** Idempotent explicit install of the shared RemoteManager singleton. */
+export function installRemoteManager(): RemoteManager {
+  if (remoteManagerSingleton === null) {
+    remoteManagerSingleton = new RemoteManager();
+  }
+  return remoteManagerSingleton;
+}

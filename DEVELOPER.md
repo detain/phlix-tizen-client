@@ -286,8 +286,9 @@ This repo bridges the gap entirely on the client side (no `@phlix/ui` change):
    would fire on every Arrow press alongside the focused Select's own
    TARGET-phase handling — a single D-pad press would both move the picker's
    highlight AND seek/change volume underneath it. The ordering is
-   load-bearing: `RemoteManager`'s `document` listener is registered at
-   module-eval time (before `@phlix/ui` mounts the player), so in the bubble
+   load-bearing: `RemoteManager`'s `document` listener is registered by
+   `installRemoteManager()` at the head of boot (S-tizen-018; before
+   `@phlix/ui` mounts the player), so in the bubble
    phase it always runs — and can suppress — before the player's later
    listener; the Select's own target-phase handler has already done its job by
    then. ENTER is deliberately excluded from `QUALITY_NAV_KEYS` — the player
@@ -334,7 +335,9 @@ stray `BACK`/`YELLOW` press.
 ### Remote input (`src/remote/`)
 
 - **`RemoteManager.ts`** — the single source of TV-remote events (the analogue
-  of Electron media events). A class with a default singleton export. Listens to
+  of Electron media events). A class with an explicit idempotent
+  `installRemoteManager()` singleton (S-tizen-018 — module eval no longer wires
+  globals). Listens to
   `keydown` / `keyup` on `document` (guarded for jsdom), maps the key code via
   `KeyMapping`, and emits `'keydown'` / `'keyup'` / `'action'`. Held keys repeat
   (`keyRepeatDelay` / `keyRepeatInterval`, currently 500 / 500 ms — the class
@@ -811,7 +814,8 @@ has ≥2 ABR rungs; direct-play and single-quality transcodes never render it).
 If the picker opens but Arrow presses also seek/change volume, check that
 `remoteManager.suppressPropagation` is actually wired (set in
 `installTizenBridge`) and that `RemoteManager`'s `document` listener is still
-registered before `@phlix/ui` mounts the player (module-eval time) — the
+registered before `@phlix/ui` mounts the player (`installRemoteManager()` runs
+at the head of boot, S-tizen-018) — the
 bubble-phase ordering is what lets it suppress the player's later listener.
 
 ### Network / CORS issues

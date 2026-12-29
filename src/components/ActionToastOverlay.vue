@@ -44,7 +44,7 @@
  * @license   MIT
  */
 import { onBeforeUnmount, onMounted } from 'vue';
-import remoteManager, { type ActionEvent, type KeyEvent } from '../remote/RemoteManager';
+import { installRemoteManager, type ActionEvent } from '../remote/RemoteManager';
 import KeyMapping from '../remote/KeyMapping';
 import { lastYellowWasLive } from '../tizenBridge';
 import { useActionToastStore } from '../stores/useActionToastStore';
@@ -54,8 +54,13 @@ const MAX_CAPTION_CHARS = 48;
 
 const toast = useActionToastStore();
 
-// RemoteManager hands subscribers the ActionEvent|KeyEvent union; only the
-// action shape carries `key`. (onAction() is typed but discards the
+// S-tizen-018 (tizen-023 / tizen-054): the action channel's handler now takes
+// the channel's OWN payload (`ActionEvent`), not the old union — a keydown
+// shape would not typecheck here. The manager is installed explicitly rather
+// than materialising at import.
+//
+// RemoteManager hands subscribers one payload per channel; `on()` returns the
+// unsubscribe fn. (onAction() is typed but discards the
 // unsubscribe fn — this app lives for the whole session yet registers the
 // same T-05-cleanable way as every other listener.)
 /**
@@ -67,8 +72,8 @@ const toast = useActionToastStore();
  * dropped; the caption layer stays silent — never a clobber, and real actions
  * still caption right after.
  */
-function captionAction(event: ActionEvent | KeyEvent): void {
-  if (!('key' in event) || KeyMapping.isSilentAction(event.key)) return;
+function captionAction(event: ActionEvent): void {
+  if (KeyMapping.isSilentAction(event.key)) return;
   // Review M5 — YELLOW captions ONLY functional presses: the bridge ran first
   // on this very emit (boot-order law) and published whether the quality
   // menu actually moved. An off-route / no-menu press stays silent.
@@ -99,6 +104,7 @@ function onKeyPressed(): void {
 }
 
 onMounted(() => {
+  const remoteManager = installRemoteManager();
   const unsubAction = remoteManager.on('action', captionAction);
   const unsubKeydown = remoteManager.on('keydown', onKeyPressed);
   document.addEventListener('focusin', onFocusLanded);

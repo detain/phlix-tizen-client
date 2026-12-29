@@ -9,8 +9,12 @@ import { usePlayerStore } from '@phlix/ui';
 import { ref, type App as VueApp, type Ref } from 'vue';
 import type { Pinia } from 'pinia';
 import type { Router } from 'vue-router';
-import remoteManager from './remote/RemoteManager';
-import type { ActionEvent } from './remote/RemoteManager';
+// S-tizen-018 (finding tizen-054): the singleton is installed EXPLICITLY —
+// importing this module no longer wires globals as a side effect. Boot calls
+// `installRemoteManager()` at the head of `bootInto` (the ordering law: the
+// document listener must exist before @phlix/ui mounts the player); the
+// install here is the same idempotent call for a bridge installed standalone.
+import { installRemoteManager, type ActionEvent } from './remote/RemoteManager';
 import KeyMapping, { type ActionName } from './remote/KeyMapping';
 import { installRemoteKeyRegistration, type TizenLike } from './remote/registerKeys';
 import { installVoiceControlRegistration, type TizenLike as VoiceTizenLike } from './voiceControl';
@@ -782,6 +786,10 @@ export function installTizenBridge(
   const player = usePlayerStore(pinia) as unknown as BridgePlayer;
   const getRoute = (): BridgeRoute => router.currentRoute.value;
   const quality = createDomQualityMenu();
+  // S-tizen-018: explicit (idempotent) singleton access — boot's head-of-
+  // bootInto install is what preserves the bubble-phase ordering; this call
+  // only guarantees the bridge has a manager to wire even if boot moved.
+  const remoteManager = installRemoteManager();
 
   // While quality-selection mode is active, stop the D-pad Arrow keydowns from
   // ALSO reaching @phlix/ui's own player seek/volume shortcuts. RemoteManager's

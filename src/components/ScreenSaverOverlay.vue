@@ -55,7 +55,9 @@
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { usePlayerStore } from '@phlix/ui';
-import remoteManager from '../remote/RemoteManager';
+// S-tizen-018 (finding tizen-054): explicit idempotent install — importing
+// this component no longer relies on RemoteManager wiring globals at eval.
+import { installRemoteManager } from '../remote/RemoteManager';
 import { hasActiveAudioPlayback } from '../mediaActivity';
 import { tTizen } from '../i18n/tizen';
 import {
@@ -162,7 +164,7 @@ function onExternalWindowWrite(event: StorageEvent): void {
 onMounted(() => {
   timeoutMs = resolveIdleTimeoutMs(storage);
   lastActivityAt = Date.now();
-  unsubscribeKey = remoteManager.on('keydown', onRoutedKey);
+  unsubscribeKey = installRemoteManager().on('keydown', onRoutedKey);
   unsubscribeWindow = onIdleWindowChange(armIdleWindow);
   window.addEventListener('storage', onExternalWindowWrite);
   unsubscribeStorage = () => window.removeEventListener('storage', onExternalWindowWrite);

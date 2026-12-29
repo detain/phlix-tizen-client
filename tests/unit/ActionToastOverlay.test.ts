@@ -21,7 +21,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia, type Pinia } from 'pinia';
-import remoteManager from '@/remote/RemoteManager';
+// S-tizen-018 (tizen-054): explicit idempotent install — the same singleton
+// the component wires through.
+import { installRemoteManager } from '@/remote/RemoteManager';
+const remoteManager = installRemoteManager();
 import KeyMapping from '@/remote/KeyMapping';
 import { lastYellowWasLive } from '@/tizenBridge';
 import ActionToastOverlay from '@/components/ActionToastOverlay.vue';

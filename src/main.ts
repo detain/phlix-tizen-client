@@ -35,6 +35,7 @@ import { setTizenLocale, tTizen, TIZEN_EN } from './i18n/tizen';
 import { probeBootBase } from './bootProbe';
 import { resolveDeviceId } from './deviceId';
 import { installTizenBridge, readPhlixAppContext } from './tizenBridge';
+import { installRemoteManager } from './remote/RemoteManager';
 import { installGamepadBridge } from './remote/gamepadBridge';
 import { resolveHubRelayConfig, openHubRelayConnection, closeHubRelayConnection, insecureRelayHatchEnabled } from './api/hubRelay';
 import { useRequestsStore } from './api/useRequestsStore';
@@ -670,6 +671,15 @@ async function bootInto(
   // the capture must stay armed to record what fails AFTER the abort. See the
   // boot() wrapper docblock.
   const diagnostics = installRuntimeFailureCapture({ storage });
+
+  // S-tizen-018 (finding tizen-054): the RemoteManager singleton is installed
+  // HERE, explicitly, not at module-eval of remote/RemoteManager.ts. This is
+  // the ordering law the field docblock in that file states: the `document`
+  // keydown listener must exist BEFORE @phlix/ui mounts the player (which
+  // happens far below), so the bubble-phase suppressPropagation hook can stop
+  // the player's later listener. Idempotent — the bridge and the overlay apps
+  // call the same install.
+  installRemoteManager();
 
   // M-TIZEN-30: observe sealed-bundle MUSIC playback before any ui chunk can
   // create an Audio element (lazy route chunks load long after boot — this is

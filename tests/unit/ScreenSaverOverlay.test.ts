@@ -25,7 +25,10 @@ import { nextTick } from 'vue';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import ScreenSaverOverlay from '@/components/ScreenSaverOverlay.vue';
-import remoteManager from '@/remote/RemoteManager';
+// S-tizen-018 (tizen-054): explicit idempotent install — the same singleton
+// the component wires through.
+import { installRemoteManager } from '@/remote/RemoteManager';
+const remoteManager = installRemoteManager();
 import { dispatchDomKey } from '@/remote/gamepadBridge';
 import { IDLE_BODY_CLASS, IDLE_TIMEOUT_KEY, persistIdleTimeoutMs } from '@/screensaver';
 

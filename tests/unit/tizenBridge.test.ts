@@ -24,8 +24,10 @@ import {
   type BridgeRoute,
   type BridgeQualityMenu
 } from '@/tizenBridge';
-import remoteManager from '@/remote/RemoteManager';
-import type { ActionEvent } from '@/remote/RemoteManager';
+// S-tizen-018 (tizen-054): the singleton is installed explicitly — the same
+// idempotent install boot runs. One instance for the whole file.
+import { installRemoteManager, type ActionEvent } from '@/remote/RemoteManager';
+const remoteManager = installRemoteManager();
 import KeyMapping from '@/remote/KeyMapping';
 import { createLayerFocusStack, type BackLayer, type RowNode } from '@/remote/backPolicy';
 import { REMOTE_KEYS } from '@/remote/registerKeys';
