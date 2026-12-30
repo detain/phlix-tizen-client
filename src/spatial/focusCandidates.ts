@@ -87,6 +87,19 @@ import { ref, type Ref } from 'vue';
 //    during boot would misread as "no layout" and silently switch the arm
 //    off for the whole pool; the opacity arm reads computed style, which
 //    those engines still answer honestly.
+//  * FADES — an exclusion must not STRAND. @phlix/ui's transitions are
+//    class-driven (`style.css`: `.phlix-modal-enter-from{opacity:0}` AND the
+//    descendant rule `.phlix-modal-enter-from .phlix-modal__panel{opacity:0}`)
+//    and Vue's `<Transition>` touches `classList` only — no `style`, no
+//    `disabled`, no `hidden` — so the root binding records nothing when a
+//    fade settles and a candidate rejected mid-fade would never be revisited.
+//    `class` deliberately stays OUT of the whole-subtree churn filter (it is
+//    the highest-churn attribute in a Vue app; the measured cost of putting it
+//    there is recorded at the CHURN_FILTER declaration below). Instead the
+//    node that disqualified a candidate is watched for a `class` flip
+//    NON-SUBTREE, up its own ancestor chain to `root`, and only while it is
+//    actually disqualifying something: the settle flip then re-admits through
+//    the ordinary incremental path.
 
 /** The attribute marking a subtree as a SPATIAL TAKEOVER. While any element
  * carrying it is mounted, the candidate pool admits ONLY nodes inside it
@@ -204,6 +217,14 @@ function releaseShellEntry(element: HTMLElement, registry: Set<HTMLElement>): vo
  * swap of it re-scopes the pool. The full scan survives only on the re-scope
  * edges: construction, `setActive` going live, a container swap, a layer
  * transition, explicit `refresh()`. `fullScanCount()` exposes the tally.
+ *
+ * S-tizen-015 r3: an exclusion must not STRAND. @phlix/ui's transitions are
+ * class-driven and settle with a `classList` flip only, so the churn filter
+ * (which deliberately omits `class`) would never revisit a candidate it
+ * rejected mid-fade. The blocked node and its ancestors up to `root` are
+ * watched for a `class` flip NON-SUBTREE, and only while a candidate is
+ * actually excluded — the settle re-admits through the incremental path, at
+ * zero cost when nothing is mid-fade.
  */
 export function createFocusCandidateWatcher(options: {
   root: Element;
@@ -263,8 +284,8 @@ export function createFocusCandidateWatcher(options: {
     return rootRect.width > 0 && rootRect.height > 0;
   }
 
-  /** C2(b) + tizen-064: on-screen check for a candidate — walks the ancestor
-   * chain to `root` because `display:none` does not compute onto descendants
+  /** C2(b) + tizen-064: the ancestor-chain walk behind the on-screen check —
+   * walks up to `root` because `display:none` does not compute onto descendants
    * while `visibility:hidden` / `opacity` do (the walk catches both, plus the
    * `hidden` attribute at any level). A detached burst (ownerDocument without
    * a view) reads as visible; `root.contains` gates liveness separately.
@@ -272,23 +293,45 @@ export function createFocusCandidateWatcher(options: {
    * anywhere on the chain, and a zero-box candidate. The geometry arm runs
    * only when `geometryLive` says the engine computes layout (see
    * {@link geometryEngineLive}); the opacity arm needs only computed style,
-   * which those engines still answer honestly. */
-  function isSpatiallyVisible(element: HTMLElement, geometryLive: boolean): boolean {
+   * which those engines still answer honestly.
+   *
+   * S-tizen-015 r3: the walk now reports WHICH node disqualified the
+   * candidate (null = on-screen) instead of a bare boolean, because the node
+   * identity is what makes a class-driven fade recoverable — see
+   * {@link isSpatiallyVisible}. */
+  function spatialBlocker(element: HTMLElement, geometryLive: boolean): HTMLElement | null {
     const view = element.ownerDocument?.defaultView;
-    if (!view) return true;
+    if (!view) return null;
     let node: HTMLElement | null = element;
     while (node && root.contains(node)) {
-      if (node.hasAttribute('hidden')) return false;
+      if (node.hasAttribute('hidden')) return node;
       const style = view.getComputedStyle(node);
-      if (style.display === 'none' || style.visibility === 'hidden') return false;
-      if (parseFloat(style.opacity) === 0) return false;
+      if (style.display === 'none' || style.visibility === 'hidden') return node;
+      if (parseFloat(style.opacity) === 0) return node;
       if (geometryLive && node === element) {
         const rect = element.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0) return false;
+        if (rect.width === 0 || rect.height === 0) return element;
       }
       node = node.parentElement;
     }
-    return true;
+    return null;
+  }
+
+  /** C2(b) + tizen-064: the boolean the pool decisions use, with one addition
+   * from the r3 cure: when the exclusion is caused by a node whose state CSS
+   * can change through `class` (the ui's fades are exactly that —
+   * `.phlix-modal-enter-from{opacity:0}` and the descendant rule
+   * `.phlix-modal-enter-from .phlix-modal__panel{opacity:0}`, settled by Vue
+   * flipping `classList` and nothing else), the blocked candidate is recorded
+   * in `stranded` so {@link fadeObserver} can revisit it when the fade
+   * settles; a candidate that is on-screen is dropped from the map. Call sites
+   * are unchanged — the bookkeeping rides the single choke point every
+   * exclusion already passed through. */
+  function isSpatiallyVisible(element: HTMLElement, geometryLive: boolean): boolean {
+    const blocker = spatialBlocker(element, geometryLive);
+    if (blocker) strandFade(blocker, element);
+    else unstrandFade(element);
+    return blocker === null;
   }
 
   /** C2(a) / S-tizen-04: when a NEW layer rises over a live focus, the D-pad's
@@ -359,12 +402,19 @@ export function createFocusCandidateWatcher(options: {
     return { layer, changed };
   }
 
-  /** Deregister every shell-owned entry (directive entries are untouched). */
+  /** Deregister every shell-owned entry (directive entries are untouched).
+   * Also drops the fade watches: an idle pool has nothing to re-admit, and
+   * every wake is a synchronous full re-scan that re-derives `stranded`. */
   function releaseAll(): void {
     for (const element of Array.from(registry)) {
       if (!isShellOwnedEntry(element)) continue;
       releaseShellEntry(element, registry);
     }
+    if (stranded.size > 0) {
+      stranded.clear();
+      fadesDirty = true;
+    }
+    rebindFades();
   }
 
   /** S-tizen-015 (tizen-020): the full document-wide candidate re-scan
@@ -377,6 +427,7 @@ export function createFocusCandidateWatcher(options: {
       admit(element, layer, geometryLive);
     }
     sweep(layer, geometryLive);
+    rebindFades();
   }
 
   function refresh(): void {
@@ -406,6 +457,15 @@ export function createFocusCandidateWatcher(options: {
     FOCUS_TRAP_ATTRIBUTE,
     RATING_MODAL_ATTRIBUTE
   ];
+  /** `class` is NOT in this list on purpose: it is the highest-churn attribute
+   * in a Vue app. Measured over 60 simulated frames with a 40-candidate pool,
+   * adding it here turned zero observer wakeups into 60 flushes and 192
+   * records (3.2 per frame), 193 focusable-subtree queries, 122 forced layout
+   * reads, and the computed-style walks went 454 → 1546 for card-level churn
+   * and 454 → 14866 when the flipped class sat on a common ancestor (a record
+   * on an ancestor re-evaluates every candidate under it). The fade binding at
+   * the foot of this factory covers the one class-driven case that genuinely
+   * strands a candidate, at zero steady-state cost. */
   const CHURN_FILTER: string[] = ['disabled', 'hidden', 'style'];
 
   /** The root binding's option set for the CURRENT mode: movement + layer
@@ -480,6 +540,7 @@ export function createFocusCandidateWatcher(options: {
         reEvaluate(record.target as HTMLElement, layer, geometryLive);
       }
     }
+    rebindFades();
   }
 
   /** Incremental admit: a mounted subtree contributes its focusable set. */
@@ -538,6 +599,117 @@ export function createFocusCandidateWatcher(options: {
   function bindRoot(): void {
     rootObserver.disconnect();
     rootObserver.observe(root, rootObservation());
+  }
+
+  // ── Class-driven fades must not strand a candidate (S-tizen-015 r3) ──────
+  // The root churn filter deliberately carries only `disabled`, `hidden` and
+  // `style`. Adding `class` there was measured (see the r3 note in the header
+  // and the pin in tests/unit/focusCandidates.test.ts) and is a bad trade for
+  // this seat's purpose: over one simulated second of ordinary card-focus
+  // churn (60 frames, 40 candidates) it turned ZERO observer wakeups into 60
+  // flushes / 192 records and 193 focusable-subtree queries, and when the
+  // flipped class sat on a common ANCESTOR the computed-style reads went
+  // 454 → 14866 (32x), because one record on an ancestor re-evaluates every
+  // candidate under it. `class` is the highest-churn attribute in a Vue app,
+  // so that cost is paid on every frame, forever.
+  //
+  // The narrow cure: watch `class` only on the nodes that can possibly settle
+  // a fade that is CURRENTLY excluding someone — the blocking node and its
+  // ancestors up to `root` (a descendant-selector rule like the shipped
+  // `.phlix-modal-enter-from .phlix-modal__panel{opacity:0}` puts the zero
+  // computed opacity on the panel while the class flips on the overlay) — and
+  // NON-SUBTREE, so a flip anywhere else records nothing. With nothing
+  // stranded the binding has zero targets and costs literally nothing; the
+  // watch exists only for the duration of a fade that excluded a candidate.
+  /** Excluded candidate → the node whose computed style excluded it. */
+  const stranded: Map<HTMLElement, HTMLElement> = new Map();
+  /** The nodes the fade binding covers right now, to rebind only on change. */
+  let fadeWatched: Element[] = [];
+  let fadesDirty = false;
+  let fadeQueued = false;
+
+  function strandFade(blocker: HTMLElement, element: HTMLElement): void {
+    if (stranded.get(element) === blocker) return;
+    stranded.set(element, blocker);
+    fadesDirty = true;
+  }
+
+  function unstrandFade(element: HTMLElement): void {
+    if (stranded.delete(element)) fadesDirty = true;
+  }
+
+  const fadeObserver = new MutationObserver(() => {
+    if (destroyed || fadeQueued) return;
+    fadeQueued = true;
+    void Promise.resolve().then(() => {
+      fadeQueued = false;
+      flushFades();
+    });
+  });
+
+  /** Distinct watch targets: every stranded candidate's blocker plus that
+   * blocker's own ancestors up to and including `root`. */
+  function fadeTargets(): Element[] {
+    const targets = new Set<Element>();
+    for (const blocker of stranded.values()) {
+      let node: HTMLElement | null = blocker;
+      while (node) {
+        targets.add(node);
+        if (node === root) break;
+        node = node.parentElement;
+      }
+    }
+    return Array.from(targets);
+  }
+
+  /** (Re)point the fade binding at the current watch set. Detached strands are
+   * dropped first: a surface that unmounted mid-fade must not leave its chain
+   * watched forever (this runs at the end of every scan and every burst, so
+   * the map cannot grow past a live fade). */
+  function rebindFades(): void {
+    for (const element of Array.from(stranded.keys())) {
+      if (!root.contains(element)) unstrandFade(element);
+    }
+    if (!fadesDirty) return;
+    fadesDirty = false;
+    const next = active && !destroyed ? fadeTargets() : [];
+    if (next.length === fadeWatched.length && next.every((t, i) => t === fadeWatched[i])) return;
+    fadeWatched = next;
+    fadeObserver.disconnect();
+    for (const target of next) {
+      fadeObserver.observe(target, { attributes: true, attributeFilter: ['class'], subtree: false });
+    }
+  }
+
+  /** A watched node's `class` flipped — the fade settled (or changed shape).
+   * Re-decide ONLY the stranded candidates, individually: no subtree walk, no
+   * full scan, so the incremental path the seat's win rests on is untouched.
+   * A candidate that has detached or stopped matching the interactive shape is
+   * dropped here, which is also what prunes a watch whose surface vanished
+   * (the next record on any watched node, or any re-scan edge, clears it). */
+  function flushFades(): void {
+    if (destroyed || !active) {
+      rebindFades();
+      return;
+    }
+    if (stranded.size === 0) return;
+    const { layer } = trackLayer();
+    const geometryLive = geometryEngineLive();
+    for (const element of Array.from(stranded.keys())) {
+      if (!root.contains(element) || !element.matches(FOCUSABLE_SELECTOR)) {
+        unstrandFade(element);
+        continue;
+      }
+      if (layer && !layer.contains(element)) continue; // the layer fall re-scans anyway
+      if (registry.has(element) || element.hasAttribute(FOCUSABLE_ATTR)) {
+        // Registered by another producer (the ui directive owns its entries;
+        // a shell re-admit rode the churn path): nothing left to watch.
+        unstrandFade(element);
+        continue;
+      }
+      admit(element, layer, geometryLive); // re-decides visibility, unstrands on success
+    }
+    rebindFades();
   }
 
   bindRoot();

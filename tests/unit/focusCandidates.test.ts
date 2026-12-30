@@ -8,9 +8,12 @@
  * @license   MIT
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import {
   AUTO_FOCUS_MARKER,
   FOCUSABLE_SELECTOR,
+  FOCUS_TRAP_ATTRIBUTE,
   TAKEOVER_ATTRIBUTE,
   spatialLayer,
   spatialTakeover,
@@ -546,8 +549,10 @@ describe('focusCandidates', () => {
   // burst used to run a FULL document-wide re-scan (querySelectorAll + a
   // per-candidate computed-style walk) on EVERY frame that mutated the DOM,
   // and the visibility test conceded opacity-0 / zero-box candidates. The
-  // pool now syncs INCREMENTALLY with churn observation bound to the active
-  // route container, and the two visibility arms are real exclusions.
+  // pool now syncs INCREMENTALLY — churn observation rides the single ROOT
+  // binding over the whole subtree, and the route container governs only
+  // where a re-scan is TRIGGERED — and the two visibility arms are real
+  // exclusions.
   describe('S-tizen-015 — frame cadence, container scope, visibility arms', () => {
     it('drives 12 frames of mutation activity with zero per-frame full re-scans', async () => {
       scaffold('<button id="anchor">A</button>');
@@ -593,7 +598,7 @@ describe('focusCandidates', () => {
       expect(active.fullScanCount()).toBe(3); // fall edge restores it
     });
 
-    it('binds churn observation to the route container and rebinds on a swap', async () => {
+    it('re-scans exactly once on a route-container swap; churn rides the root binding', async () => {
       scaffold(
         '<main id="main"><button id="in-main">M</button></main><button id="outside">O</button>'
       );
@@ -625,7 +630,8 @@ describe('focusCandidates', () => {
       // Exactly ONE swap-triggered re-scope re-scan — not one per record.
       expect(active.fullScanCount()).toBe(2);
 
-      // Churn on the NEW container flows through the rebound binding.
+      // Churn on the NEW container flows through the single root binding —
+      // the swap changed the re-scan TRIGGER, not the observed scope.
       fresh.disabled = true;
       await flushMutations();
       expect(registry.has(fresh)).toBe(false);
@@ -792,6 +798,176 @@ describe('focusCandidates', () => {
       expect(active.fullScanCount()).toBe(1);
 
       teardownProductionBody();
+    });
+
+    // S-tizen-015 r3 (minor): a class-driven opacity fade must not STRAND a
+    // teleported surface's buttons. @phlix/ui's fades are CSS-class rules
+    // (`.phlix-modal-enter-from{opacity:0}` plus the DESCENDANT rule
+    // `.phlix-modal-enter-from .phlix-modal__panel{opacity:0}` — the zero
+    // computed opacity lands on the panel while Vue's <Transition> flips
+    // `classList` on the OVERLAY and writes no `style` attribute at all), and
+    // the root churn filter deliberately omits `class`: measured over 60
+    // frames with a 40-candidate pool, adding it turned ZERO wakeups into 60
+    // flushes / 192 records / 193 focusable-subtree queries, and an ancestor
+    // class flip multiplied the computed-style walks 32x (454 -> 14866). The
+    // cure is the scoped non-subtree fade watch in focusCandidates.ts; these
+    // pins reproduce the shipped Modal sequence against the REAL vendored CSS
+    // bytes (the reviewer's probe6 shape) and pin the cost boundary.
+    /** The shipped modal-fade rules, read from the pinned bundle (never a
+     * hand-copied paraphrase) together with their scope attribute. */
+    function shippedModalFadeCss(): { css: string; scope: string } {
+      const dist = readFileSync(
+        path.resolve(__dirname, '..', '..', 'node_modules', '@phlix', 'ui', 'dist', 'style.css'),
+        'utf8'
+      );
+      const rules = dist
+        .split('}')
+        .filter((block) => /phlix-modal-(enter-from|leave-to)/.test(block) && /opacity:0/.test(block))
+        .map((block) => `${block}}`);
+      // Non-vacuous: the bundle really ships BOTH the overlay rule and the
+      // descendant panel rule (this is what puts the zero opacity on a node
+      // other than the one whose class flips).
+      expect(rules.length, 'pinned ui must ship the class-driven modal fade').toBeGreaterThanOrEqual(2);
+      const scope = /data-v-[0-9a-f]+/.exec(rules[0])?.[0];
+      expect(scope, 'modal fade rules are scoped-style attributes').toBeTruthy();
+      return { css: `<style>${rules.join('\n')}</style>`, scope: scope! };
+    }
+
+    it('r3: a class-driven modal fade re-admits the stranded buttons on settle, with no full re-scan', async () => {
+      const { css, scope } = shippedModalFadeCss();
+      productionScaffold(
+        css +
+          '<div class="shell">' +
+          '<header class="shell__bar"><nav><button id="navbtn">Movies</button></nav></header>' +
+          '<main id="main"><button id="inmain">Card</button></main>' +
+          '</div>'
+      );
+      const active = (watcher = createFocusCandidateWatcher({
+        root: document.body,
+        registry,
+        active: true
+      }));
+      await flushMutations();
+      expect(registry.has(document.getElementById('navbtn')!)).toBe(true);
+      expect(active.fullScanCount()).toBe(1);
+
+      // The shipped Modal mounts a body-level Teleport INSIDE a rise: the
+      // overlay carries the enter-from class, the panel (descendant rule) is
+      // the node that computes opacity 0, and the trap marker rides the same
+      // patch — so this is a layer-rise full scan against a mid-fade subtree.
+      const overlay = document.createElement('div');
+      overlay.className = 'phlix-modal phlix-modal-enter-from';
+      overlay.innerHTML =
+        `<div id="panel" class="phlix-modal__panel" ${scope}="" ${FOCUS_TRAP_ATTRIBUTE}="" tabindex="-1">` +
+        '<button id="close">Close</button><button id="confirm">Confirm</button></div>';
+      document.body.append(overlay);
+      await flushMutations();
+      const panel = document.getElementById('panel')!;
+      const close = document.getElementById('close')!;
+      const confirm = document.getElementById('confirm')!;
+      const nav = document.getElementById('navbtn')!;
+      // The r3 finding's premise, asserted rather than assumed: mid-fade the
+      // modal buttons are excluded (the panel computes opacity 0 via the real
+      // descendant rule) and the layer rise cut the background.
+      expect(spatialLayer.value).toBe(panel);
+      expect(registry.has(close)).toBe(false);
+      expect(registry.has(confirm)).toBe(false);
+      expect(registry.has(nav)).toBe(false);
+      expect(active.fullScanCount()).toBe(2);
+
+      // The fade settles EXACTLY as Vue does: a classList flip on the overlay,
+      // no style/disabled/hidden write anywhere. The fade watch revisits the
+      // stranded candidates; the admission is incremental, not a re-scan.
+      overlay.classList.remove('phlix-modal-enter-from');
+      overlay.classList.add('phlix-modal-enter-to');
+      await flushMutations();
+      expect(registry.has(close)).toBe(true);
+      expect(registry.has(confirm)).toBe(true);
+      expect(close.getAttribute('data-focusable')).toBe(AUTO_FOCUS_MARKER);
+      expect(active.fullScanCount()).toBe(2); // no full re-scan bought back
+      // Layer confinement survives the settle: the background stays cut off.
+      expect(registry.has(nav)).toBe(false);
+
+      teardownProductionBody();
+    });
+
+    it('r3: `class` stays OUT of the whole-subtree churn filter — the fade watch is the scoped cure', () => {
+      // The seat's purpose is per-frame cost; `class` on the whole-subtree
+      // binding is the highest-churn attribute in a Vue app (measured above).
+      // Pin the SHAPE that keeps the win: churn filter = exactly the three
+      // attributes, and the only `class` listener is the fade watch —
+      // non-subtree, so it can never grow into a document-wide class churn
+      // binding, and it has zero targets whenever nothing is mid-fade.
+      const code = readFileSync(
+        path.resolve(__dirname, '..', '..', 'src', 'spatial', 'focusCandidates.ts'),
+        'utf8'
+      )
+        .replace(/\/\*[\s\S]*?\*\//g, '') // strip block comments
+        .replace(/^\s*\/\/.*$/gm, ''); // strip line comments — scan the CODE
+      const churn = /const CHURN_FILTER: string\[\] = \[([^\]]*)\];/.exec(code);
+      expect(churn, 'CHURN_FILTER must exist').not.toBeNull();
+      const attrs = churn![1]
+        .split(',')
+        .map((s) => s.trim().replace(/^'|'$/g, ''))
+        .filter((s) => s.length > 0);
+      expect(attrs).toEqual(['disabled', 'hidden', 'style']);
+      expect(code).toMatch(/attributeFilter: \['class'\], subtree: false/);
+      // Exactly ONE subtree:true binding (the root one) — the fade watch is
+      // non-subtree and no third whole-document listener can sneak in.
+      expect(code.match(/subtree: true/g)).toHaveLength(1);
+    });
+
+    it('r3: the primary capability witness (client rects) drives the geometry arm both ways', () => {
+      // Reviewer r3 info: jsdom answers 0 client rects for EVERY node (probe7),
+      // so across the whole battery the primary leg of geometryEngineLive()
+      // never returns true — deleting it left all pins green (mutation-tested).
+      // Stub getClientRects here to drive that arm directly. Two sides:
+      const rect = (width: number, height: number): DOMRect =>
+        ({
+          x: 0,
+          y: 0,
+          width,
+          height,
+          top: 0,
+          left: 0,
+          right: width,
+          bottom: height,
+          toJSON: () => ({ x: 0, y: 0, width, height, top: 0, left: 0, right: width, bottom: height })
+        }) as DOMRect;
+      scaffold('<button id="flat">Flat</button><button id="boxy">Boxy</button>');
+      const flat = root.querySelector<HTMLElement>('#flat')!;
+      const boxy = root.querySelector<HTMLElement>('#boxy')!;
+      // SIDE 1 — primary witness TRUE: a real engine where `root` has client
+      // rects, while the root's OWN box measures 0×0 (the boot-time zero-height
+      // host). The old root-rect-only guard abstains here and admits the 0×0
+      // candidate; the capability-shaped witness instead says "layout exists"
+      // and the arm excludes it. This side cannot pass through the second
+      // witness — it is false by construction.
+      vi.spyOn(root, 'getClientRects').mockImplementation(
+        () => ({ length: 1 }) as unknown as DOMRectList
+      );
+      vi.spyOn(root, 'getBoundingClientRect').mockImplementation(() => rect(0, 0));
+      vi.spyOn(flat, 'getBoundingClientRect').mockImplementation(() => rect(0, 0));
+      vi.spyOn(boxy, 'getBoundingClientRect').mockImplementation(() => rect(120, 40));
+      startWatcher();
+      expect(registry.has(flat)).toBe(false); // arm ACTIVE via the primary witness
+      expect(registry.has(boxy)).toBe(true);
+      watcher?.destroy();
+      watcher = null;
+      registry.clear();
+      // SIDE 2 — primary witness FALSE (0 rects, the jsdom default) AND second
+      // witness false (unstubbed root measures 0×0): abstain, the 0×0 candidate
+      // survives. Honest disclosure: in jsdom this side is the DEFAULT path and
+      // passes even without the primary arm — it exists so the pin pair cannot
+      // be satisfied by deleting the arm entirely (side 1 reddens) while the
+      // abstention semantics themselves drift (side 2 reddens).
+      const fresh = makeElement('div');
+      fresh.innerHTML = '<button id="flat2">Flat</button>';
+      document.body.appendChild(fresh);
+      root = fresh;
+      registry = new Set<HTMLElement>();
+      startWatcher();
+      expect(registry.has(fresh.querySelector<HTMLElement>('#flat2')!)).toBe(true);
     });
   });
 });
