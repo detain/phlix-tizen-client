@@ -714,7 +714,22 @@ type SyncPlayVisibilitySource = HubRelayVisibilitySource;
 /** phlix-tizen-008 — and likewise the network-recovery source contract. */
 type SyncPlayOnlineSource = HubRelayOnlineSource;
 
-export const useSyncPlayStore = defineStore('phlix-syncplay', () => {
+/**
+ * S-tizen-001 (finding tizen-001 Critical) — the store id is
+ * `phlix-syncplay-tizen`, NOT the vendored `@phlix/ui` store's
+ * `phlix-syncplay`. Both stores ship in the SAME sealed bundle and share ONE
+ * pinia at boot, and pinia keys its `_s` registry by id: while the ids
+ * matched, the second `useSyncPlayStore(pinia)` call handed back the
+ * FIRST-registered store, so the ui store and this wrapper were
+ * interchangeably reachable under the same key. Whichever one lost the slot
+ * kept its own module-level socket/REST machinery with no live reader — the
+ * `pendingPlayMedia` slot the hub-relay consumer writes is not the slot
+ * `syncplayDispatch.ts` watches, and the Player transport paths drive the
+ * wrong store (a TypeError where the two shapes differ). The `-tizen` suffix
+ * takes this store out of the ui `phlix-*` namespace entirely. Tripwire:
+ * tests/unit/syncplayStoreIdCollision.test.ts.
+ */
+export const useSyncPlayStore = defineStore('phlix-syncplay-tizen', () => {
   // ---- State ---------------------------------------------------------------
 
   const currentRoom = ref<SyncPlayGroup | null>(null);
