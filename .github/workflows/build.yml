@@ -12,6 +12,12 @@ on:
 
 concurrency:
   group: build-${{ github.ref }}
+  # A master push CANCELS an in-flight run mid-job, which is exactly the
+  # cancel-mid-run the release-latest job is written to survive: the job
+  # attaches its assets BEFORE it moves the `latest` pointer (S-tizen-034 /
+  # tizen-048), so a run killed here leaves `latest` on the previous complete
+  # release rather than on a half-published one. The flag stays — a stale
+  # build of an old commit is not worth a runner.
   cancel-in-progress: true
 
 # phlix-tizen-066: explicit least-privilege workflow token (estate convention,
@@ -220,23 +226,14 @@ jobs:
           echo "build_token=$build_token" >> "$GITHUB_OUTPUT"
           echo "sha256=$(sha256sum artifacts/phlix-tizen-unsigned.wgt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
-      - name: Move "latest" tag to this commit (atomic — no delete window)
-        # TIZ-30: the old delete-then-recreate left a window with NO latest
-        # release (and a failed publish left none at all). Now the tag is moved
-        # in place via the API and the existing release is updated by the
-        # publish step, so a consumer always sees a release.
-        # NOTE (TIZ-S8): force-PATCHing the tag assumes no tag-protection /
-        # ruleset on `latest`; if one is added, exempt github-actions for it.
-        run: |
-          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/latest" >/dev/null 2>&1; then
-            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/latest" -f sha="${GITHUB_SHA}" -F force=true
-          else
-            gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/latest" -f sha="${GITHUB_SHA}"
-          fi
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Publish "latest" prerelease
+        # S-tizen-034 (tizen-048): the asset upload is the FIRST act of the
+        # publish pair; the tag move below is the LAST. A run cancelled
+        # mid-release (concurrency cancel-in-progress) or a failed move now
+        # leaves `latest` on a release whose .wgt is attached — never on a
+        # pointer whose assets were never uploaded. On a first-ever run this
+        # action creates the tag from target_commitish; the move step then
+        # force-patches it to the same SHA (a no-op).
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: latest
@@ -258,6 +255,25 @@ jobs:
           files: artifacts/phlix-tizen-unsigned.wgt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Move "latest" tag to this commit (atomic — no delete window)
+        # TIZ-30: the old delete-then-recreate left a window with NO latest
+        # release (and a failed publish left none at all). Now the tag is moved
+        # in place via the API and the existing release is updated by the
+        # publish step above, so a consumer always sees a release.
+        # S-tizen-034 (tizen-048): the move runs AFTER that publish step — the
+        # ref only advances once this build's asset is attached, so the
+        # accepted window is "assets lag," never "pointer ahead of assets."
+        # NOTE (TIZ-S8): force-PATCHing the tag assumes no tag-protection /
+        # ruleset on `latest`; if one is added, exempt github-actions for it.
+        run: |
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/latest" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/latest" -f sha="${GITHUB_SHA}" -F force=true
+          else
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/latest" -f sha="${GITHUB_SHA}"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Cut immutable release tag v<version> (S-tizen-16)
         # Per-release identity along the side of the rolling "latest" float:

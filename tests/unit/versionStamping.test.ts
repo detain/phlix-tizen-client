@@ -164,6 +164,27 @@ describe('per-build identity chain — build-info drop, token, CI tags (S-tizen-
     expect(buildYml).not.toMatch(/refs\/tags\/v\$\{VERSION\}[\s\S]{0,200}force=true/);
   });
 
+  it('the latest pointer moves only after the release assets are attached (S-tizen-034)', () => {
+    // tizen-048 ordering law: the Publish step (which uploads the .wgt) runs
+    // BEFORE the force-move of `latest`, so a run cancelled mid-release or a
+    // failed move leaves `latest` on a COMPLETE release — the ref never sits
+    // on a commit whose assets were never uploaded. This order pin is the
+    // enforceable form of the acceptance criterion's cancel-mid-run law: no
+    // unit test can cancel a live Actions run, but every forbidden shape
+    // (move-then-upload) reddens this arm.
+    const lines = buildYml.split('\n');
+    const publishAt = lines.findIndex((l) => l.includes('- name: Publish "latest" prerelease'));
+    const moveAt = lines.findIndex((l) => l.includes('- name: Move "latest" tag'));
+    expect(publishAt).toBeGreaterThanOrEqual(0);
+    expect(moveAt).toBeGreaterThanOrEqual(0);
+    expect(publishAt).toBeLessThan(moveAt);
+    // The ordering only means something if the earlier step is the one that
+    // ATTACHES the asset — pin that, not just the two step names' order.
+    expect(lines.slice(publishAt, moveAt).join('\n')).toContain(
+      'files: artifacts/phlix-tizen-unsigned.wgt',
+    );
+  });
+
   it('src/telemetry.ts heartbeat carries consent + build_token (server-read keys)', () => {
     // Server SSOT: consent!==true 400s BEFORE parsing; build_token is the
     // optional census field; `platform`/`build` are read by nobody — the old
