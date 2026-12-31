@@ -246,11 +246,22 @@ and the re-exported selector pair (`FOCUS_TRAP_SELECTOR`,
 
 Action map:
 
+> **S-tizen-023 (finding tizen-031) — the player-route live-gate.** Every
+> player-state key below (`PLAY`, `PLAY_PAUSE`, `PAUSE`, `STOP`, `FAST_FORWARD`,
+> `REWIND`, `NEXT`, `VOLUME_UP`, `VOLUME_DOWN`, `MUTE` — the exported
+> `PLAYER_ROUTE_ONLY_ACTIONS` set) is answered ONLY on `route.name === 'player'`:
+> off that route the bridge drops the press before the switch and publishes
+> `lastTransportWasLive=false`, so the key neither mutates a store the viewer
+> cannot see (the old invisible off-route MUTE) nor echoes a toast for a surface
+> that is not on screen (`ActionToastOverlay` reads the verdict on the same
+> emit). YELLOW already gated itself this way; this is the same law extended.
+> `BACK` and `HOME` navigate and therefore answer everywhere.
+
 | Remote action     | Effect                                                              |
 |-------------------|---------------------------------------------------------------------|
-| `PLAY` / `PLAY_PAUSE` | toggle: `player.playing ? pause() : play()`                     |
+| `PLAY` / `PLAY_PAUSE` | on the player route (see the gate above): toggle `player.playing ? pause() : play()` |
 | `PAUSE`           | `player.pause()`                                                    |
-| `STOP`            | `player.closePlayer()`, then — when `route.name === 'player'` — `router.back()` (M-TIZEN-02/33: STOP leaves the player, it does not park the viewer on a blanked player route; off the player route it stays a pure teardown) |
+| `STOP`            | on the player route only (the gate above makes it the sole reachable case): `player.closePlayer()` then `router.back()` (M-TIZEN-02/33: STOP leaves the player, it does not park the viewer on a blanked player route; since S-tizen-023 the old off-route "pure teardown" arm is gone — tearing down an invisible store IS the invisible state change) |
 | `FAST_FORWARD`    | `player.seekBy(repeat ? 30 : 10)`                                   |
 | `REWIND`          | `player.seekBy(repeat ? -30 : -10)`                                 |
 | `BACK`            | four-rung ladder via `remote/backPolicy.decideBackRung`: row-snap a panned shelf → close the TOPMOST open `BackLayer` (quick-connect, rating modal, generic ui focus-trap, quality picker — quality close restores the pre-open focus) → history-back (on `route.name === 'player'` this means `closePlayer()` + `router.back()`) → at the app root, `tizen.application.getCurrentApplication().exit()` (never a blind `history.back()` on an empty stack). A history-back is observed by route key (`name` + `fullPath ?? path`): if the immediately following BACK press still sees the SAME key, the walk was inert and the ladder escalates to `exit-app` — a dead-end button is answered, not repeated. Any route movement, or any press that took a different rung, disarms the escalation (the observation is consumed once, and only pairs adjacent presses) |

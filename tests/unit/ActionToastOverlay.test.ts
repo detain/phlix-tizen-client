@@ -26,7 +26,7 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia';
 import { installRemoteManager } from '@/remote/RemoteManager';
 const remoteManager = installRemoteManager();
 import KeyMapping from '@/remote/KeyMapping';
-import { lastYellowWasLive } from '@/tizenBridge';
+import { lastTransportWasLive, lastYellowWasLive } from '@/tizenBridge';
 import ActionToastOverlay from '@/components/ActionToastOverlay.vue';
 import {
   useActionToastStore,
@@ -64,6 +64,10 @@ afterEach(() => {
   // Drop any caption still showing so its timer can't leak into the next test
   // (unmount's dismiss only covers what THIS test's wrapper rendered).
   useActionToastStore().dismiss();
+  // S-tizen-023: these tests drive the bridge's published verdicts directly
+  // (the way the bridge would on the same emit) — reset both gates to down.
+  lastTransportWasLive.value = false;
+  lastYellowWasLive.value = false;
   document.body.innerHTML = '';
 });
 
@@ -132,6 +136,9 @@ describe('useActionToastStore (S516 AD-13)', () => {
 
 describe('ActionToastOverlay (S516 AD-13)', () => {
   it('a PLAY_PAUSE remote action captions through the live bus + KeyMapping display name', async () => {
+    // S-tizen-023: PLAY_PAUSE is a player-state key — the bridge's route gate
+    // must have published this press live for it to echo.
+    lastTransportWasLive.value = true;
     const wrapper = mountOverlay(pinia);
     remoteManager.emit('action', { key: 'PLAY_PAUSE' });
     await wrapper.vm.$nextTick();
@@ -140,6 +147,7 @@ describe('ActionToastOverlay (S516 AD-13)', () => {
   });
 
   it('AC1 — real document keydown through the RemoteManager seam shows the action caption', async () => {
+    lastTransportWasLive.value = true; // S-tizen-023 live verdict (see above)
     const wrapper = mountOverlay(pinia);
     // 10252 = the S509 dedicated Play/Pause toggle.
     legacyKeyDown(10252);
@@ -149,6 +157,7 @@ describe('ActionToastOverlay (S516 AD-13)', () => {
   });
 
   it('AC1 — the NEXT remote key dismisses the current caption (key-activatable, single slot)', async () => {
+    lastTransportWasLive.value = true; // S-tizen-023: PAUSE is a gated key
     const wrapper = mountOverlay(pinia);
     remoteManager.emit('action', { key: 'PAUSE' });
     await wrapper.vm.$nextTick();
@@ -161,6 +170,7 @@ describe('ActionToastOverlay (S516 AD-13)', () => {
   });
 
   it('AC3 — held-key repeat refreshes the ONE caption, never stacks', async () => {
+    lastTransportWasLive.value = true; // S-tizen-023: FAST_FORWARD is a gated key
     const wrapper = mountOverlay(pinia);
     remoteManager.emit('action', { key: 'FAST_FORWARD' });
     remoteManager.emit('action', { key: 'FAST_FORWARD', repeat: true });
@@ -180,6 +190,7 @@ describe('ActionToastOverlay (S516 AD-13)', () => {
     expect(wrapper.text()).toBe('');
     expect(useActionToastStore().caption).toBeNull();
     // The caption layer stays alive: the next real action still echoes.
+    lastTransportWasLive.value = true; // S-tizen-023 live verdict for PLAY
     remoteManager.emit('action', { key: 'PLAY' });
     await wrapper.vm.$nextTick();
     expect(wrapper.text()).toBe('Play');
@@ -216,6 +227,7 @@ describe('ActionToastOverlay (S516 AD-13)', () => {
     // The display rows survive as vocabulary (not an echo promise):
     expect(KeyMapping.getDisplayName('CHANNEL_UP')).toBe('Channel Up');
     // And real actions still caption through the same set check:
+    lastTransportWasLive.value = true; // S-tizen-023 live verdict for STOP
     remoteManager.emit('action', { key: 'STOP' });
     await wrapper.vm.$nextTick();
     expect(wrapper.text()).toBe('Stop');
@@ -223,6 +235,7 @@ describe('ActionToastOverlay (S516 AD-13)', () => {
   });
 
   it('AC2 — showing a caption never steals focus and the root is inert chrome', async () => {
+    lastTransportWasLive.value = true; // S-tizen-023: STOP is a gated key
     const wrapper = mountOverlay(pinia);
     remoteManager.emit('action', { key: 'STOP' });
     await wrapper.vm.$nextTick();
@@ -273,6 +286,7 @@ describe('ActionToastOverlay (S516 AD-13)', () => {
 
   it('self-clears after the auto window while mounted', async () => {
     vi.useFakeTimers();
+    lastTransportWasLive.value = true; // S-tizen-023: PLAY is a gated key
     const wrapper = mountOverlay(pinia);
     remoteManager.emit('action', { key: 'PLAY' });
     await wrapper.vm.$nextTick();
@@ -316,12 +330,51 @@ describe('ActionToastOverlay (S516 AD-13)', () => {
     wrapper.unmount();
   });
 
-  it('M5: the gate is YELLOW-only — other actions caption regardless of the ref', async () => {
+  it('M5: the YELLOW gate is its own — ungated keys caption regardless of the refs', async () => {
+    // S-tizen-023 narrowed this law: PLAY is now a ROUTE-gated key (its own
+    // pin below), so the "regardless" arm rides on HOME — a navigator the
+    // bridge answers everywhere and never gates.
     lastYellowWasLive.value = false;
+    lastTransportWasLive.value = false;
     const wrapper = mountOverlay(pinia);
-    remoteManager.emit('action', { key: 'PLAY' });
+    remoteManager.emit('action', { key: 'HOME' });
     await wrapper.vm.$nextTick();
-    expect(wrapper.text()).toBe('Play');
+    expect(wrapper.text()).toBe('Home');
+    wrapper.unmount();
+  });
+
+  // S-tizen-023 (finding tizen-031) — YELLOW's live-gate model extended to
+  // every player-state key: a press the bridge swallowed off the player route
+  // publishes lastTransportWasLive=false BEFORE this overlay reads it (the
+  // same boot-order law as M5), so the caption layer stays silent for a
+  // surface that is not on screen.
+  it('S-tizen-023: a swallowed transport press captions NOTHING (route gate, M5 model)', async () => {
+    lastTransportWasLive.value = false;
+    const wrapper = mountOverlay(pinia);
+    for (const key of ['PLAY', 'PAUSE', 'MUTE', 'VOLUME_UP', 'VOLUME_DOWN', 'STOP'] as const) {
+      remoteManager.emit('action', { key });
+      await wrapper.vm.$nextTick();
+      expect(useActionToastStore().caption, key).toBeNull();
+    }
+    expect(wrapper.text()).toBe('');
+    wrapper.unmount();
+  });
+
+  it('S-tizen-023: a live transport press captions its display name like any real action', async () => {
+    lastTransportWasLive.value = true;
+    const wrapper = mountOverlay(pinia);
+    remoteManager.emit('action', { key: 'MUTE' });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).toBe(KeyMapping.getDisplayName('MUTE'));
+    wrapper.unmount();
+  });
+
+  it('S-tizen-023: the transport gate does not touch the navigator keys', async () => {
+    lastTransportWasLive.value = false;
+    const wrapper = mountOverlay(pinia);
+    remoteManager.emit('action', { key: 'BACK' });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).toBe('Back');
     wrapper.unmount();
   });
 });

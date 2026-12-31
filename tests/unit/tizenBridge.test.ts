@@ -9,6 +9,8 @@ import {
   readPhlixAppContext,
   qualityMenuActive,
   lastYellowWasLive,
+  lastTransportWasLive,
+  PLAYER_ROUTE_ONLY_ACTIONS,
   defaultExitApplication,
   createFocusTrapLayer,
   FOCUS_TRAP_SELECTOR,
@@ -143,6 +145,7 @@ describe('wireTizenBridge', () => {
   beforeEach(() => {
     remote = makeRemote();
     qualityMenuActive.value = false;
+    lastTransportWasLive.value = false;
   });
 
   it('returns a no-op when the remote is missing', () => {
@@ -155,7 +158,7 @@ describe('wireTizenBridge', () => {
 
   it('PLAY toggles play when paused', () => {
     const player = makePlayer(false);
-    wireTizenBridge(remote, player, makeRouter(), browseRoute);
+    wireTizenBridge(remote, player, makeRouter(), playerRoute);
     remote.fire({ key: 'PLAY' });
     expect(player.play).toHaveBeenCalledTimes(1);
     expect(player.pause).not.toHaveBeenCalled();
@@ -163,7 +166,7 @@ describe('wireTizenBridge', () => {
 
   it('PLAY toggles pause when playing', () => {
     const player = makePlayer(true);
-    wireTizenBridge(remote, player, makeRouter(), browseRoute);
+    wireTizenBridge(remote, player, makeRouter(), playerRoute);
     remote.fire({ key: 'PLAY' });
     expect(player.pause).toHaveBeenCalledTimes(1);
     expect(player.play).not.toHaveBeenCalled();
@@ -171,34 +174,38 @@ describe('wireTizenBridge', () => {
 
   it('PLAY_PAUSE toggles like PLAY', () => {
     const player = makePlayer(false);
-    wireTizenBridge(remote, player, makeRouter(), browseRoute);
+    wireTizenBridge(remote, player, makeRouter(), playerRoute);
     remote.fire({ key: 'PLAY_PAUSE' });
     expect(player.play).toHaveBeenCalledTimes(1);
   });
 
   it('PAUSE pauses the player', () => {
     const player = makePlayer(true);
-    wireTizenBridge(remote, player, makeRouter(), browseRoute);
+    wireTizenBridge(remote, player, makeRouter(), playerRoute);
     remote.fire({ key: 'PAUSE' });
     expect(player.pause).toHaveBeenCalledTimes(1);
   });
 
-  it('STOP closes the player', () => {
+  it('STOP off the player route is inert — no invisible teardown, no navigation (S-tizen-023)', () => {
     const player = makePlayer(true);
     const router = makeRouter();
     wireTizenBridge(remote, player, router, browseRoute);
     remote.fire({ key: 'STOP' });
-    expect(player.closePlayer).toHaveBeenCalledTimes(1);
-    // M-TIZEN-02/33: off the player route, STOP stays a pure player
-    // teardown — the viewer was never on it, so there is nothing to back out of.
+    // S-tizen-023 (finding tizen-031): the old off-route arm stayed a "pure
+    // player teardown" — but tearing down a store the viewer cannot see IS the
+    // invisible state mutation the finding named. The gate drops the whole
+    // press, so neither closePlayer nor back fires.
+    expect(player.closePlayer).not.toHaveBeenCalled();
     expect(router.back).not.toHaveBeenCalled();
+    expect(lastTransportWasLive.value).toBe(false);
   });
 
   it('STOP on the player route closes the player AND backs out of it (M-TIZEN-02/33)', () => {
     // Mutation tooth: reverting to the bare `player.closePlayer()` leaves the
     // viewer parked on the blanked player route — this pin goes red exactly
-    // when the navigation half disappears (and the sibling above goes red if
-    // the back ever becomes unconditional).
+    // when the navigation half disappears. Since S-tizen-023 the sibling above
+    // is the route-gate pin: the unconditional back is lawful only because the
+    // gate makes this case reachable from the player route alone.
     const player = makePlayer(true);
     const router = makeRouter();
     wireTizenBridge(remote, player, router, playerRoute);
@@ -209,7 +216,7 @@ describe('wireTizenBridge', () => {
 
   it('FAST_FORWARD seeks +10 on tap and +30 when held', () => {
     const player = makePlayer(true);
-    wireTizenBridge(remote, player, makeRouter(), browseRoute);
+    wireTizenBridge(remote, player, makeRouter(), playerRoute);
     remote.fire({ key: 'FAST_FORWARD' });
     expect(player.seekBy).toHaveBeenNthCalledWith(1, 10);
     remote.fire({ key: 'FAST_FORWARD', repeat: true });
@@ -218,7 +225,7 @@ describe('wireTizenBridge', () => {
 
   it('REWIND seeks -10 on tap and -30 when held', () => {
     const player = makePlayer(true);
-    wireTizenBridge(remote, player, makeRouter(), browseRoute);
+    wireTizenBridge(remote, player, makeRouter(), playerRoute);
     remote.fire({ key: 'REWIND' });
     expect(player.seekBy).toHaveBeenNthCalledWith(1, -10);
     remote.fire({ key: 'REWIND', repeat: true });
@@ -231,7 +238,7 @@ describe('wireTizenBridge', () => {
   // RemoteManager.test.ts / KeyMapping.test.ts.
   it('NEXT advances the queue through the store seam, resolver reading stream_url', () => {
     const player = makePlayer(true);
-    wireTizenBridge(remote, player, makeRouter(), browseRoute);
+    wireTizenBridge(remote, player, makeRouter(), playerRoute);
     remote.fire({ key: 'NEXT' });
     expect(player.next).toHaveBeenCalledTimes(1);
     // BARE next() would write an EMPTY streamUrl (setCurrent assigns whenever
@@ -245,7 +252,7 @@ describe('wireTizenBridge', () => {
 
   it('VOLUME_UP/VOLUME_DOWN step ±0.05 (the vendored ArrowUp/Down idiom) via setVolume', () => {
     const player = makePlayer(true);
-    wireTizenBridge(remote, player, makeRouter(), browseRoute);
+    wireTizenBridge(remote, player, makeRouter(), playerRoute);
     remote.fire({ key: 'VOLUME_UP' });
     expect(player.setVolume).toHaveBeenNthCalledWith(1, 0.55);
     remote.fire({ key: 'VOLUME_DOWN' });
@@ -259,9 +266,97 @@ describe('wireTizenBridge', () => {
 
   it('MUTE toggles through the store seam (parent: swallowed + toast, no effect)', () => {
     const player = makePlayer(true);
-    wireTizenBridge(remote, player, makeRouter(), browseRoute);
+    wireTizenBridge(remote, player, makeRouter(), playerRoute);
     remote.fire({ key: 'MUTE' });
     expect(player.toggleMute).toHaveBeenCalledTimes(1);
+  });
+
+  // S-tizen-023 (finding tizen-031) — the route gate itself: YELLOW's live-gate
+  // model extended to every player-state key. Off the player route a press
+  // neither mutates the invisible store nor publishes itself live, so the
+  // caption layer stays silent for it.
+  it('S-tizen-023: every PLAYER_ROUTE_ONLY action is inert off the player route', () => {
+    const player = makePlayer(true);
+    const router = makeRouter();
+    wireTizenBridge(remote, player, router, browseRoute);
+    for (const key of PLAYER_ROUTE_ONLY_ACTIONS) {
+      remote.fire({ key });
+    }
+    expect(player.play).not.toHaveBeenCalled();
+    expect(player.pause).not.toHaveBeenCalled();
+    expect(player.closePlayer).not.toHaveBeenCalled();
+    expect(player.seekBy).not.toHaveBeenCalled();
+    expect(player.next).not.toHaveBeenCalled();
+    expect(player.setVolume).not.toHaveBeenCalled();
+    expect(player.toggleMute).not.toHaveBeenCalled();
+    expect(router.back).not.toHaveBeenCalled();
+    expect(lastTransportWasLive.value).toBe(false);
+  });
+
+  it('S-tizen-023: an on-route press acts AND publishes its verdict live', () => {
+    const player = makePlayer(true);
+    wireTizenBridge(remote, player, makeRouter(), playerRoute);
+    remote.fire({ key: 'MUTE' });
+    expect(player.toggleMute).toHaveBeenCalledTimes(1);
+    expect(lastTransportWasLive.value).toBe(true);
+    remote.fire({ key: 'VOLUME_UP' });
+    expect(player.setVolume).toHaveBeenCalledTimes(1);
+    expect(lastTransportWasLive.value).toBe(true);
+  });
+
+  it('S-tizen-023: MUTE no longer persists invisibly off-route — the stale live verdict is republished down', () => {
+    // The persist-invisibly tooth: an on-route MUTE publishes live; the NEXT
+    // off-route press must republish false BEFORE the caption layer reads it
+    // (boot-order law), or the home screen echoes a mute that never happened.
+    let route: BridgeRoute = playerRoute();
+    const player = makePlayer(true);
+    wireTizenBridge(remote, player, makeRouter(), () => route);
+    remote.fire({ key: 'MUTE' });
+    expect(lastTransportWasLive.value).toBe(true);
+    route = browseRoute();
+    remote.fire({ key: 'MUTE' });
+    expect(lastTransportWasLive.value).toBe(false);
+    // Only the on-route press reached the store seam — the off-route one did
+    // not flip a mute the viewer cannot see or undo.
+    expect(player.toggleMute).toHaveBeenCalledTimes(1);
+  });
+
+  it('S-tizen-023: the navigator keys stay ungated — BACK/HOME answer off-route', () => {
+    const player = makePlayer(false);
+    const router = makeRouter();
+    wireTizenBridge(remote, player, router, browseRoute);
+    remote.fire({ key: 'HOME' });
+    expect(router.push).toHaveBeenCalledWith('/app');
+    remote.fire({ key: 'BACK' });
+    expect(router.back).toHaveBeenCalledTimes(1);
+    // Navigation is not a player-state act: the transport verdict stays down.
+    expect(lastTransportWasLive.value).toBe(false);
+  });
+
+  it('S-tizen-023: PLAYER_ROUTE_ONLY_ACTIONS is exactly the state-mutating half of the bridged set', () => {
+    // Census the other way: every gated name is a bridged member, and the ONLY
+    // bridged names outside the gate are the two navigators plus YELLOW (whose
+    // route+menu gate is its own). Grow the switch with a new store-mutating
+    // case and forget this set, and the ungated-list pin below goes red.
+    expect([...PLAYER_ROUTE_ONLY_ACTIONS].sort()).toEqual(
+      [
+        'FAST_FORWARD',
+        'MUTE',
+        'NEXT',
+        'PAUSE',
+        'PLAY',
+        'PLAY_PAUSE',
+        'REWIND',
+        'STOP',
+        'VOLUME_DOWN',
+        'VOLUME_UP'
+      ].sort()
+    );
+    for (const name of PLAYER_ROUTE_ONLY_ACTIONS) {
+      expect(BRIDGED_ACTION_NAMES as readonly string[]).toContain(name);
+    }
+    const ungated = BRIDGED_ACTION_NAMES.filter((name) => !PLAYER_ROUTE_ONLY_ACTIONS.has(name));
+    expect([...ungated].sort()).toEqual(['BACK', 'HOME', 'YELLOW']);
   });
 
   it('RETIRED actions stay inert on the bridge (no half-wired ghosts)', () => {

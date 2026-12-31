@@ -116,8 +116,23 @@ vi.mock('@/tizenBridge', () => ({
   },
   // Review M5 — the real ActionToastOverlay module still loads in this graph
   // and imports the YELLOW echo gate; a plain ref stand-in keeps the mock
-  // surface complete (nothing in boot tests toggles it).
-  lastYellowWasLive: { value: false }
+  // surface complete (nothing in boot tests toggles it). S-tizen-023 (finding
+  // tizen-031) adds the transport siblings: the overlay now also imports the
+  // player-route live-gate ref and the gated-action set.
+  lastYellowWasLive: { value: false },
+  lastTransportWasLive: { value: false },
+  PLAYER_ROUTE_ONLY_ACTIONS: new Set([
+    'PLAY',
+    'PLAY_PAUSE',
+    'PAUSE',
+    'STOP',
+    'FAST_FORWARD',
+    'REWIND',
+    'NEXT',
+    'VOLUME_UP',
+    'VOLUME_DOWN',
+    'MUTE'
+  ])
 }));
 
 // S522 AD-20 — boot installs the gamepad→key bridge once; mock it so the boot

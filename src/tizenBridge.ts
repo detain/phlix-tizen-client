@@ -182,6 +182,22 @@ export const qualityMenuActive: Ref<boolean> = ref(false);
  */
 export const lastYellowWasLive: Ref<boolean> = ref(false);
 
+/**
+ * S-tizen-023 (finding tizen-031) — the toast-echo gate for the transport /
+ * volume / mute keys, YELLOW's live-gate model extended to the rest of the
+ * player-state vocabulary: `true` iff the LAST press of a
+ * `PLAYER_ROUTE_ONLY_ACTIONS` member actually reached the player (the route
+ * was `player`). Off that route the player store is not on screen, so a press
+ * neither acts (the bridge drops it before the switch) nor may echo — before
+ * this gate, pressing MUTE on the home screen flipped a mute the viewer could
+ * neither see nor undo, and every such press captioned a surface that was not
+ * there. Written only by the bridge's gate, read only by the caption layer —
+ * the same boot-order law as `lastYellowWasLive` holds: the bridge listener
+ * is registered before the overlay mounts (main.ts), so on the same emit the
+ * overlay always reads THIS press's verdict, never a stale one.
+ */
+export const lastTransportWasLive: Ref<boolean> = ref(false);
+
 /** CSS selector for the QualityMenu's Select trigger inside the player chrome. */
 const QUALITY_TRIGGER_SELECTOR = '.quality-menu .phlix-select__trigger';
 
@@ -252,6 +268,30 @@ export type NonBridgedActionName = (typeof NON_BRIDGED_ACTION_NAMES)[number];
 
 const BRIDGED_ACTION_SET: ReadonlySet<ActionName> = new Set<ActionName>(BRIDGED_ACTION_NAMES);
 const NON_BRIDGED_ACTION_SET: ReadonlySet<ActionName> = new Set<ActionName>(NON_BRIDGED_ACTION_NAMES);
+
+/**
+ * S-tizen-023 (finding tizen-031) — the subset of the bridge's vocabulary
+ * that acts ONLY on the player route: every bridged name that mutates player
+ * state. BACK and HOME navigate and therefore answer everywhere; YELLOW owns
+ * its own route+menu live-gate. The rest act on a store the viewer cannot see
+ * off the `player` route, so the bridge gate in `wireTizenBridge` drops them
+ * there (and publishes the verdict for the caption layer via
+ * `lastTransportWasLive`). A pinned subset of BRIDGED_ACTION_NAMES — growing
+ * the switch with a new state-mutating case means growing this set, which the
+ * census pin in `tizenBridge.test.ts` checks both ways.
+ */
+export const PLAYER_ROUTE_ONLY_ACTIONS: ReadonlySet<ActionName> = new Set<ActionName>([
+  'PLAY',
+  'PLAY_PAUSE',
+  'PAUSE',
+  'STOP',
+  'FAST_FORWARD',
+  'REWIND',
+  'NEXT',
+  'VOLUME_UP',
+  'VOLUME_DOWN',
+  'MUTE'
+] satisfies readonly BridgedActionName[]);
 
 /**
  * S-tizen-004 (finding tizen-004): narrow an incoming bus action to the
@@ -681,6 +721,17 @@ export function wireTizenBridge(
     if (NON_BRIDGED_ACTION_SET.has(action.key)) return;
     const bridged = asBridgedAction(action.key);
     if (bridged === null) return;
+    // S-tizen-023 (finding tizen-031) — the player-route live-gate, YELLOW's
+    // model extended to every state-mutating key: off the player route the
+    // transport/volume/mute press neither acts nor echoes. The verdict is
+    // published for the caption layer BEFORE the drop, so the overlay (which
+    // runs after this listener on the same emit) stays silent for exactly the
+    // presses this gate swallowed.
+    if (PLAYER_ROUTE_ONLY_ACTIONS.has(bridged)) {
+      const live = getRoute().name === 'player';
+      lastTransportWasLive.value = live;
+      if (!live) return;
+    }
     switch (bridged) {
       case 'PLAY':
       case 'PLAY_PAUSE':
@@ -697,15 +748,16 @@ export function wireTizenBridge(
         // M-TIZEN-02/M-TIZEN-33 (review tizen__gameux / tizen__crossfe): STOP
         // that only tears the player down leaves the viewer standing on a
         // blanked player route — a dead screen with no visible way onward.
-        // TV law: STOP leaves the player, so when the player route is the
-        // current one, STOP follows its own close with the ladder's
-        // history-back rung (same `closePlayer(); router.back()` shape BACK
-        // uses at `getRoute().name === 'player'`). Off the player route,
-        // STOP stays what it always was: a player teardown, no navigation.
+        // TV law: STOP leaves the player, so its close is always followed by
+        // the ladder's history-back rung (same `closePlayer(); router.back()`
+        // shape BACK uses at `getRoute().name === 'player'`). Since S-tizen-023
+        // (finding tizen-031) the player-route gate above is the ONE route
+        // arbiter: this case is reachable only from the player route, so the
+        // old off-route "pure teardown, no navigation" arm is gone — a store
+        // mutation the viewer cannot see is exactly the invisible state change
+        // the finding named.
         player.closePlayer();
-        if (getRoute().name === 'player') {
-          router.back();
-        }
+        router.back();
         break;
       case 'FAST_FORWARD':
         // M-TIZEN-09: the bare (non-repeat) press is now REACHABLE — FF/REW
