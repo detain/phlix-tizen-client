@@ -138,8 +138,11 @@ app's `localStorage` at runtime.
 ## Configuration
 
 **TV-era motion posture.** The sealed `@phlix/ui` stylesheet ships
-52 backdrop-blur layers tuned for desktop compositors; on a TV webview they cost
-dropped frames during D-pad shelf scrolls. The client therefore boots in a
+21 backdrop-blur layers (re-counted 2026-12-31 at the #v1.1.2 pin: `grep -o
+'backdrop-filter:blur'` on the shipped entry CSS `package/assets/index-*.css`;
+the original "52" was the v0.x-era census) tuned for desktop compositors; on
+a TV webview they cost dropped frames during D-pad shelf scrolls. The client
+therefore boots in a
 **lite** posture — a host stylesheet (`src/styles/tv-motion.css`) neutralizes
 all backdrop blur under a body class, while gradients and the nocturne
 atmosphere stay. Opt a device back into full blur by setting

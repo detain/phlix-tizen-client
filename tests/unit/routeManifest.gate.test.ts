@@ -11,7 +11,7 @@
  * gate existed).
  *
  * Why VENDORING and not the pinned dependency: package.json pins
- * `@phlix/contracts` at #v0.5.8. Vendoring is NOT an access limitation —
+ * `@phlix/contracts` at #v0.5.9. Vendoring is NOT an access limitation —
  * the package `exports` map ships the JSON subpaths
  * (`./dist/server-route-manifest.json`, `./dist/error-codes.json`,
  * `./dist/mcp-scopes.json`); the earlier claim here that the map "blocks
@@ -170,6 +170,12 @@
  * The installed-copy arm below pins BOTH sides of the divergence and reddens
  * the commit that moves either. Provenance/total/length/md5/unique pins
  * rotated from the measured red; 0 behavior.
+ * S-tizen-036 (tizen-065 [Low], 2026-12-31): the LEAD pin cite named #v0.5.8
+ * while package.json has pinned #v0.5.9 since the CI-sweep-1208 leg above —
+ * advanced to #v0.5.9, the pin package.json actually holds. The fixture stays
+ * the #v0.5.10-era vendor bytes (S-ctr-019 leg above); the installed-copy arm
+ * keeps pinning both sides of that skew. The dated #v0.5.8 legs above stand
+ * verbatim as the record. Comment-only, 0 behavior.
  *
  * MATCHING IS EXACT, NEVER SUBSTRING: `{param}` segments are compared as
  * whole path segments (both server `{id}` and client `${...}` canonicalise to

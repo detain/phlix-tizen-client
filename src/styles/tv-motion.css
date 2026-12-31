@@ -4,10 +4,13 @@
  * Imported in src/main.ts AFTER the vendor stylesheets (the tv-typography
  * import-order idiom) and keyed on body .tv-motion-lite — the class is decided
  * by src/tvMotion.ts (TV-era default: ON; `phlix.tvMotion='full'` opts back
- * into blur). The blanket selector is deliberate: the 52 backdrop rules live
- * inside the SEALED @phlix/ui bundle (frozen pin — we cannot edit, enumerate,
- * or re-forge their selectors), and a host layer that shadows every future
- * backdrop rule without a re-pin chase is exactly what "the CSS side deserves
+ * into blur). The blanket selector is deliberate: the 21 backdrop-blur rules
+ * live inside the SEALED @phlix/ui bundle (frozen pin — we cannot edit,
+ * enumerate, or re-forge their selectors; 21 re-counted 2026-12-31 at the
+ * #v1.1.2 pin by `grep -o 'backdrop-filter:blur'` on the shipped entry CSS
+ * `package/assets/index-*.css` — the earlier "52" was the v0.x-era census),
+ * and a host layer that shadows every future backdrop rule without a re-pin
+ * chase is exactly what "the CSS side deserves
  * the TIZEN_HLS_CONFIG pass" means. !important is the seal tax; the cost is
  * only ever paid when the gate class is present.
  *

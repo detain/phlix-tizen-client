@@ -2,13 +2,16 @@
  * tvMotion — the TV-era GPU posture for the vendored ui's backdrop layer.
  *
  * WHY (M-TIZEN-35 / review tizen__gameux m6): the sealed index bundle carries
- * 52 `backdrop-filter` declarations (glass shelves, halos, cards) written for
- * desktop compositors; on a Tizen webview they re-rasterize the blurred region
+ * 21 `backdrop-filter: blur()` declarations (glass shelves, halos, cards —
+ * re-counted 2026-12-31 at the #v1.1.2 pin by `grep -o 'backdrop-filter:blur'`
+ * on the shipped entry CSS `package/assets/index-*.css`; the original "52" was
+ * the v0.x-era census) written for desktop compositors; on a Tizen webview
+ * they re-rasterize the blurred region
  * on EVERY repaint — the dropped frames during D-pad shelf scrolls the review
  * named. The ui gates its HEAVIEST backdrop on a `prefs.atmosphere` setting,
  * but that gate covers one layer (AppLayout/AppBackdrop), the preference is
  * server-backed, and at this pin the store shape the host can reach
- * (`useSettingsPrefs`) does not carry atmosphere at all. The 51 other rules —
+ * (`useSettingsPrefs`) does not carry atmosphere at all. The 20 other rules —
  * and the CSS side generally — never got the same tuning pass the HLS profile
  * got (TIZEN_HLS_CONFIG is the in-repo precedent for "ship TV-era defaults").
  *
