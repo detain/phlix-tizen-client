@@ -819,6 +819,72 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       const doc = readFileSync(join(PKG_DIR, '..', 'docs', 'runtime-floor.md'), 'utf8');
       expect(doc).toContain('| `color-mix()` | Chrome **111** | 75 (20 probes + 55 sites) |');
     });
+
+    /* ------------------------------------------------------------------
+     * S-tizen-035 (finding phlix-tizen-049 [Low]) — the SHELL-CARRIER leg.
+     * Every census above scans package/assets/; the splash CSS does not live
+     * there — it is the inline <style> of the compiled package/index.html,
+     * minified by vite's html-proxy CSS leg. That leg ran lightningcss with
+     * UNSCOPED targets, so the minifier folded the C3 floor pairing written
+     * in index.html (`inset: 0` + the four top/right/bottom/left longhands —
+     * the shorthand is Chrome 87, the repo floor is 85, docs/runtime-floor.md)
+     * down to `inset:0` ALONE: the shipped shell carried only the above-floor
+     * form, so on 85/86 engines the splash shrink-wraps at its static
+     * position instead of covering the viewport — the exact defect the
+     * source comment swears against. The cure is build config (vite.config.ts
+     * re-minifies the shell <style> with floor targets); THIS is the
+     * tripwire, written from a MEASURED RED on the pre-cure committed
+     * package/index.html. If a future build leg re-scopes shell
+     * minification away from the floor, this reddens first.
+     * ---------------------------------------------------------------- */
+    it('keeps the Chrome-87 inset longhands in the shipped shell <style> (S-tizen-035)', () => {
+      // The REAL <style> element only: the head CSP comment mentions
+      // "<style> block" as prose, so HTML comments are stripped before
+      // matching — a naive regex would start inside the comment.
+      const stripComments = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '');
+
+      // Source carrier: the pairing law itself — shorthand AND all four
+      // longhands, value 0 (a source-side removal is a red, not a silent
+      // license for the minifier to fold the other half).
+      const srcHtml = readFileSync(join(PKG_DIR, '..', 'index.html'), 'utf8');
+      const srcStyle = /<style[^>]*>([\s\S]*?)<\/style>/.exec(stripComments(srcHtml));
+      expect(srcStyle, 'the source shell carries its inline <style> block').not.toBeNull();
+      const srcSplash = /#phlix-splash\s*\{([^}]*)\}/.exec(srcStyle![1]);
+      expect(srcSplash, 'the source declares the base splash rule').not.toBeNull();
+      expect(srcSplash![1], 'source keeps the `inset` shorthand').toMatch(/inset:\s*0/);
+      for (const side of ['top', 'right', 'bottom', 'left']) {
+        expect(
+          new RegExp(`${side}:\\s*0`).test(srcSplash![1]),
+          `source keeps the ${side}: 0 longhand`
+        ).toBe(true);
+      }
+
+      // Compiled carrier: the longhands must SURVIVE minification — this is
+      // the arm that measured red pre-cure (the folded shell kept only
+      // `inset:0`). Each side is pinned as a whole declaration in the
+      // minified rule body; value equality (0) is what makes the pair
+      // cascade-safe, so any other value here is a visual change, not a
+      // fold. `inset:0` itself is NOT pinned in the built form: a
+      // floor-scoped minifier legitimately drops it as the redundant half.
+      const builtHtml = readFileSync(join(PKG_DIR, 'index.html'), 'utf8');
+      const builtStyle = /<style>([\s\S]*?)<\/style>/.exec(stripComments(builtHtml));
+      expect(builtStyle, 'the compiled shell carries its inline <style> block').not.toBeNull();
+      const builtSplash = /(?:^|})#phlix-splash\{([^}]*)\}/.exec(builtStyle![1]);
+      expect(
+        builtSplash,
+        'the base #phlix-splash rule survives into the shipped shell'
+      ).not.toBeNull();
+      const body = builtSplash![1];
+      // The four sides are load-bearing only because the element is fixed —
+      // the finding's failure mode is "fixed auto-inset element shrink-wraps".
+      expect(body, 'the shipped splash rule stays position:fixed').toContain('position:fixed');
+      for (const side of ['top', 'right', 'bottom', 'left']) {
+        expect(
+          new RegExp(`(?:^|;)${side}:0(?:;|$)`).test(body),
+          `${side}:0 longhand present in the shipped shell (inset is Chrome 87, floor is 85)`
+        ).toBe(true);
+      }
+    });
   });
 
   /* ------------------------------------------------------------------------
