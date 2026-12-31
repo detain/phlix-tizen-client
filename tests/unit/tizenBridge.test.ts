@@ -1442,3 +1442,70 @@ describe('readPhlixAppContext (S-tizen-62 / phlix-tizen-093 — the ONE typed ch
     expect(body.match(readSite) ?? []).toHaveLength(2);
   });
 });
+
+// ── S-tizen-017 (findings phlix-tizen-022/051/052) — cast-free bridge seams ──
+
+describe('S-tizen-017 — structural casts removed from the bridge', () => {
+  const bridge = readFileSync(resolve(__dirname, '../../src/tizenBridge.ts'), 'utf8');
+
+  it('tizenBridge.ts carries ZERO double-hop casts', () => {
+    expect(bridge.match(/ as unknown as /g) ?? []).toEqual([]);
+  });
+
+  it('the remote + player seams are Pick<> slices of the REAL types', () => {
+    // A Pick<> is re-checked against its source at every `npm run typecheck`,
+    // so upstream rename/signature drift reddens the gate instead of failing
+    // at runtime — the defect the standalone wish-shapes carried.
+    expect(bridge).toMatch(/BridgeRemote extends Pick<RemoteManager, 'on'>/);
+    expect(bridge).toMatch(/export type BridgePlayer = Pick<\s*PhlixPlayerStore,/);
+    // And the installTizenBridge hand-offs are plain assignments now.
+    expect(bridge).toContain('const player = usePlayerStore(pinia);');
+    expect(bridge).toMatch(/\n\s*remoteManager,\n/);
+  });
+
+  it('the activeElement reads narrow via instanceof, never via a cast', () => {
+    expect(bridge).toMatch(/focus instanceof Element \? findScrolledRow\(focus\)/);
+    expect(bridge).toMatch(/if \(!\(row instanceof HTMLElement\)\) return;/);
+    expect(bridge).toMatch(/opener instanceof HTMLElement && opener\.isConnected/);
+  });
+
+  it('the DEFAULT row-snap probe + executor run end-to-end on a real panned shelf', () => {
+    // The greps above prove the shape; this proves the BEHAVIOR survived the
+    // surgery: with no injected findRow/snapRow, a BACK press on a focused
+    // node inside a horizontally-panned shelf still snaps it home and focuses
+    // its first item (jsdom never scrolls for real — the geometry is defined).
+    const shelf = document.createElement('div');
+    Object.defineProperty(shelf, 'scrollWidth', { value: 3200, configurable: true });
+    Object.defineProperty(shelf, 'clientWidth', { value: 1000, configurable: true });
+    let panned = 480;
+    Object.defineProperty(shelf, 'scrollLeft', {
+      get: () => panned,
+      set: (v: number) => { panned = v; },
+      configurable: true,
+    });
+    const first = document.createElement('button');
+    const current = document.createElement('button');
+    shelf.append(first, current);
+    document.body.append(shelf);
+    current.focus();
+    expect(document.activeElement).toBe(current);
+
+    const remote = makeRemote();
+    const unwire = wireTizenBridge(
+      remote,
+      makePlayer(),
+      makeRouter(),
+      () => ({ name: 'browse', path: '/app' }),
+      makeQuality({ active: false }),
+      {} // NO findRow/snapRow seams — the production defaults must fire.
+    );
+    try {
+      remote.fire({ key: 'BACK' });
+      expect(panned).toBe(0);
+      expect(document.activeElement).toBe(first);
+    } finally {
+      unwire();
+      shelf.remove();
+    }
+  });
+});

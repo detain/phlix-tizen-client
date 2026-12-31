@@ -1880,3 +1880,21 @@ describe('dormant-store adjudication (phlix-tizen-016)', () => {
     expect(dispatch).toContain('consumePendingPlayMedia');
   });
 });
+
+// ── S-tizen-017 (findings phlix-tizen-051/052) — shared typed-env probes ────
+
+describe('S-tizen-017 — the store reads the ONE shared env helper', () => {
+  const source = readFileSync(join(resolve(__dirname, '..', '..', 'src'), 'stores', 'useSyncPlayStore.ts'), 'utf8');
+
+  it('the store carries ZERO double-hop casts', () => {
+    expect(source.match(/ as unknown as /g) ?? []).toEqual([]);
+  });
+
+  it('both resolvers delegate to the shared probes (no local typeof+cast fork)', () => {
+    expect(source).toContain("from '../envProbes'");
+    expect(source).toContain('return probeVisibilityDocument();');
+    expect(source).toContain('return probeOnlineWindow();');
+    expect(source).not.toMatch(/typeof document !== 'undefined'\s*\?\s*\(document/);
+    expect(source).not.toMatch(/typeof window !== 'undefined' \? \(window/);
+  });
+});

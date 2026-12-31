@@ -30,6 +30,8 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   openHubRelayConnection,
   closeHubRelayConnection,
@@ -1453,5 +1455,34 @@ describe('jitteredReconnectDelayMs', () => {
         expect(delay).toBeLessThanOrEqual(ceiling);
       }
     }
+  });
+});
+
+// ── S-tizen-017 (findings phlix-tizen-051/052) — one shared typed-env helper ─
+
+describe('S-tizen-017 — the ambient-source probes are cast-free and shared', () => {
+  const relaySource = readFileSync(resolve(__dirname, '../../src/api/hubRelay.ts'), 'utf8');
+  const probeSource = readFileSync(resolve(__dirname, '../../src/envProbes.ts'), 'utf8');
+
+  it('hubRelay.ts carries ZERO double-hop casts', () => {
+    expect(relaySource.match(/ as unknown as /g) ?? []).toEqual([]);
+  });
+
+  it('both resolvers delegate to the ONE shared helper', () => {
+    expect(relaySource).toContain("from '../envProbes'");
+    expect(relaySource).toContain('return probeVisibilityDocument();');
+    expect(relaySource).toContain('return probeOnlineWindow();');
+    // The per-module `typeof` + cast idiom is gone from this file: the four
+    // global probes now share one compiler-checked seam.
+    expect(relaySource).not.toMatch(/typeof document !== 'undefined' \? \(document/);
+    expect(relaySource).not.toMatch(/typeof window !== 'undefined' \? \(window/);
+  });
+
+  it('the helper itself is cast-free and returns the real globals', () => {
+    expect(probeSource.match(/ as unknown as /g) ?? []).toEqual([]);
+    // Each probe is a plain ternary over the typeof guard — the global is
+    // RETURNED, never laundered through a cast.
+    expect(probeSource).toMatch(/typeof document !== 'undefined' \? document : null/);
+    expect(probeSource).toMatch(/typeof window !== 'undefined' \? window : null/);
   });
 });

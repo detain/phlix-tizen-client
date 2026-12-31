@@ -70,6 +70,7 @@
 /** The hub relay's SyncPlay WebSocket port (SyncPlayRelayWorker::DEFAULT_PORT). */
 import { parsePathOverride, parsePortOverride } from '../endpointOverrides';
 import { isPlaintextCredentialBase } from '../resolveConfig';
+import { probeOnlineWindow, probeVisibilityDocument } from '../envProbes';
 
 export const HUB_SYNC_PLAY_PORT = 8804;
 
@@ -778,7 +779,9 @@ function connectHubRelaySocket(): void {
 function resolveVisibilitySource(): HubRelayVisibilitySource | null {
   const configured = hubConfig?.visibilitySource;
   if (configured !== undefined) return configured;
-  return typeof document !== 'undefined' ? (document as unknown as HubRelayVisibilitySource) : null;
+  // S-tizen-017: the ONE shared typed-env probe (src/envProbes.ts) — the
+  // structural conformance is checked by the compiler, not asserted away.
+  return probeVisibilityDocument();
 }
 
 /**
@@ -789,7 +792,8 @@ function resolveVisibilitySource(): HubRelayVisibilitySource | null {
 function resolveOnlineSource(): HubRelayOnlineSource | null {
   const configured = hubConfig?.onlineSource;
   if (configured !== undefined) return configured;
-  return typeof window !== 'undefined' ? (window as unknown as HubRelayOnlineSource) : null;
+  // S-tizen-017: the ONE shared typed-env probe (src/envProbes.ts).
+  return probeOnlineWindow();
 }
 
 /**

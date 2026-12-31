@@ -137,6 +137,7 @@ import type { PingerHandle } from '@phlix/syncplay';
 import { jitteredReconnectDelayMs } from '../api/hubRelay';
 import type { PendingPlayMediaCommand, HubRelayVisibilitySource, HubRelayOnlineSource } from '../api/hubRelay';
 import { syncPlayPortOverride } from '../endpointOverrides';
+import { probeOnlineWindow, probeVisibilityDocument } from '../envProbes';
 import { tTizen } from '../i18n/tizen';
 
 // ---- Types -----------------------------------------------------------------
@@ -1215,14 +1216,14 @@ export const useSyncPlayStore = defineStore('phlix-syncplay-tizen', () => {
 
   function resolveSyncPlayVisibilitySource(): SyncPlayVisibilitySource | null {
     if (syncPlayVisibilitySource !== undefined) return syncPlayVisibilitySource;
-    return typeof document !== 'undefined'
-      ? (document as unknown as SyncPlayVisibilitySource)
-      : null;
+    // S-tizen-017: the ONE shared typed-env probe (src/envProbes.ts) —
+    // structural conformance is compiler-checked, not cast away.
+    return probeVisibilityDocument();
   }
 
   function resolveSyncPlayOnlineSource(): SyncPlayOnlineSource | null {
     if (syncPlayOnlineSource !== undefined) return syncPlayOnlineSource;
-    return typeof window !== 'undefined' ? (window as unknown as SyncPlayOnlineSource) : null;
+    return probeOnlineWindow();
   }
 
   function disarmVisibleWindowRetry(): void {

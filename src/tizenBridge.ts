@@ -14,10 +14,10 @@ import type { Router } from 'vue-router';
 // `installRemoteManager()` at the head of `bootInto` (the ordering law: the
 // document listener must exist before @phlix/ui mounts the player); the
 // install here is the same idempotent call for a bridge installed standalone.
-import { installRemoteManager, type ActionEvent } from './remote/RemoteManager';
+import { installRemoteManager, type ActionEvent, type RemoteManager } from './remote/RemoteManager';
 import KeyMapping, { type ActionName } from './remote/KeyMapping';
-import { installRemoteKeyRegistration, type TizenLike } from './remote/registerKeys';
-import { installVoiceControlRegistration, type TizenLike as VoiceTizenLike } from './voiceControl';
+import { installRemoteKeyRegistration, type TvInputDeviceLike } from './remote/registerKeys';
+import { installVoiceControlRegistration, type VoiceControlLike } from './voiceControl';
 import {
   createLayerFocusStack,
   decideBackRung,
@@ -51,37 +51,44 @@ import { FOCUSABLE_SELECTOR, FOCUS_TRAP_SELECTOR, RATING_MODAL_SELECTOR } from '
  */
 export { FOCUS_TRAP_SELECTOR, RATING_MODAL_SELECTOR };
 
-// Minimal structural types for the pieces of the RemoteManager singleton, the
-// phlix-ui player store, the vue-router instance, and the current route that
-// the bridge actually touches. Keeping them local makes the wiring helper
-// trivially unit-testable with fakes (mirrors the Windows electronBridge).
+// S-tizen-017 (findings phlix-tizen-022/051/052): the remote + player seams are
+// now `Pick<>` slices of the REAL types (the landed `RemoteManager` class and
+// the @phlix/ui player store declaration), not hand-written wish-shapes. A
+// `Pick<>` is checked against its source at every typecheck, so a rename or
+// signature drift upstream reddens `npm run typecheck` — the old standalone
+// interfaces plus their double-hop hand-off casts let exactly that drift
+// compile green and fail at runtime. The remaining local structural types
+// (BridgeRouter / BridgeRoute / BridgeQualityMenu) keep their shape because
+// their sources are vue-router/ui surfaces the fake seam deliberately narrows;
+// the point here is that the two SINGLETON hand-offs no longer launder through
+// a double-hop cast.
 
-export interface BridgeRemote {
-  /** Subscribe to an event; ideally returns an unsubscribe function. */
-  on(_event: string, callback: (data: ActionEvent) => void): (() => void) | void;
-  off?: (_event: string, callback: (data: ActionEvent) => void) => void;
-}
+/** The player store instance @phlix/ui's `usePlayerStore` definition yields. */
+type PhlixPlayerStore = ReturnType<typeof usePlayerStore>;
 
-export interface BridgePlayer {
-  playing: boolean;
-  play: () => void;
-  pause: () => void;
-  closePlayer: () => void;
-  /** Relative seek in seconds (phlix-ui player command bus). */
-  seekBy: (_delta: number) => void;
-  /** Current player volume 0..1 (phlix-ui store; Pinia unwraps the ref here). */
-  volume: number;
-  /** Absolute volume set — the store CLAMPS to 0..1 and auto-unmutes above 0. */
-  setVolume: (_level: number) => void;
-  /** Player mute toggle (phlix-ui store seam, the ui 'M' shortcut's target). */
-  toggleMute: () => void;
+export interface BridgeRemote extends Pick<RemoteManager, 'on'> {
   /**
-   * Queue advance (phlix-ui store seam). The resolver supplies the shifted
-   * item's stream URL from data ALREADY on the queue item (`stream_url`) —
-   * calling `next()` with no resolver would write an EMPTY streamUrl.
+   * The unsubscribe fallback the bridge feature-detects (`typeof remote.off
+   * === 'function'`). `RemoteManager.on` always returns an unsubscribe fn
+   * today, but the seam stays optional-by-declaration so a remote without it
+   * (the `remoteNoUnsub` fake path) remains expressible — typed off the real
+   * method, never a hand-rolled union.
    */
-  next: (_resolveStreamUrl?: (_item: { stream_url?: string }) => string) => unknown;
+  off?: RemoteManager['off'];
 }
+
+/**
+ * The nine store seams the bridge actually touches, picked from the REAL
+ * ui player store: `playing`/`volume` are the Pinia-UNWRAPPED members at store
+ * level (boolean/number, not refs); `setVolume` CLAMPS to 0..1 and auto-unmutes
+ * above 0 (the store's own law); `next` needs the resolver because calling it
+ * with none would write an EMPTY streamUrl — the resolver reads `stream_url`
+ * off the queue item already in the store (no new request site).
+ */
+export type BridgePlayer = Pick<
+  PhlixPlayerStore,
+  'playing' | 'play' | 'pause' | 'closePlayer' | 'seekBy' | 'volume' | 'setVolume' | 'toggleMute' | 'next'
+>;
 
 export interface BridgeRouter {
   push: (_to: string) => unknown;
@@ -113,7 +120,8 @@ export interface BridgeRoute {
  * no typed accessor for the active pinia/router (finding's Upstream note:
  * Outside TS#2). Every consumer that reached through that escape hatch was a
  * silent `any`: renames or signature drift compiled green and failed at
- * runtime, and each site hand-rolled its own `as unknown as {…}` wish-shape.
+ * runtime, and each site hand-rolled its own double-hop (`unknown`) cast
+ * wish-shape.
  * While ui carries no seam, the ONLY sanctioned reads of the two properties
  * are here — one boundary, two single-hop asserted conversions (`as Pinia`,
  * `as Router`), and every downstream site types against the real classes.
@@ -378,6 +386,23 @@ interface TizenApplicationLike {
 }
 
 /**
+ * The ambient `tizen` slice the installer forwards to its two subsystems: the
+ * union of their structural reads (S-tizen-017 / finding phlix-tizen-022).
+ * Each module consumes ONLY its own member — `remote/registerKeys` reads
+ * `tvinputdevice`, `voiceControl` reads `voicecontrol`, and both feature-
+ * detect independently — and a value of this width is assignable to BOTH
+ * modules' `TizenLike` by plain subtyping (extra optional members are
+ * allowed), so the hand-off needs no cast. The old shape declared the
+ * parameter as the tvinputdevice `TizenLike` and laundered it into the voice
+ * one through a double-hop `unknown` cast — a rename in either subsystem's
+ * structural type compiled green and failed at registration.
+ */
+interface BridgeTizenLike {
+  tvinputdevice?: TvInputDeviceLike;
+  voicecontrol?: VoiceControlLike;
+}
+
+/**
  * Zombie-webview exit (AD-10 / folded AD-28): the platform call is
  * `tizen.application.getCurrentApplication().exit()`, resolved LAZILY through
  * optional chaining so a non-Tizen webview (browser dev, jsdom) is a silent
@@ -391,14 +416,21 @@ export function defaultExitApplication(): void {
 /** Default row-snap probe: walk up from the focused node to a scrolled shelf. */
 function activeScrolledRow(): RowNode | null {
   if (typeof document === 'undefined') return null;
-  return findScrolledRow(document.activeElement as unknown as RowNode | null);
+  // S-tizen-017: `instanceof` narrowing replaces the double-hop cast — an
+  // `Element` genuinely satisfies the structural `RowNode` (scroll geometry +
+  // parentElement), and a null / non-Element focus narrows to "no row".
+  const focus = document.activeElement;
+  return focus instanceof Element ? findScrolledRow(focus) : null;
 }
 
 /** Default row-snap executor: pan the row home and focus its first item. */
 function snapRowToStart(row: RowNode): void {
-  const element = row as unknown as HTMLElement;
-  element.scrollLeft = 0;
-  element.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)?.focus();
+  // S-tizen-017: the pan+focus needs the real `HTMLElement` surface, so the
+  // structural node is GATED with instanceof, not cast — a RowNode that is not
+  // an HTMLElement stays inert instead of pretending.
+  if (!(row instanceof HTMLElement)) return;
+  row.scrollLeft = 0;
+  row.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)?.focus();
 }
 
 /**
@@ -553,7 +585,10 @@ export function wireTizenBridge(
       // layer opened — but only while that node is still on screen; a layer
       // torn down by navigation keeps its own (ui-side) focus return.
       const opener = focusMemory.pop();
-      if (opener && opener.isConnected) (opener as HTMLElement).focus();
+      // S-tizen-017: the remembered activeElement narrows via instanceof —
+      // focus() is the HTMLElement surface, and a stored node that is not one
+      // (or is gone) simply skips the restore instead of casting into it.
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     }
   };
   const backLayers: BackLayer[] = [
@@ -779,11 +814,14 @@ export function wireTizenBridge(
  */
 export function installTizenBridge(
   app: VueApp,
-  tizenLike?: TizenLike | null,
+  tizenLike?: BridgeTizenLike | null,
   options: { exit?: () => void } = {}
 ): () => void {
   const { pinia, router } = readPhlixAppContext(app);
-  const player = usePlayerStore(pinia) as unknown as BridgePlayer;
+  // S-tizen-017: NO cast — the real store instance structurally satisfies the
+  // `Pick<>` seam, and the compiler checks every member against @phlix/ui's
+  // declaration at each typecheck.
+  const player = usePlayerStore(pinia);
   const getRoute = (): BridgeRoute => router.currentRoute.value;
   const quality = createDomQualityMenu();
   // S-tizen-018: explicit (idempotent) singleton access — boot's head-of-
@@ -800,7 +838,9 @@ export function installTizenBridge(
     qualityMenuActive.value && QUALITY_NAV_KEYS.has(mappedKey);
 
   const unwire = wireTizenBridge(
-    remoteManager as unknown as BridgeRemote,
+    // S-tizen-017: the real singleton structurally satisfies `BridgeRemote`
+    // (it IS the type the seam Picks from) — no hand-off cast.
+    remoteManager,
     player,
     router,
     getRoute,
@@ -841,9 +881,10 @@ export function installTizenBridge(
     getRoute,
     router,
     // The ambient `tizen` object is the same for both subsystems; each module
-    // reads only its own structural slice (`tvinputdevice` / `voicecontrol`), so
-    // the injected fake is passed through and feature-detected independently.
-    tizenLike: tizenLike as unknown as VoiceTizenLike | null | undefined,
+    // reads only its own structural slice (`tvinputdevice` / `voicecontrol`),
+    // so the injected fake flows through BOTH call sites by plain subtyping —
+    // feature-detected independently, and cast-free since S-tizen-017.
+    tizenLike,
     onAction: (action) => {
       // ONE-buffer law (S535): digits join the routed-key queue, everything
       // else keeps the pre-S535 direct emit. No forked digit path.
