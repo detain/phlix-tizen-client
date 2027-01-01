@@ -41,6 +41,41 @@ deliberately:
 
 ## [Unreleased]
 
+### Fixed — a lying SyncPlay server answer now fails honestly (finding tizen-024, S-tizen-019) — 2026-12-31
+
+- **What users see:** when the SyncPlay REST lane answered 200 with a body
+  this client could not read — empty, malformed, or shaped wrong — the room
+  flow used to proceed on a fabricated answer: a create that returned nothing
+  "succeeded" as a phantom room with an empty id, which was then joined and
+  dialed, and a poisoned field rode silently into the session. Now the
+  refusal is immediate and named: the store's error channel reads "SyncPlay
+  API answered without a group envelope" (or the malformed/non-object
+  variants), no join or dial follows a refused answer, and a garbage leave
+  answer names itself as a protocol error instead of surfacing as a raw JSON
+  SyntaxError.
+- **Mechanism.** `src/stores/useSyncPlayStore.ts` retires the three typed
+  lies the finding named in `SyncPlayApiClient`: the empty-body `as T`
+  fabrication, the unchecked `JSON.parse`-to-generic assertion, and the
+  `options.headers` downcast (the header spread died with it — no call site
+  ever passed headers, and the narrow options shape `{method?, body?}` makes
+  the pretense unnecessary). `request` now returns a validated
+  `Record<string, unknown>` or an honest null; `readGroupEnvelope` refuses a
+  2xx without a group object; `readRawGroup` admits every field only under
+  its declared type (a wrong-typed value takes the same path as an absent
+  one — the m5/M-TIZEN-27 doctrine moved from the sockets to the REST
+  boundary). The failure carries its own class, `SyncPlayProtocolError` —
+  the third sibling of the `QuickConnectProtocolError` family S-tizen-037
+  established. The six request-site literals keep their exact scanned shape,
+  so the route-manifest pin (6 sites, per-verb) is unchanged; the vendored
+  `@phlix/ui` shared typed client remains unexported at the #v1.1.2 pin, so
+  the seat's boundary-validate alternative is the compliant half of the
+  closed-set law.
+- **Tests.** `useSyncPlayStore.test.ts` grows seven boundary legs (malformed
+  JSON, non-object body, phantom-room refusal before join/dial, honest empty
+  leave, garbage-leave refusal, numeric-id drop, non-object list row) plus a
+  comment-stripped source tripwire pinning that none of the three retired
+  cast shapes comes back. 10 new legs, suite 1647 → 1657 green.
+
 ### Fixed — HOME closes open dialogs before going home (finding tizen-063, S-tizen-041) — 2026-12-31
 
 - **What users see:** pressing HOME while a dialog was up (a ui focus-trap

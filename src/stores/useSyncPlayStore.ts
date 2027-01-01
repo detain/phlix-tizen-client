@@ -223,7 +223,9 @@ interface CreateRoomInput {
  *
  * There is no `session` envelope and no camelCase anywhere in the SyncPlay REST
  * contract; the raw shape is named honestly here and mapped by
- * {@link groupToSession}.
+ * {@link groupToSession}. Since S-tizen-019 (finding tizen-024) a value of
+ * this view can ONLY come from {@link readRawGroup} — each field is admitted
+ * under its declared type at the parse boundary, never asserted by an `as`.
  */
 interface RawSyncPlayGroup {
   group_id?: string;
@@ -260,15 +262,11 @@ interface RawSyncPlayMember {
   joined_at?: number;
 }
 
-/** `{ group }` — returned by create / get / join. */
-interface SyncPlayGroupResponse {
-  group?: RawSyncPlayGroup;
-}
-
-/** `{ groups }` — returned by the group listing. */
-interface SyncPlayGroupsResponse {
-  groups?: RawSyncPlayGroup[];
-}
+// S-tizen-019 (finding tizen-024): the `{ group }` / `{ groups }` envelope
+// interfaces are GONE. They declared an UNVALIDATED `group?` the client then
+// `as`-cast out of JSON.parse — the typed lie the boundary now refuses. Every
+// answer is admitted through `readGroupEnvelope` / `readRawGroup` below, which
+// validate before any typed view exists.
 
 /**
  * Both views of the group a join returned: the room (identity, name, host) and
@@ -318,6 +316,19 @@ function num(value: unknown, fallback = 0): number {
     return Number(value);
   }
   return fallback;
+}
+
+/**
+ * S-tizen-019 (finding tizen-024) — the ONE honest narrowing from `unknown`
+ * to a readable wire record: the runtime typeof gate does the admitting and
+ * the inner `as` only names what the gate already proved (the
+ * `quickConnectClient.ts` asRecord idiom). Everything the REST boundary and
+ * the normalization helpers read off the wire passes through here (or a
+ * direct typeof check), so no `JSON.parse(…) as T`-style unguarded claim
+ * survives anywhere on this path.
+ */
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
 }
 
 /**
@@ -476,13 +487,15 @@ function sessionState(raw: RawSyncPlayGroup): LocalSyncPlaySession['state'] {
   }
 }
 
-/** One queue entry of the group state, parsed to the contracts `SyncPlayQueueItem`. */
+/** One queue entry of the group state, parsed to the contracts `SyncPlayQueueItem`.
+ *  S-tizen-019: both inline object narrows here went through `as` on values the
+ *  typeof gate had ALREADY proven — they now ride the one shared {@link asRecord}
+ *  gate (same admission, honest mechanism; behavior byte-identical). */
 function normalizeQueueItem(item: unknown): SyncPlayQueueItem {
-  const q = (typeof item === 'object' && item !== null ? item : {}) as Record<string, unknown>;
-  const info = q.media_info;
+  const q = asRecord(item) ?? {};
   return {
     media_id: typeof q.media_id === 'string' ? q.media_id : '',
-    media_info: typeof info === 'object' && info !== null ? (info as Record<string, unknown>) : {},
+    media_info: asRecord(q.media_info) ?? {},
     added_at: num(q.added_at),
     added_by: typeof q.added_by === 'string' ? q.added_by : null,
   };
@@ -565,6 +578,142 @@ function groupToSession(raw: RawSyncPlayGroup | undefined): LocalSyncPlaySession
   };
 }
 
+// ---- Boundary validation (S-tizen-019 / finding tizen-024) ------------------
+
+/**
+ * A 2xx SyncPlay REST answer this client cannot read. Named so the failure
+ * lane distinguishes "the server answered and lied" (this) from "the server
+ * answered an error status" (the plain Error from the `!response.ok` arm) and
+ * from "nothing answered" (the m12 timeout arm) — the third sibling of the
+ * `QuickConnectProtocolError` family S-tizen-037 established: an answered
+ * body that fails the boundary parse gets its OWN typed verdict, never a
+ * silent empty and never a network-blaming generic.
+ */
+export class SyncPlayProtocolError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'SyncPlayProtocolError';
+  }
+}
+
+/** Admit a string only as a string; anything else is ABSENT (the same honest
+ *  path an absent field takes — the m5 epoch-window doctrine, generalized). */
+function readStr(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+/** Admit a number only as a finite number, or a numeric string coerced through
+ *  the store's documented num() admission (M-TIZEN-27: Infinity is not a
+ *  number here). Anything else is ABSENT. */
+function readNum(value: unknown): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) {
+    return Number(value);
+  }
+  return undefined;
+}
+
+/** Admit a boolean only as a boolean; anything else is ABSENT. */
+function readBool(value: unknown): boolean | undefined {
+  return typeof value === 'boolean' ? value : undefined;
+}
+
+/** Admit a `string | null` wire slot: a real string, or an explicit JSON
+ *  null; a wrong-typed value is dropped to absent (downstream `?? null`). */
+function readStrOrNull(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  return readStr(value);
+}
+
+/** Validate one wire member object into the declared {@link RawSyncPlayMember}
+ *  view: only fields passing their declared type are copied. */
+function readRawMember(rec: Record<string, unknown> | null): RawSyncPlayMember {
+  const out: RawSyncPlayMember = {};
+  if (!rec) return out;
+  const id = readStr(rec.id);
+  if (id !== undefined) out.id = id;
+  const name = readStr(rec.name);
+  if (name !== undefined) out.name = name;
+  const isHost = readBool(rec.is_host);
+  if (isHost !== undefined) out.is_host = isHost;
+  const joinedAt = readNum(rec.joined_at);
+  if (joinedAt !== undefined) out.joined_at = joinedAt;
+  return out;
+}
+
+/**
+ * Validate one wire group into the declared {@link RawSyncPlayGroup} view —
+ * the boundary that replaces the retired `JSON.parse(text) as T`. Every field
+ * is admitted only under its declared type; a wrong-shaped value is DROPPED,
+ * which is the same honest path as an absent one (the normalize* helpers
+ * below keep their typeof guards — they now guard a validated view, never an
+ * unchecked claim). `members` admits BOTH spellings the wire carries: the
+ * `getState()` dict (validated per entry, keyed as declared) and the
+ * raw-snapshot array fallback.
+ */
+function readRawGroup(rec: Record<string, unknown>): RawSyncPlayGroup {
+  const out: RawSyncPlayGroup = {};
+  const groupId = readStr(rec.group_id);
+  if (groupId !== undefined) out.group_id = groupId;
+  const groupName = readStr(rec.group_name);
+  if (groupName !== undefined) out.group_name = groupName;
+  const id = readStr(rec.id);
+  if (id !== undefined) out.id = id;
+  const name = readStr(rec.name);
+  if (name !== undefined) out.name = name;
+  const memberCount = readNum(rec.member_count);
+  if (memberCount !== undefined) out.member_count = memberCount;
+  const members = rec.members;
+  if (Array.isArray(members)) {
+    out.members = members.map((m) => readRawMember(asRecord(m)));
+  } else {
+    const dict = asRecord(members);
+    if (dict) {
+      const view: Record<string, RawSyncPlayMember> = {};
+      for (const [key, value] of Object.entries(dict)) view[key] = readRawMember(asRecord(value));
+      out.members = view;
+    }
+  }
+  const hostId = readStrOrNull(rec.host_id);
+  if (hostId !== undefined) out.host_id = hostId;
+  const hasPassword = readBool(rec.has_password);
+  if (hasPassword !== undefined) out.has_password = hasPassword;
+  const currentMediaId = readStrOrNull(rec.current_media_id);
+  if (currentMediaId !== undefined) out.current_media_id = currentMediaId;
+  const currentMedia = readStrOrNull(rec.current_media);
+  if (currentMedia !== undefined) out.current_media = currentMedia;
+  const currentMediaDuration = readNum(rec.current_media_duration);
+  if (currentMediaDuration !== undefined) out.current_media_duration = currentMediaDuration;
+  const playbackPosition = readNum(rec.playback_position);
+  if (playbackPosition !== undefined) out.playback_position = playbackPosition;
+  const playbackState = readStr(rec.playback_state);
+  if (playbackState !== undefined) out.playback_state = playbackState;
+  const isPlaying = readBool(rec.is_playing);
+  if (isPlaying !== undefined) out.is_playing = isPlaying;
+  if (Array.isArray(rec.queue)) out.queue = rec.queue;
+  const createdAt = readNum(rec.created_at);
+  if (createdAt !== undefined) out.created_at = createdAt;
+  const lastActivityAt = readNum(rec.last_activity_at);
+  if (lastActivityAt !== undefined) out.last_activity_at = lastActivityAt;
+  return out;
+}
+
+/**
+ * Read + validate the `{ group }` envelope create / get / join / members
+ * answer with. A 2xx without a group OBJECT is a protocol error, NOT an
+ * empty room: the retired path answered an empty envelope and normalized it
+ * into a zero-filled `SyncPlayGroup` whose `group_id` was `''` — a phantom
+ * room the caller then dialed and joined. Fail fast, fail loud (the
+ * quickConnect initiate-without-secret doctrine).
+ */
+function readGroupEnvelope(body: Record<string, unknown> | null): RawSyncPlayGroup {
+  const group = body === null ? null : asRecord(body.group);
+  if (!group) {
+    throw new SyncPlayProtocolError('SyncPlay API answered without a group envelope');
+  }
+  return readRawGroup(group);
+}
+
 // ---- API Client (local implementation, the #v1.1.0 surface) -----------------
 
 /**
@@ -587,6 +736,19 @@ export const SYNC_PLAY_REST_TIMEOUT_MS = 10_000;
  * comes from the group state — and no playback-command route at all: playback
  * transport is the WebSocket's job (v0.99.0 removed `sendCommand`, which had
  * no route to wire to).
+ *
+ * S-tizen-019 (finding tizen-024): every answer now crosses a parse+validate
+ * boundary. `request` hands back a validated `Record<string, unknown>` (or an
+ * honest `null` for an empty 2xx body), the envelope readers refuse a missing
+ * group, and {@link readRawGroup} admits each field only under its declared
+ * type. The retired shape answered `Promise<T>` through three typed lies —
+ * an empty-body `{} as T`, an unchecked `JSON.parse(text) as T`, and an
+ * `options.headers` downcast false for every other HeadersInit form — and the
+ * five store call sites "survived" only because normalize* re-checked with
+ * typeof downstream. A 2xx this client cannot read now fails as a named
+ * {@link SyncPlayProtocolError}. The six request sites keep their exact
+ * `this.request('literal', { method })` shape, so the route-manifest scanner
+ * pin (6 sites, per-verb) is unchanged.
  */
 class SyncPlayApiClient {
   constructor(
@@ -594,12 +756,22 @@ class SyncPlayApiClient {
     private readonly _token: string,
   ) {}
 
-  private async request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  /**
+   * One REST round trip, honest about what it returns: the parsed, validated
+   * wire body as a `Record<string, unknown>`, or `null` for an empty 2xx.
+   * Options is the store's OWN narrow shape (method + body) — the old
+   * `RequestInit` pretense existed only to justify the header downcast no
+   * call site ever used. The route literal stays INLINE at every call site
+   * (the closed-set scanner law, .claude/rules/api-conventions.md).
+   */
+  private async request(
+    path: string,
+    options: { method?: 'GET' | 'POST'; body?: string } = {},
+  ): Promise<Record<string, unknown> | null> {
     const url = `${this.apiBase}${path}`;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${this._token}`,
-      ...(options.headers as Record<string, string>),
     };
 
     // m12 (review) — every SyncPlay REST call gets a hard deadline. On TV
@@ -626,14 +798,36 @@ class SyncPlayApiClient {
         throw new Error(`SyncPlay API error ${response.status}: ${clipped}`);
       }
 
-      // Handle empty responses
+      // S-tizen-019: the empty-body path returns an honest null (callers that
+      // consume an envelope refuse it at the boundary; leaveRoom, which
+      // consumes nothing, accepts it). A body that is present must PARSE and
+      // must be an object — either refusal is the typed protocol error, never
+      // a fabricated envelope and never a raw SyntaxError surfacing beside the
+      // transport failures.
       const text = await response.text();
-      if (!text) return {} as T;
-      return JSON.parse(text) as T;
+      if (!text) return null;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch (e) {
+        throw new SyncPlayProtocolError(
+          `SyncPlay API answered ${path} with a malformed JSON body`,
+          { cause: e },
+        );
+      }
+      const record = asRecord(parsed);
+      if (!record) {
+        throw new SyncPlayProtocolError(
+          `SyncPlay API answered ${path} with a non-object body`,
+        );
+      }
+      return record;
     } catch (error) {
-      if (controller.signal.aborted && options.signal !== controller.signal) {
+      if (controller.signal.aborted) {
         // Our deadline tripped (fetch abort, or a body read cut short by it).
-        // A caller-owned abort surfaces untouched.
+        // No caller-owned signal exists any more — the narrow options shape
+        // retired the one case the old `options.signal !== controller.signal`
+        // comparison guarded.
         throw new Error(
           `SyncPlay API request timed out after ${SYNC_PLAY_REST_TIMEOUT_MS} ms: ${path}`,
           { cause: error },
@@ -646,44 +840,56 @@ class SyncPlayApiClient {
   }
 
   async createRoom(input: CreateRoomInput): Promise<SyncPlayGroup> {
-    const res = await this.request<SyncPlayGroupResponse>('/api/v1/syncplay/groups', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    });
-    return normalizeGroup(res.group);
+    const group = readGroupEnvelope(
+      await this.request('/api/v1/syncplay/groups', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    );
+    return normalizeGroup(group);
   }
 
   async joinRoom(groupId: string): Promise<JoinedGroup> {
-    const res = await this.request<SyncPlayGroupResponse>(
-      `/api/v1/syncplay/groups/${encodeURIComponent(groupId)}/join`,
-      { method: 'POST' },
+    const group = readGroupEnvelope(
+      await this.request(`/api/v1/syncplay/groups/${encodeURIComponent(groupId)}/join`, {
+        method: 'POST',
+      }),
     );
-    return { room: normalizeGroup(res.group), session: groupToSession(res.group) };
+    return { room: normalizeGroup(group), session: groupToSession(group) };
   }
 
   async leaveRoom(groupId: string): Promise<void> {
+    // The leave answer carries nothing this client consumes — an empty body
+    // is honest nothing. A PRESENT body still crosses the parse gate: silence
+    // may be silence, but a 2xx that claims to answer with garbage is a
+    // protocol error even on the route that reads nothing.
     await this.request(`/api/v1/syncplay/groups/${encodeURIComponent(groupId)}/leave`, {
       method: 'POST',
     });
   }
 
   async getState(groupId: string): Promise<LocalSyncPlaySession> {
-    const res = await this.request<SyncPlayGroupResponse>(
-      `/api/v1/syncplay/groups/${encodeURIComponent(groupId)}`,
+    const group = readGroupEnvelope(
+      await this.request(`/api/v1/syncplay/groups/${encodeURIComponent(groupId)}`),
     );
-    return groupToSession(res.group);
+    return groupToSession(group);
   }
 
   async getMembers(groupId: string): Promise<LocalSyncPlayMember[]> {
-    const res = await this.request<SyncPlayGroupResponse>(
-      `/api/v1/syncplay/groups/${encodeURIComponent(groupId)}`,
+    const group = readGroupEnvelope(
+      await this.request(`/api/v1/syncplay/groups/${encodeURIComponent(groupId)}`),
     );
-    return normalizeMembers(res.group);
+    return normalizeMembers(group);
   }
 
   async listGroups(): Promise<SyncPlayGroupListItem[]> {
-    const res = await this.request<SyncPlayGroupsResponse>('/api/v1/syncplay/groups');
-    return Array.isArray(res.groups) ? res.groups.map(normalizeListRow) : [];
+    const body = await this.request('/api/v1/syncplay/groups');
+    // A listing with no `groups` array is a legitimately empty list (the
+    // server's own answer when no group exists); rows that are not objects
+    // normalize to the honest empty row instead of crashing the map — the
+    // readRawGroup gate admits both.
+    const rows = body !== null && Array.isArray(body.groups) ? body.groups : [];
+    return rows.map((row) => normalizeListRow(readRawGroup(asRecord(row) ?? {})));
   }
 }
 

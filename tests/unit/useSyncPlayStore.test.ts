@@ -8,6 +8,7 @@ import {
   buildWsUrl,
   insecureSyncPlayHatchEnabled,
   SyncPlayInsecureTransportError,
+  SyncPlayProtocolError,
   SYNCPLAY_INSECURE_DEV_HATCH_ENV,
   SYNC_PLAY_REST_TIMEOUT_MS,
 } from '@/stores/useSyncPlayStore';
@@ -455,6 +456,106 @@ describe('useSyncPlayStore', () => {
       ).rejects.toThrow(expected);
       expect(store.error).toBe(expected);
       expect((store.error ?? '').length).toBeLessThanOrEqual(24 + 200);
+    });
+  });
+
+  // ── S-tizen-019 (finding tizen-024) — parse+validate REST boundary ────────
+  // The retired shape answered `Promise<T>` through three typed lies: an
+  // empty-body `{} as T`, an unchecked `JSON.parse(text) as T`, and an
+  // `options.headers` downcast. These legs pin the cure: a 2xx the client
+  // cannot read fails as the NAMED SyncPlayProtocolError (the quickConnect
+  // malformed-answer family), the phantom zero-filled room is never dialed,
+  // and wrong-typed wire values take the same honest path as absent ones.
+  describe('S-tizen-019 — the REST boundary parses + validates, failure typed (finding tizen-024)', () => {
+    it('a 2xx malformed-JSON answer rejects with the typed protocol error', async () => {
+      const store = useSyncPlayStore();
+      mockFetch.mockResolvedValueOnce({ ok: true, text: async () => '{not json' });
+      await expect(
+        store.joinRoom('https://api.example.com', 'token', 'room-1'),
+      ).rejects.toThrow(SyncPlayProtocolError);
+      expect(store.error).toContain('malformed JSON');
+    });
+
+    it('a 2xx non-object answer (bare JSON string) rejects with the typed protocol error', async () => {
+      const store = useSyncPlayStore();
+      mockFetch.mockResolvedValueOnce({ ok: true, text: async () => '"surprise"' });
+      await expect(
+        store.joinRoom('https://api.example.com', 'token', 'room-1'),
+      ).rejects.toThrow(/non-object body/);
+      expect(store.currentRoom).toBeNull();
+      expect(MockWebSocket.instances).toHaveLength(0);
+    });
+
+    it('an empty 2xx on a group-answer route refuses the phantom room before any join or dial', async () => {
+      const store = useSyncPlayStore();
+      // The lie this cures: createRoom used to answer `{} as T`, normalize it
+      // into a zero-filled group with id '', and the flow JOINED and DIALED
+      // that phantom. Now the envelope reader refuses at the boundary.
+      mockFetch.mockResolvedValueOnce({ ok: true, text: async () => '' });
+      await expect(
+        store.createAndJoinRoom('https://api.example.com', 'token', { name: 'R', isPublic: false }),
+      ).rejects.toThrow(/without a group envelope/);
+      expect(mockFetch).toHaveBeenCalledTimes(1); // no join attempt followed
+      expect(MockWebSocket.instances).toHaveLength(0); // no phantom dial
+      expect(store.currentRoom).toBeNull();
+      expect(store.error).toContain('without a group envelope');
+    });
+
+    it('an empty 2xx on leave is honest nothing — the local teardown still runs', async () => {
+      const store = useSyncPlayStore();
+      // @ts-expect-error - setting directly for test
+      store.currentRoom = { group_id: 'room-1' };
+      // @ts-expect-error - setting directly for test
+      store.currentSession = { id: 'room-1' };
+      mockFetch.mockResolvedValueOnce({ ok: true, text: async () => '' });
+      await expect(store.leaveRoom('https://api.example.com', 'token')).resolves.toBeUndefined();
+      expect(store.currentRoom).toBeNull();
+      expect(store.currentSession).toBeNull();
+    });
+
+    it('a present garbage body on leave is still a protocol error — silence may be silence, a lie may not', async () => {
+      const store = useSyncPlayStore();
+      // @ts-expect-error - setting directly for test
+      store.currentRoom = { group_id: 'room-1' };
+      mockFetch.mockResolvedValueOnce({ ok: true, text: async () => 'not json at all' });
+      await expect(store.leaveRoom('https://api.example.com', 'token')).rejects.toThrow(
+        SyncPlayProtocolError,
+      );
+      // The refusal is honest: the leave was NOT confirmed, so the local
+      // room survives the failed call — what changed is the failure's NAME:
+      // a typed protocol error replaces the raw SyntaxError the unchecked
+      // parse used to throw (the pre-cure empty-body case, by contrast,
+      // cleared the room on `{} as T` — that one is the leg above).
+      expect(store.currentRoom).not.toBeNull();
+    });
+
+    it('a numeric group_id is dropped at the boundary — never ridden into the string-typed session id', async () => {
+      const store = useSyncPlayStore();
+      // @ts-expect-error - setting directly for test
+      store.currentSession = { id: 'session-1', state: 'playing' };
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        text: async () =>
+          JSON.stringify({ group: { group_id: 999, group_name: 'Ghost', playback_state: 'playing' } }),
+      });
+      await store.refreshState('https://api.example.com', 'token');
+      // The old unchecked parse carried the NUMBER 999 into a string-typed
+      // field; the validated view drops it to the same path an absent id
+      // takes, while the well-typed siblings still ride.
+      expect(store.currentSession?.id).toBe('');
+      expect(store.currentSession?.state).toBe('playing');
+    });
+
+    it('listGroups survives a non-object row — it normalizes to the honest empty, never a crash', async () => {
+      const store = useSyncPlayStore();
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        text: async () => JSON.stringify({ groups: ['oops', { id: 'room-1', name: 'Room 1' }] }),
+      });
+      const rooms = await store.fetchPublicRooms('https://api.example.com', 'token');
+      expect(rooms).toHaveLength(2);
+      expect(rooms[0]).toMatchObject({ id: '', name: '', member_count: 0, has_password: false });
+      expect(rooms[1]).toMatchObject({ id: 'room-1', name: 'Room 1' });
     });
   });
 
@@ -1953,5 +2054,37 @@ describe('S-tizen-017 — the store reads the ONE shared env helper', () => {
     expect(source).toContain('return probeOnlineWindow();');
     expect(source).not.toMatch(/typeof document !== 'undefined'\s*\?\s*\(document/);
     expect(source).not.toMatch(/typeof window !== 'undefined' \? \(window/);
+  });
+});
+
+// ── S-tizen-019 (finding tizen-024) — the REST boundary keeps its law ───────
+
+describe('S-tizen-019 — the SyncPlay REST boundary stays parse+validated', () => {
+  const rawSource = readFileSync(
+    join(resolve(__dirname, '..', '..', 'src'), 'stores', 'useSyncPlayStore.ts'),
+    'utf8',
+  );
+  // Code only — the cure's docblocks quote the retired shapes to name them
+  // (routeManifest.gate's commentStripped idiom, same reason).
+  const source = rawSource
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+
+  it('the three retired typed lies never come back', () => {
+    // Empty-body fabrication, unchecked parse assertion, and the header
+    // downcast — each was a `Promise<T>` answer built on an `as` claim.
+    expect(source).not.toMatch(/\{\}\s+as\s+T/);
+    expect(source).not.toMatch(/JSON\.parse\([^)]*\)\s+as\s+T/);
+    expect(source).not.toMatch(/options\.headers\s+as\s+Record/);
+  });
+
+  it('request hands back the validated record, not a generic assertion', () => {
+    expect(rawSource).toContain('Promise<Record<string, unknown> | null>');
+    expect(rawSource).toContain('function readRawGroup(');
+    expect(rawSource).toContain('function readGroupEnvelope(');
+  });
+
+  it('the protocol failure keeps its own named class (the S-tizen-037 doctrine)', () => {
+    expect(rawSource).toContain("this.name = 'SyncPlayProtocolError'");
   });
 });
