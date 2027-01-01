@@ -212,6 +212,7 @@ const quickConnect = {
   declined: 'Die Kopplung wurde abgelehnt.',
   expired: 'Dieser Code ist abgelaufen.',
   unreachable: 'Der Server konnte nicht erreicht werden.',
+  malformed: 'Der Server hat geantwortet, aber nicht in einem Format, das dieser TV lesen kann. Versuche es erneut oder verwende dein Passwort.',
   unsupported: 'Dieser Server unterstützt die Code-Anmeldung noch nicht — er muss aktualisiert werden. Verwende stattdessen dein Passwort.',
   expiryNote: 'Läuft in wenigen Minuten ab — kein Grund zur Eile.',
   tryAgain: 'Erneut versuchen',

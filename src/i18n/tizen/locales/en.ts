@@ -260,6 +260,9 @@ const quickConnect = {
   declined: 'Pairing was declined.',
   expired: 'That code expired.',
   unreachable: 'Could not reach the server.',
+  // S-tizen-037 (tizen-057): the answer arrived, its SHAPE did not parse —
+  // never blame the network for a reply that came through.
+  malformed: 'The server answered, but not in a form this TV could read. Try again, or use your password.',
   unsupported: 'This server can’t do code sign-in yet — it needs updating. Use your password instead.',
   expiryNote: 'Expires in a few minutes — no need to hurry.',
   tryAgain: 'Try again',

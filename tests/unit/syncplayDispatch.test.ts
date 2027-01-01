@@ -18,6 +18,7 @@ import { reactive, nextTick } from 'vue';
 import {
   wirePendingPlayMediaDispatcher,
   isPendingCommandStale,
+  classifyMediaResolveError,
   PENDING_COMMAND_MAX_SKEW_S,
   PENDING_PLAY_SLOT_TTL_MS,
   type PendingPlayMediaStore,
@@ -177,7 +178,9 @@ describe('wirePendingPlayMediaDispatcher — the load-a-new-title path', () => {
 
       expect(player.setCurrent).not.toHaveBeenCalled();
       expect(player.play).not.toHaveBeenCalled();
-      expect(onUnresolved).toHaveBeenCalledWith(command());
+      // S-tizen-037 (tizen-056): an answered body with NO item is an honest
+      // `missing` with no raw cause — the refusal now carries its class.
+      expect(onUnresolved).toHaveBeenCalledWith(command(), { verdict: 'missing', cause: null });
       expect(store.pendingPlayMedia).toEqual(command()); // NOT consumed
     } finally {
       unwatch();
@@ -197,7 +200,13 @@ describe('wirePendingPlayMediaDispatcher — the load-a-new-title path', () => {
       await nextTick();
       await nextTick();
 
-      expect(onUnresolved).toHaveBeenCalledWith(command());
+      // S-tizen-037 (tizen-056): a status-less throw is the true `unreachable`
+      // class — and the raw cause rides along, which the pre-cure `catch`
+      // erased entirely.
+      expect(onUnresolved).toHaveBeenCalledWith(command(), {
+        verdict: 'unreachable',
+        cause: 'Error: fetch failed',
+      });
       expect(store.pendingPlayMedia).toEqual(command());
     } finally {
       unwatch();
@@ -246,6 +255,72 @@ describe('wirePendingPlayMediaDispatcher — the load-a-new-title path', () => {
       await nextTick();
       expect(resolveMedia).not.toHaveBeenCalled();
       expect(player.setCurrent).not.toHaveBeenCalled();
+    } finally {
+      unwatch();
+    }
+  });
+});
+
+// ── S-tizen-037 (tizen-056) — the refusal carries its CLASS, not just "null" ──
+
+describe('classifyMediaResolveError — the four verdicts (S-tizen-037)', () => {
+  it('a status-less throw is the true `unreachable`', () => {
+    expect(classifyMediaResolveError(new Error('offline'))).toEqual({
+      verdict: 'unreachable',
+      cause: 'Error: offline',
+    });
+  });
+
+  it('an answered 404/410 is `missing` (the title is gone)', () => {
+    for (const status of [404, 410]) {
+      expect(classifyMediaResolveError(Object.assign(new Error('gone'), { status })).verdict).toBe('missing');
+    }
+  });
+
+  it('an answered 401/403 is `unauthorized` (reachable server, lost permission)', () => {
+    for (const status of [401, 403]) {
+      expect(classifyMediaResolveError(Object.assign(new Error('denied'), { status })).verdict).toBe('unauthorized');
+    }
+  });
+
+  it('any other ANSWERED refusal is `server-error` — never the network-blaming arm', () => {
+    for (const status of [429, 500, 503, 400]) {
+      expect(classifyMediaResolveError(Object.assign(new Error('broken'), { status })).verdict).toBe('server-error');
+    }
+  });
+
+  it('a non-integer or non-number status field is read as no answer (structural parse, Law 2)', () => {
+    expect(classifyMediaResolveError(Object.assign(new Error('weird'), { status: '404' })).verdict).toBe('unreachable');
+    expect(classifyMediaResolveError(Object.assign(new Error('weird'), { status: 4.5 })).verdict).toBe('unreachable');
+    expect(classifyMediaResolveError('plain string').verdict).toBe('unreachable');
+  });
+});
+
+describe('wirePendingPlayMediaDispatcher — distinct verdicts reach the host (S-tizen-037)', () => {
+  it('a 404 and a no-answer throw produce DIFFERENT verdicts for the same title', async () => {
+    const store = fakeStore();
+    const player = fakePlayer();
+    const seen: string[] = [];
+    const onUnresolved = vi.fn((_c: unknown, failure: { verdict: string }) => {
+      seen.push(failure.verdict);
+    });
+    let mode: 'gone' | 'offline' = 'gone';
+    const resolveMedia = vi.fn(async () => {
+      if (mode === 'gone') throw Object.assign(new Error('not found'), { status: 404 });
+      throw new Error('network down');
+    });
+    const unwatch = wirePendingPlayMediaDispatcher(store, { resolveMedia, player, onUnresolved });
+    try {
+      store.pendingPlayMedia = command();
+      await nextTick();
+      await nextTick();
+      // The TTL drain clears the slot; re-arm the same command for round two.
+      mode = 'offline';
+      store.pendingPlayMedia = command({ mediaId: 'media-10' });
+      await nextTick();
+      await nextTick();
+
+      expect(seen).toEqual(['missing', 'unreachable']);
     } finally {
       unwatch();
     }

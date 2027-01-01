@@ -19,7 +19,15 @@
  * initiate attempt shows the server an ANSWERED 4xx (it declined the
  * quick-connect flow, typically a pre-quick-connect build 404-ing the unknown
  * route), the session says so instead of blaming the network, and the surface
- * routes the viewer to the password pill.
+ * routes the viewer to the password pill. S-tizen-037 (finding tizen-057) adds
+ * the seventh: `malformed` — a `QuickConnectProtocolError` is the server
+ * ANSWERING with a body this client cannot read (no code, no secret, an
+ * incomplete token pair). Pre-cure it fell into the no-answer `error` arm and
+ * the panel blamed the network ("Could not reach the server") for a reply that
+ * arrived and was simply unreadable — and, per RT-050's own logic, burning
+ * retry/poll budget cannot make the same server speak a different shape. The
+ * class is reported as its own; the surface keeps a retry affordance (an
+ * unreadable answer is not a capability refusal — the next one may read).
  *
  * RT-055 (review tizen__exploiter #4) sharpens what `stop()` MEANS: a session
  * stopped while its initiate request is in flight now publishes NOTHING when
@@ -45,6 +53,7 @@ import {
   fetchPairingStatus,
   initiatePairing,
   redeemPairingToken,
+  QuickConnectProtocolError,
   type PairingTransport,
   type RedeemedTokens,
 } from './quickConnectClient';
@@ -58,6 +67,7 @@ export type PairingPhase =
   | 'expired'
   | 'abandoned'
   | 'unsupported'
+  | 'malformed'
   | 'error';
 
 /** Phases after which `run()` has stopped and will not poll again. */
@@ -67,6 +77,7 @@ const TERMINAL_PHASES: ReadonlySet<PairingPhase> = new Set<PairingPhase>([
   'expired',
   'abandoned',
   'unsupported',
+  'malformed',
   'error',
 ]);
 
@@ -223,6 +234,15 @@ export function createPairingSession(deps: PairingSessionDeps): PairingSession {
         // An answered 4xx refusal is now its own calm terminal `unsupported`;
         // no-answer throws (offline/DNS/timeout), 429 and 5xx keep `error`.
         // Either way: no code exists to poll; a calm dead-end, retryable.
+        // S-tizen-037 (finding tizen-057): the third arm the comment used to
+        // ADMIT as unfixed — a `QuickConnectProtocolError` is the server
+        // ANSWERING with a body we cannot read (no code / no secret). That is
+        // neither a refusal of the capability nor a failed network, so it ends
+        // as its own calm terminal `malformed`. Same-repo class, so
+        // `instanceof` is the class identity here, not an upstream pin.
+        if (error instanceof QuickConnectProtocolError) {
+          return finish('malformed');
+        }
         const status = httpStatusOf(error);
         if (status !== null && isUnsupportedRefusal(status)) {
           return finish('unsupported');
@@ -301,6 +321,13 @@ export function createPairingSession(deps: PairingSessionDeps): PairingSession {
               tokens = await redeemPairingToken(deps.client, offer);
               break;
             } catch (error) {
+              // S-tizen-037 (tizen-057): an incomplete token PAIR is a shape
+              // error on an ANSWERED success — deterministic, so it must not
+              // burn the redeem retry budget and land in the network-blaming
+              // `error` arm. Its own class, its own calm terminal.
+              if (error instanceof QuickConnectProtocolError) {
+                return finish('malformed');
+              }
               redeemFailures += 1;
               if (httpStatusOf(error) !== null || redeemFailures >= MAX_REDEEM_ATTEMPTS) {
                 return finish('error');

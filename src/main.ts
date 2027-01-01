@@ -43,7 +43,7 @@ import { createPlatformVisibilitySource } from './appState';
 import type { PlatformVisibility } from './appState';
 import { useRequestsStore } from './api/useRequestsStore';
 import { RELAY_PATH_KEY, RELAY_PORT_KEY } from './endpointOverrides';
-import { installRuntimeFailureCapture, recordRuntimeFailure, readRuntimeFailures, describeThrown, formatRuntimeFailureLine } from './runtimeDiagnostics';
+import { installRuntimeFailureCapture, recordRuntimeFailure, recordDiagnosticsFailure, readRuntimeFailures, describeThrown, formatRuntimeFailureLine } from './runtimeDiagnostics';
 import { createGuardedStorage, inMemoryStorage as inMemoryStorageShared, SERVER_URL_KEY } from './guardedStorage';
 import { installMediaActivityProbe } from './mediaActivity';
 import { applyTvMotionClass } from './tvMotion';
@@ -552,13 +552,17 @@ function wireHubRelayConsumer(
   });
   const dispatcherUnwire = wirePendingPlayMediaDispatcher(syncPlay, {
     player: usePlayerStore(pinia),
+    // S-tizen-037 (finding tizen-056): pre-cure this swallowed EVERY failure
+    // into `null`, so a deleted title (404), a lost permission (401/403), a
+    // dead network (no answer) and a broken server (5xx) were one
+    // indistinguishable "unresolvable" with zero telemetry to separate them.
+    // The throw now PROPAGATES — `syncplayDispatch.ts` reads the answered
+    // `status` structurally at the boundary and hands the refusal its class
+    // below. A 2xx with no item stays an honest `null` (answered, itemless —
+    // the dispatcher files it under `missing`).
     resolveMedia: async ({ mediaId }) => {
-      try {
-        const response = await client.get<{ item: MediaItem }>(`/api/v1/media/${encodeURIComponent(mediaId)}`);
-        return response.item ?? null;
-      } catch {
-        return null; // unresolved — the command stays in the store slot
-      }
+      const response = await client.get<{ item: MediaItem }>(`/api/v1/media/${encodeURIComponent(mediaId)}`);
+      return response.item ?? null;
     },
     // phlix-tizen-058 — the refusal now HAS a user surface: the same S510
     // notice lane one tick below (the UI toast store — app-level messages ride
@@ -568,7 +572,17 @@ function wireHubRelayConsumer(
     // itself stays filled for the bounded pick-up window and is drained
     // silently on expiry (`PENDING_PLAY_SLOT_TTL_MS`, syncplayDispatch.ts) —
     // this notice is the single disclosure, never a second one on expiry.
-    onUnresolved: ({ title }) => {
+    // S-tizen-037: the USER copy stays the one calm notice (058's law), but
+    // the on-device diagnostics ring now records the failure CLASS plus the
+    // raw cause, so support can tell "title gone" from "TV offline" from
+    // "session lost" without reproducing anything (same S-tizen-51 doctrine
+    // as the music-store lanes: translated headline on screen, classified
+    // cause on disk).
+    onUnresolved: ({ title }, failure) => {
+      recordDiagnosticsFailure({
+        kind: 'error',
+        message: `${failure.cause ?? 'media answer carried no item'} (hub.resolve.${failure.verdict}: ${title})`,
+      });
       toast.warning(tTizen('hub.unresolvedNotice', { title }), {
         duration: 6000,
       });

@@ -213,6 +213,7 @@ const quickConnect = {
   declined: 'L’association a été refusée.',
   expired: 'Ce code a expiré.',
   unreachable: 'Impossible de joindre le serveur.',
+  malformed: 'Le serveur a répondu, mais pas dans un format que ce TV peut lire. Réessayez ou utilisez votre mot de passe.',
   unsupported: 'Ce serveur ne propose pas encore la connexion par code — il doit être mis à jour. Utilisez plutôt votre mot de passe.',
   expiryNote: 'Expire dans quelques minutes — pas besoin de se presser.',
   tryAgain: 'Réessayer',

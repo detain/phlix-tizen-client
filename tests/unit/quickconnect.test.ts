@@ -305,11 +305,13 @@ describe('quickConnectSession — orchestrator', () => {
   // RT-058: a code the TV can never redeem is not a pairing. Pre-cure the session
   // happily polled such an offer to approval and then ate a 400 at redeem; now the
   // boundary refuses the offer up front and the surface gets a calm terminal phase.
-  it('RT-058: an initiate answer with no secret ends error — never a doomed poll loop', async () => {
+  // S-tizen-037 (tizen-057): that phase is now its OWN class — an unreadable
+  // ANSWER is `malformed`, not the network-blaming `error`.
+  it('RT-058: an initiate answer with no secret ends malformed — never a doomed poll loop', async () => {
     const client = new FakeTransport();
     client.respond({ code: 'ABCD-1234', interval: 1 }); // secretless = unredeemable
     const h = harness(client);
-    await expect(h.session.run()).resolves.toBe('error');
+    await expect(h.session.run()).resolves.toBe('malformed');
     expect(h.codes).toHaveLength(0);
     expect(client.calls.filter((c) => c.endpoint.endsWith('/status'))).toHaveLength(0);
   });
@@ -376,11 +378,15 @@ describe('quickConnectSession — orchestrator', () => {
     expect(h.applied).toHaveLength(0);
   });
 
-  it('a redeem protocol failure after approval resolves error (never throws out)', async () => {
+  // S-tizen-037 (tizen-057): the incomplete token pair is a SHAPE error on an
+  // ANSWERED success — it ends as its own `malformed` terminal instead of
+  // burning the redeem retry budget and landing in the network-blaming `error`
+  // arm ("Could not reach the server" for a reply that arrived).
+  it('a redeem protocol failure after approval resolves malformed (never throws out)', async () => {
     const client = new FakeTransport();
     client.respond({ code: 'ABCD-1234', secret: PAIRING_SECRET, interval: 1 }, { status: 'approved' }, { message: 'malformed' });
     const h = harness(client);
-    await expect(h.session.run()).resolves.toBe('error');
+    await expect(h.session.run()).resolves.toBe('malformed');
     expect(h.applied).toHaveLength(0);
   });
 
@@ -413,6 +419,34 @@ describe('quickConnectSession — orchestrator', () => {
       const h = harness(client);
       await expect(h.session.run()).resolves.toBe('error');
     }
+  });
+
+  // ── S-tizen-037 (finding tizen-057) — a SHAPE error reports its own class.
+  // Pre-cure an initiate answer that parsed to no code fell into the no-answer
+  // `error` arm and the panel read "Could not reach the server." — for a reply
+  // that ARRIVED. The protocol error is now its own calm terminal.
+  it('S-tizen-037: an initiate answer with no code resolves malformed, not error', async () => {
+    const client = new FakeTransport();
+    client.respond({ message: 'nope' }); // answered 2xx, unreadable shape
+    const h = harness(client);
+    await expect(h.session.run()).resolves.toBe('malformed');
+    expect(h.codes).toHaveLength(0);
+    expect(h.phases[h.phases.length - 1]).toBe('malformed');
+    expect(client.calls.filter((c) => c.endpoint.endsWith('/status'))).toHaveLength(0);
+  });
+
+  it('S-tizen-037: malformed stays distinct from unsupported AND error (three classes, three causes)', async () => {
+    const refused = new FakeTransport();
+    refused.respond(Object.assign(new Error('refused'), { status: 404 }));
+    await expect(harness(refused).session.run()).resolves.toBe('unsupported');
+
+    const offline = new FakeTransport();
+    offline.respond(new Error('connect failed'));
+    await expect(harness(offline).session.run()).resolves.toBe('error');
+
+    const misshapen = new FakeTransport();
+    misshapen.respond({ code: 'ABCD-1234' }); // code, no secret — answered, unreadable
+    await expect(harness(misshapen).session.run()).resolves.toBe('malformed');
   });
 
   // ── RT-055 (review tizen__exploiter #4) — a stopped session publishes nothing ──

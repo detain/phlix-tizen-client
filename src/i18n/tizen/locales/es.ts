@@ -216,6 +216,7 @@ const quickConnect = {
   declined: 'El emparejamiento fue rechazado.',
   expired: 'Ese código caducó.',
   unreachable: 'No se pudo contactar con el servidor.',
+  malformed: 'El servidor respondió, pero no en un formato que este TV pudo leer. Inténtalo de nuevo o usa tu contraseña.',
   unsupported: 'Este servidor aún no admite el inicio de sesión con código — necesita una actualización. Usa tu contraseña en su lugar.',
   expiryNote: 'Caduca en unos minutos — no hay prisa.',
   tryAgain: 'Intentar de nuevo',

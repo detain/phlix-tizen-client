@@ -507,4 +507,24 @@ describe('QuickConnectPanel — RT-050 error-copy arms', () => {
     expect(wrapper.find('.quick-connect__lead').text()).toBe('Could not reach the server.');
     expect(wrapper.find('[data-testid="qc-retry"]').exists()).toBe(true);
   });
+
+  // S-tizen-037 (tizen-057): the answered-but-unreadable arm reports ITS class
+  // — the copy says the answer came and could not be read, never blames the
+  // network, and keeps the retry affordance (unlike the capability refusal, a
+  // fresh initiate may answer in shape).
+  it('the malformed phase shows its own copy, not the unreachable wording, WITH a retry', async () => {
+    apiBaseRef.value = 'http://tv:8096';
+    const wrapper = mkPanel();
+    await nextTick();
+    await chooseCode(wrapper);
+    (captured.deps!.onStatusChange as (p: string) => void)('malformed');
+    await nextTick();
+    const lead = wrapper.find('.quick-connect__lead').text();
+    expect(lead).toBe(
+      'The server answered, but not in a form this TV could read. Try again, or use your password.',
+    );
+    expect(lead).not.toContain('Could not reach');
+    expect(wrapper.find('[data-testid="qc-retry"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="qc-dismiss"]').exists()).toBe(true);
+  });
 });

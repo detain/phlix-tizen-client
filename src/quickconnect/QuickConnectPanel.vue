@@ -110,8 +110,12 @@ const pairingActive = computed(() => eligible.value && mode.value === 'pairing')
 /** Terminal-but-recoverable states that offer a fresh attempt rather than a dead end.
  *  RT-050: `unsupported` is deliberately ABSENT — re-initiating against the same
  *  old server cannot change its answer; that copy routes to the password pill,
- *  which is permanently mounted below. */
-const retryable = computed(() => phase.value === 'denied' || phase.value === 'expired' || phase.value === 'error');
+ *  which is permanently mounted below. S-tizen-037 (tizen-057): `malformed` IS
+ *  present — an unreadable answer body is not a capability refusal; the next
+ *  initiate may answer in shape. */
+const retryable = computed(
+  () => phase.value === 'denied' || phase.value === 'expired' || phase.value === 'error' || phase.value === 'malformed',
+);
 
 function currentStatusText(): string {
   switch (phase.value) {
@@ -125,6 +129,8 @@ function currentStatusText(): string {
       return tTizen('quickConnect.expired');
     case 'unsupported':
       return tTizen('quickConnect.unsupported');
+    case 'malformed':
+      return tTizen('quickConnect.malformed');
     case 'error':
       return tTizen('quickConnect.unreachable');
     default:

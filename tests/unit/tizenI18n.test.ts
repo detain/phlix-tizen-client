@@ -199,6 +199,7 @@ const EXPECTED: Record<string, string> = {
   "quickConnect.declined": "Pairing was declined.",
   "quickConnect.expired": "That code expired.",
   "quickConnect.unreachable": "Could not reach the server.",
+  "quickConnect.malformed": "The server answered, but not in a form this TV could read. Try again, or use your password.",
   "quickConnect.unsupported": "This server can’t do code sign-in yet — it needs updating. Use your password instead.",
   "quickConnect.expiryNote": "Expires in a few minutes — no need to hurry.",
   "quickConnect.tryAgain": "Try again",

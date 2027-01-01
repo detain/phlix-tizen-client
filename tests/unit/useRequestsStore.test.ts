@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createRequestsStore, useRequestsStore } from '@/api/useRequestsStore';
 import type { RequestsStore } from '@/api/useRequestsStore';
+import { readRuntimeFailures } from '@/runtimeDiagnostics';
 
 const ALBUM = { kind: 'music.album', title: 'A1', artist: 'X' };
 const OTHER = { kind: 'music.album', title: 'A2', artist: 'X' };
@@ -384,5 +385,74 @@ describe('useRequestsStore — server-base generation (phlix-tizen-056 / S-tizen
   it('setServerBaseGeneration fails loud at the boundary on a non-string generation (Law 4)', () => {
     expect(() => store.setServerBaseGeneration(42 as unknown as string)).toThrow(TypeError);
     expect(() => store.setServerBaseGeneration(null)).not.toThrow(); // null is the unbound default, legal
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S-tizen-037 (finding tizen-058) — detached lanes log, they do not vanish.
+// subscribe()/refresh() start fetches nobody awaits; pre-cure their failures
+// ended in a bare `catch(() => undefined)`. They now feed the SHARED error
+// sink — the on-device diagnostics ring (S-tizen-51 doctrine: bounded,
+// never-throwing, lane-tagged) — and no bare swallow survives in the module.
+// ---------------------------------------------------------------------------
+describe('useRequestsStore — detached-lane failures reach the error sink (S-tizen-037)', () => {
+  let store: RequestsStore;
+
+  beforeEach(() => {
+    localStorage.clear(); // the ring is persisted through the setup mock
+    store = createRequestsStore();
+  });
+
+  it('a rejecting subscribe fetcher records one ring entry tagged with its lane', async () => {
+    store.subscribe(ALBUM, async () => {
+      throw new Error('subscribe lane down');
+    }, () => undefined);
+    await Promise.resolve();
+    await Promise.resolve(); // let the rejection handler settle into storage
+
+    const ring = readRuntimeFailures(localStorage);
+    expect(ring).toHaveLength(1);
+    expect(ring[0].kind).toBe('error');
+    expect(ring[0].message).toBe('Error: subscribe lane down (requests.subscribe)');
+  });
+
+  it('an immediate refresh failure records the refresh lane', async () => {
+    store.refresh(ALBUM, async () => {
+      throw new Error('refresh lane down');
+    }, { refreshIn: 0 });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const ring = readRuntimeFailures(localStorage);
+    expect(ring).toHaveLength(1);
+    expect(ring[0].message).toBe('Error: refresh lane down (requests.refresh)');
+  });
+
+  it('a scheduled refresh failure records the refresh.scheduled lane', async () => {
+    vi.useFakeTimers();
+    try {
+      store.refresh(ALBUM, async () => {
+        throw new Error('scheduled lane down');
+      }, { persistent: true, refreshIn: 200 });
+      await vi.advanceTimersByTimeAsync(200);
+
+      const ring = readRuntimeFailures(localStorage);
+      expect(ring).toHaveLength(1);
+      expect(ring[0].message).toBe('Error: scheduled lane down (requests.refresh.scheduled)');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('NO bare catch(() => undefined) swallow survives in the module (source pin)', () => {
+    const file = path.resolve(__dirname, '..', '..', 'src', 'api', 'useRequestsStore.ts');
+    const code = readFileSync(file, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '') // strip block comments
+      .replace(/^\s*\/\/.*$/gm, ''); // strip line comments
+
+    expect(code).not.toMatch(/catch\(\(\)\s*=>\s*undefined\)/);
+    // Exactly the three detached lanes, each routed through the sink (the
+    // sink-call form `=> logDetachedFailure(` — not the function definition).
+    expect(code.match(/=>\s*logDetachedFailure\(/g) ?? []).toHaveLength(3);
   });
 });

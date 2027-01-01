@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { PhlixMessagesConfig } from '@phlix/ui';
+import { readRuntimeFailures } from '@/runtimeDiagnostics';
 
 // --- Module mocks -----------------------------------------------------------
 // CSS side-effect imports are meaningless under jsdom — stub them out.
@@ -775,13 +776,15 @@ describe('boot (Tizen renderer entry)', () => {
       expect.objectContaining({ onUnresolved: expect.any(Function) })
     );
     const dispatchDeps = wirePendingPlayMediaDispatcherMock.mock.calls.at(-1)![1] as {
-      onUnresolved: (command: { title: string }) => void;
+      onUnresolved: (command: { title: string }, failure: { verdict: string; cause: string | null }) => void;
     };
 
-    // Driving the real callback: the S510 lane carries it — the UI toast
-    // store, one non-modal auto-dismissing warning, the tizen-catalog EN
-    // bytes rendered with the refused title interpolated.
-    dispatchDeps.onUnresolved({ title: 'Inception' });
+    // S-tizen-037 (tizen-056): the seam now carries the refusal's CLASS beside
+    // the command — the USER copy stays the one calm 058 notice, while the
+    // on-device diagnostics ring records the verdict + raw cause, so a gone
+    // title, a lost session and a dead network stop being one story.
+    globalThis.localStorage.clear();
+    dispatchDeps.onUnresolved({ title: 'Inception' }, { verdict: 'missing', cause: 'Error: not found' });
     expect(toastWarning).toHaveBeenCalledTimes(1);
     expect(toastWarning.mock.calls[0][0]).toBe(
       'Couldn\u2019t start Inception \u2014 it isn\u2019t available right now.'
@@ -790,6 +793,11 @@ describe('boot (Tizen renderer entry)', () => {
     // Never a modal, never the D-pad echo lane: dismiss/WARN carry the toast
     // store's own lifecycle only (the dispatcher drains the slot on TTL).
     expect(toastWarning.mock.calls.length).toBe(1);
+    // The distinct-telemetry half: the ring entry names the verdict class and
+    // the title, with the raw cause in front.
+    const ring = readRuntimeFailures(globalThis.localStorage);
+    expect(ring).toHaveLength(1);
+    expect(ring[0].message).toBe('Error: not found (hub.resolve.missing: Inception)');
   });
 
   it('tizen-038: wires onStale to the S510 notice lane — one auto-dismissing warning naming the title', async () => {

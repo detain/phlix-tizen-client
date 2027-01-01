@@ -22,7 +22,14 @@
  *   BOUNDED, not permanent (phlix-tizen-058): after
  *   {@link PENDING_PLAY_SLOT_TTL_MS} the wiring drains THAT command from the
  *   slot silently — the notice already fired at refusal time, and a dead title
- *   must never pin the slot forever as a fake "pending play".
+ *   must never pin the slot forever as a fake "pending play". Since
+ *   S-tizen-037 (finding tizen-056) the refusal also carries a TYPED verdict:
+ *   `onUnresolved` receives a {@link PendingMediaFailure} classifying the cause
+ *   (`missing` / `unauthorized` / `unreachable` / `server-error`), derived by
+ *   {@link classifyMediaResolveError} from whatever the resolver threw (a bare
+ *   `null` return is an answered-but-itemless `missing`), so the host's
+ *   telemetry distinguishes a dead title from a dead network instead of seeing
+ *   one indistinguishable "unresolvable".
  * - A NEWER command may replace the one being resolved (the hub can push
  *   again while a slow resolution is in flight); the stale-resolution guard
  *   drops the result so the wrong title is never loaded (ui review fix).
@@ -55,6 +62,7 @@
 import { watch } from 'vue';
 import type { MediaItem } from '@phlix/ui';
 import type { PendingPlayMediaCommand } from './api/hubRelay';
+import { describeThrown } from './runtimeDiagnostics';
 
 /** The store surface this dispatcher touches (structural, for test fakes). */
 export interface PendingPlayMediaStore {
@@ -115,8 +123,63 @@ export function isPendingCommandStale(
   return Math.abs(nowMs / 1000 - issuedAt) > maxSkewS;
 }
 
+/**
+ * S-tizen-037 (finding tizen-056) — WHY a pending "play X" could not be
+ * resolved. Pre-cure `main.ts`'s `resolveMedia` collapsed every failure — a
+ * deleted title (404), a permission loss (401/403), a dead network (no
+ * answer), a broken server (5xx) — into one indistinguishable `null`, so the
+ * host's single notice was the whole story and no telemetry could tell a
+ * missing title from an offline TV. The dispatcher now classifies whatever the
+ * resolver threw (structural `status` read — the SAME boundary-parse doctrine
+ * as `quickConnectSession.ts`'s `httpStatusOf`: the `@phlix/ui` `ApiClient`
+ * rejects with its `ApiError` carrying `status` when the server ANSWERED
+ * non-2xx, and with `NetworkError`/`TimeoutError` — no status at all — when
+ * nothing arrived; reading the property keeps this module free of upstream
+ * class identity and testable with plain fakes) and hands the host a
+ * {@link PendingMediaFailure} beside the command. A resolver that ANSWERED
+ * with no item (`null` return) is an answered-but-itemless `missing` with no
+ * raw cause.
+ *
+ * The four classes are closed and distinct:
+ * - `missing` — 404/410, or a 2xx whose body carried no item: the title is
+ *   gone (or never was). Retrying the same id will not help.
+ * - `unauthorized` — 401/403: the server is reachable and answered; the TV's
+ *   credentials may not load this title (profile change, revoked session).
+ * - `unreachable` — no HTTP status at all: offline / DNS / timeout.
+ * - `server-error` — any other ANSWERED refusal (5xx, 429, 4xx outside the
+ *   named classes): the endpoint exists and broke or declined; neither a dead
+ *   network nor a dead title.
+ */
+export type PendingMediaVerdict = 'missing' | 'unauthorized' | 'unreachable' | 'server-error';
+
+/** One unresolved-play refusal: its class + the raw thrown value's one-line
+ *  summary (`null` when the server answered cleanly with no item). */
+export interface PendingMediaFailure {
+  verdict: PendingMediaVerdict;
+  cause: string | null;
+}
+
+/** Classify a `resolveMedia` throw into its verdict. Pure; exported for tests. */
+export function classifyMediaResolveError(error: unknown): PendingMediaFailure {
+  const cause = describeThrown(error);
+  const status =
+    typeof error === 'object' && error !== null && 'status' in error
+      ? (error as { status: unknown }).status
+      : null;
+  if (typeof status !== 'number' || !Number.isInteger(status)) {
+    return { verdict: 'unreachable', cause }; // no answered status: nothing arrived
+  }
+  if (status === 401 || status === 403) return { verdict: 'unauthorized', cause };
+  if (status === 404 || status === 410) return { verdict: 'missing', cause };
+  return { verdict: 'server-error', cause }; // answered, but not a named class
+}
+
 export interface PendingPlayMediaDeps {
-  /** Resolve a bare media id to a playable item; `null`/throw = unresolved. */
+  /** Resolve a bare media id to a playable item; `null`/throw = unresolved.
+   *  S-tizen-037: THROW the real cause (let the client error propagate) — the
+   *  dispatcher classifies it into a {@link PendingMediaVerdict}; a swallowed
+   *  throw degrades to the itemless-`null` `missing` verdict and loses the
+   *  distinction, which is the bug class this row closes. */
   resolveMedia: (
     command: { mediaId: string; title: string },
   ) => Promise<MediaItem | null> | MediaItem | null;
@@ -127,8 +190,11 @@ export interface PendingPlayMediaDeps {
    *  can pick the command up later — the hold is bounded by
    *  {@link PENDING_PLAY_SLOT_TTL_MS} (phlix-tizen-058), after which the slot
    *  is drained silently. Hosts surface the refusal here; production wires
-   *  this to the S510 notice lane (`main.ts`). */
-  onUnresolved?: (command: PendingPlayMediaCommand) => void;
+   *  this to the S510 notice lane (`main.ts`). S-tizen-037 adds the second
+   *  argument: the refusal's CLASS + raw cause, for distinct telemetry (the
+   *  user notice stays the single calm one — phlix-tizen-058's one-notice law
+   *  is untouched). */
+  onUnresolved?: (command: PendingPlayMediaCommand, failure: PendingMediaFailure) => void;
   /** Called when a command arrived too far from the TV's clock (see
    *  {@link PENDING_COMMAND_MAX_SKEW_S}). The slot IS consumed in that case —
    *  a stale command must never start playback later. */
@@ -183,10 +249,14 @@ export function wirePendingPlayMediaDispatcher(
         return;
       }
       let item: MediaItem | null;
+      // S-tizen-037 (tizen-056): the throw is not merely "null with extra
+      // steps" — it carries WHY, and the class survives to the host.
+      let thrown: PendingMediaFailure | null = null;
       try {
         item = await deps.resolveMedia({ mediaId: command.mediaId, title: command.title });
-      } catch {
+      } catch (error) {
         item = null; // resolution failure falls back to onUnresolved, like null
+        thrown = classifyMediaResolveError(error);
       }
       // A newer command may have replaced this one while the resolver ran —
       // applying a STALE resolution would load the wrong title. S-tizen-005:
@@ -220,7 +290,12 @@ export function wirePendingPlayMediaDispatcher(
         store.consumePendingPlayMedia();
         return;
       }
-      deps.onUnresolved?.(command);
+      // S-tizen-037 (tizen-056): the refusal arrives WITH its class — a thrown
+      // resolver error is classified, an itemless `null` return is an
+      // answered-but-absent `missing`. The user notice stays the single calm
+      // one (phlix-tizen-058 law); the verdict is what the host's TELEMETRY
+      // branches on.
+      deps.onUnresolved?.(command, thrown ?? { verdict: 'missing', cause: null });
       // phlix-tizen-058 — bounded hold. The notice fired above; from here the
       // command may be picked up (a newer frame replaces it, or a host with a
       // later play path reads the slot) only within the TTL window. Identity

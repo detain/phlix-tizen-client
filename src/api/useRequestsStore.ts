@@ -88,6 +88,26 @@
  * @license   MIT
  */
 
+import { describeThrown, recordDiagnosticsFailure } from '../runtimeDiagnostics';
+
+/**
+ * S-tizen-037 (finding tizen-058) — the SHARED ERROR SINK for detached lanes.
+ *
+ * `subscribe()` and `refresh()` start fetches nobody awaits: the rejection had
+ * nowhere to surface, and pre-cure the three detached lanes ended in a bare
+ * `catch(() => undefined)` — the failure simply vanished. They now log through
+ * `recordDiagnosticsFailure`, the same bounded on-device ring the music-store
+ * lanes already feed (S-tizen-51 doctrine: a handled failure keeps its raw
+ * cause on-device with the failing lane as context; the ring never throws, is
+ * burst-suppressed and capped, so a persistently failing fetcher cannot become
+ * a write storm). The lane tag names which detached arm failed; a superseded
+ * generation's rejection may still land here once — bounded, and honest about
+ * a real failed attempt.
+ */
+function logDetachedFailure(lane: string, error: unknown): void {
+  recordDiagnosticsFailure({ kind: 'error', message: `${describeThrown(error)} (requests.${lane})` });
+}
+
 /** A zero-arg thunk that performs the underlying (async) work for a key. */
 export type Fetcher<T> = () => Promise<T>;
 
@@ -304,7 +324,7 @@ export function createRequestsStore(): RequestsStore {
     listeners.set(sub, onResult as (value: unknown) => void);
     entry.subscribers.add(sub);
 
-    if (!entry.inFlight) void run(entry).catch(() => undefined);
+    if (!entry.inFlight) void run(entry).catch((error: unknown) => logDetachedFailure('subscribe', error));
 
     let active = true;
     return () => {
@@ -320,14 +340,14 @@ export function createRequestsStore(): RequestsStore {
 
     const window = entry.options.refreshIn;
     if (window <= 0) {
-      void run(entry).catch(() => undefined);
+      void run(entry).catch((error: unknown) => logDetachedFailure('refresh', error));
       return;
     }
     // Coalesce: a refresh already scheduled inside the window wins — do not arm a second.
     if (entry.refreshTimer) return;
     entry.refreshTimer = setTimeout(() => {
       entry.refreshTimer = null;
-      void run(entry).catch(() => undefined);
+      void run(entry).catch((error: unknown) => logDetachedFailure('refresh.scheduled', error));
     }, window);
   }
 

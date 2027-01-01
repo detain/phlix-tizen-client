@@ -214,6 +214,7 @@ const quickConnect = {
   declined: 'O pareamento foi recusado.',
   expired: 'Esse código expirou.',
   unreachable: 'Não foi possível acessar o servidor.',
+  malformed: 'O servidor respondeu, mas não em um formato que esta TV consegue ler. Tente de novo ou use sua senha.',
   unsupported: 'Este servidor ainda não permite entrar com código — precisa ser atualizado. Use sua senha em vez disso.',
   expiryNote: 'Expira em alguns minutos — sem pressa.',
   tryAgain: 'Tentar novamente',
