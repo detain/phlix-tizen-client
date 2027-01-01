@@ -1181,31 +1181,57 @@ export const useSyncPlayStore = defineStore('phlix-syncplay-tizen', () => {
   }
 
   /**
-   * Watch the visibility edge on the SAME seam armVisibleWindowRetry uses
-   * (setSyncPlayVisibilitySource / document fallback). On a hidden→visible
-   * transition with a socket that is open but silent past the threshold,
-   * force-close it: the existing onclose identity-guarded ladder takes the
-   * reconnect exactly as if the standby had been honest enough to fire an
-   * event. Fresh sockets and absent connections are no-ops.
+   * Watch the resume edges on the SAME seams armVisibleWindowRetry uses
+   * (setSyncPlayVisibilitySource / document fallback + the phlix-tizen-008
+   * online source / window fallback). On a hidden→visible transition with a
+   * socket that is open but silent past the threshold, force-close it: the
+   * existing onclose identity-guarded ladder takes the reconnect exactly as
+   * if the standby had been honest enough to fire an event. Fresh sockets and
+   * absent connections are no-ops.
+   *
+   * S-tizen-029 (finding tizen-055): the watch now pairs `online` with
+   * `visibilitychange` exactly like its hub-relay twin
+   * (api/hubRelay.ts armHubLivenessWatch, which has carried both edges since
+   * phlix-tizen-012). The twin's law holds verbatim here: the network edge IS
+   * the event (a route restored under a panel that never slept is the
+   * standby hole without any visibility transition), so it runs the same
+   * silence check with no hidden→visible bookkeeping. Needs at least one
+   * source — a headless host with neither simply never arms.
    */
   function armLivenessWatch(): void {
     if (livenessCleanup !== null) return; // already watching — never double-listen
     const source = resolveSyncPlayVisibilitySource();
-    if (!source) return; // no visibility signal here (opt-out / non-DOM): nothing to watch
-    const onVisibilityChange = () => {
-      if (source.visibilityState !== 'visible') {
-        livenessWasHidden = true;
-        return;
-      }
-      if (!livenessWasHidden) return; // only a REAL hidden→visible edge
-      livenessWasHidden = false;
+    const online = resolveSyncPlayOnlineSource();
+    if (!source && !online) return; // no signal here (opt-out / non-DOM): nothing to watch
+    /** The shared force-close: an open-but-silent zombie dies into the ladder. */
+    const check = (): void => {
       const conn = wsConnection.value;
       if (conn === null) return; // not our problem: the ladder/rejoin lanes own this state
       if (Date.now() - lastServerFrameAt.value <= SYNCPLAY_LIVENESS_SILENCE_MS) return; // link is talking
       conn.close(4000, 'liveness-silence');
     };
-    source.addEventListener('visibilitychange', onVisibilityChange);
-    livenessCleanup = () => source.removeEventListener('visibilitychange', onVisibilityChange);
+    const cleanups: Array<() => void> = [];
+    if (source) {
+      const onVisibilityChange = () => {
+        if (source.visibilityState !== 'visible') {
+          livenessWasHidden = true;
+          return;
+        }
+        if (!livenessWasHidden) return; // only a REAL hidden→visible edge
+        livenessWasHidden = false;
+        check();
+      };
+      source.addEventListener('visibilitychange', onVisibilityChange);
+      cleanups.push(() => source.removeEventListener('visibilitychange', onVisibilityChange));
+    }
+    if (online) {
+      const onOnline = () => check(); // the online event itself is the edge (route restored)
+      online.addEventListener('online', onOnline);
+      cleanups.push(() => online.removeEventListener('online', onOnline));
+    }
+    livenessCleanup = () => {
+      for (const fn of cleanups) fn();
+    };
   }
 
   function disarmLivenessWatch(): void {

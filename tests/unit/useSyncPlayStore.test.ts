@@ -1553,6 +1553,63 @@ describe('useSyncPlayStore', () => {
       store.disconnectWs();
       expect(src.handlers).toHaveLength(0);
     });
+
+    // ── S-tizen-029 (finding tizen-055): the liveness watch pairs `online`
+    // with `visibilitychange` exactly like its hubRelay twin
+    // (armHubLivenessWatch, phlix-tizen-012). A TV that never sleeps loses its
+    // route to a router reboot with NO visibility transition — the online edge
+    // is that hole's only observable. The twin's law holds verbatim: the
+    // network event IS the edge, so it runs the same silence check with no
+    // hidden→visible bookkeeping.
+    it('S-tizen-029 (tizen-055): an online edge under a never-slept panel force-closes the silent zombie; fresh bytes survive it', () => {
+      const online = {
+        handlers: [] as Array<() => void>,
+        addEventListener(_t: string, cb: () => void) { online.handlers.push(cb); },
+        removeEventListener(_t: string, cb: () => void) {
+          const i = online.handlers.indexOf(cb);
+          if (i >= 0) online.handlers.splice(i, 1);
+        },
+        fire() { online.handlers.slice().forEach((h) => h()); },
+      };
+      const src = fakeSource();
+      src.visibilityState = 'visible'; // the panel never slept — no hidden→visible will come
+      const store = useSyncPlayStore();
+      store.setSyncPlayVisibilitySource(src);
+      store.setSyncPlayOnlineSource(online);
+      const socket = connectAndOpen(store);
+      expect(online.handlers.length).toBe(1); // the pairing arms at open, like the twin
+      online.fire(); // stamp is fresh: a talking link is never killed by an edge
+      expect(socket.close).not.toHaveBeenCalled();
+      store.lastServerFrameAt = Date.now() - 31_000; // standby black-hole shape
+      online.fire();
+      expect(socket.close).toHaveBeenCalledTimes(1);
+      expect((socket.close as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe(4000);
+      store.disconnectWs();
+      expect(src.handlers).toHaveLength(0); // listener-paired law: BOTH edges die with the watch
+      expect(online.handlers).toHaveLength(0);
+    });
+
+    it('S-tizen-029 (tizen-055): visibility opt-out alone no longer starves the watch — the online edge arms on its own (twin parity)', () => {
+      const online = {
+        handlers: [] as Array<() => void>,
+        addEventListener(_t: string, cb: () => void) { online.handlers.push(cb); },
+        removeEventListener(_t: string, cb: () => void) {
+          const i = online.handlers.indexOf(cb);
+          if (i >= 0) online.handlers.splice(i, 1);
+        },
+        fire() { online.handlers.slice().forEach((h) => h()); },
+      };
+      const store = useSyncPlayStore();
+      store.setSyncPlayVisibilitySource(null); // explicit opt-out of the visibility half
+      store.setSyncPlayOnlineSource(online);   // (the spent-LADDER terminal give-up above is unaffected)
+      const socket = connectAndOpen(store);
+      expect(online.handlers.length).toBe(1); // at least one source arms the watch — twin law
+      store.lastServerFrameAt = Date.now() - 31_000;
+      online.fire();
+      expect(socket.close).toHaveBeenCalledTimes(1);
+      store.disconnectWs();
+      expect(online.handlers).toHaveLength(0);
+    });
   });
 
   // ── S-sp-014 (finding phlix-syncplay-014): the §5 ping loop ──────────────────

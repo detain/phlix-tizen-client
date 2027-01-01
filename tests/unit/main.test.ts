@@ -635,6 +635,74 @@ describe('boot (Tizen renderer entry)', () => {
     );
   });
 
+  it('S-tizen-029 (tizen-039): off-platform boot feeds the relay the plain document BY IDENTITY — byte-identical pre-cure shape', async () => {
+    const resolved = {
+      serverId: 'srv-abc123',
+      hubBaseUrl: 'http://hub-tv:8800',
+      tokenProvider: () => 'relay-tok'
+    };
+    resolveHubRelayConfigMock.mockReturnValue(resolved);
+
+    const mod = await import('@/main');
+    await mod.boot();
+
+    // at(-1): the module-load implicit boot (when this file's first import)
+    // and the explicit boot both dial; the LAST config is this test's boot.
+    const openCfg = openHubRelayConnectionMock.mock.calls.at(-1)![0] as {
+      visibilitySource: unknown;
+    };
+    // No `tizen` global in jsdom: the composite is never built; the relay's
+    // S510 wait + phlix-tizen-012 watch keep listening on the very `document`
+    // they resolved by default before this row landed.
+    expect(openCfg.visibilitySource).toBe(document);
+  });
+
+  it('S-tizen-029 (tizen-039): a platform AppStateListener edge feeds the SAME re-sync wait the relay armed', async () => {
+    const registered: Array<(state: string) => void> = [];
+    const addAppStateListener = vi.fn((l: (state: string) => void) => registered.push(l));
+    const removeAppStateListener = vi.fn();
+    (globalThis as { tizen?: unknown }).tizen = {
+      application: { getCurrentApplication: () => ({ addAppStateListener, removeAppStateListener }) },
+    };
+    try {
+      const resolved = {
+        serverId: 'srv-abc123',
+        hubBaseUrl: 'http://hub-tv:8800',
+        tokenProvider: () => 'relay-tok'
+      };
+      resolveHubRelayConfigMock.mockReturnValue(resolved);
+
+      const mod = await import('@/main');
+      await mod.boot();
+
+      // Registered once per boot (this file re-imports under resetModules, so
+      // the module-load implicit boot + the explicit boot = two), and the
+      // relay config carries the composite — the platform lifecycle event,
+      // not a second dispatcher.
+      expect(addAppStateListener).toHaveBeenCalledTimes(2);
+      const platformEdge = registered.at(-1)!;
+      const openCfg = openHubRelayConnectionMock.mock.calls.at(-1)![0] as {
+        visibilitySource: {
+          visibilityState: string;
+          addEventListener: (t: string, l: () => void) => void;
+        };
+      };
+      const source = openCfg.visibilitySource;
+      expect(source).not.toBe(document);
+
+      const wakes: string[] = [];
+      source.addEventListener('visibilitychange', () => wakes.push(source.visibilityState));
+      platformEdge('pause'); // HOME parks the app — the DOM may never say hidden
+      expect(wakes).toEqual(['hidden']);
+      platformEdge('resume'); // the foreground edge the duties were waiting for
+      expect(wakes).toEqual(['hidden', 'visible']);
+      platformEdge('terminate'); // dying app: no edge, nothing left to re-sync
+      expect(wakes).toEqual(['hidden', 'visible']);
+    } finally {
+      delete (globalThis as { tizen?: unknown }).tizen;
+    }
+  });
+
   it('S-tizen-22 fix1 (phlix-tizen-025): the relay token store is CONSTRUCTED WITH the boot-probed storage surface — one guarded identity, no second raw read', async () => {
     // Review r1 MAJOR-2: pre-fix the ApiClient's LocalStorageTokenStore was
     // built with NO backing argument — a sealed-store default that re-reads

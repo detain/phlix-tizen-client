@@ -38,6 +38,9 @@ import { installTizenBridge, readPhlixAppContext } from './tizenBridge';
 import { installRemoteManager } from './remote/RemoteManager';
 import { installGamepadBridge } from './remote/gamepadBridge';
 import { resolveHubRelayConfig, openHubRelayConnection, closeHubRelayConnection, insecureRelayHatchEnabled } from './api/hubRelay';
+import type { HubRelayVisibilitySource } from './api/hubRelay';
+import { createPlatformVisibilitySource } from './appState';
+import type { PlatformVisibility } from './appState';
 import { useRequestsStore } from './api/useRequestsStore';
 import { RELAY_PATH_KEY, RELAY_PORT_KEY } from './endpointOverrides';
 import { installRuntimeFailureCapture, recordRuntimeFailure, readRuntimeFailures, describeThrown, formatRuntimeFailureLine } from './runtimeDiagnostics';
@@ -463,6 +466,13 @@ function wireHubRelayConsumer(
   apiBase: string,
   storage: Storage,
   deviceHeaders: Record<string, string>,
+  // S-tizen-029 (finding tizen-039) — the boot-scoped platform lifecycle
+  // source (DOM visibility + Tizen AppStateListener folded into the ONE
+  // visibility vocabulary). Threaded into the relay config so the S510 wait
+  // and the phlix-tizen-012 standby watch wake from the platform edge too;
+  // off-platform this is the plain `document` — the pre-cure default, by
+  // identity.
+  visibilitySource: HubRelayVisibilitySource | null,
 ): () => void {
   const hubRelay = resolveHubRelayConfig({
     serverUrl: credentialRelayFallback(apiBase),
@@ -493,6 +503,14 @@ function wireHubRelayConsumer(
   let hubPausedNoticeId: number | null = null;
   openHubRelayConnection({
     ...hubRelay,
+    // S-tizen-029 (finding tizen-039): the boot-scoped platform lifecycle
+    // source replaces the module's document-only default — the S510 wait and
+    // the phlix-tizen-012 standby watch now wake off `tizen.application`
+    // pause/resume too, not just DOM visibilitychange. Off-platform the value
+    // IS the plain document (or null), so the pre-cure shape survives by
+    // identity; the relay's own resolve-arms (`visibilitySource !== undefined`
+    // wins) treat an explicit null exactly like its documented opt-out.
+    visibilitySource,
     onPendingCommand: (command) => syncPlay.applyPendingPlayMedia(command),
     onStatusChange: (status) => {
       if (status === 'waiting-visible') {
@@ -750,11 +768,18 @@ async function bootInto(
   let relayBase = apiBase;
   let relayTeardown: (() => void) | null = null;
   let relayPinia: Pinia | null = null;
+  // S-tizen-029 (finding tizen-039) — the boot-scoped platform visibility
+  // source, created ONCE at the boot tail beside the wiring that consumes it;
+  // the rewire lane re-uses the SAME source, so one AppStateListener
+  // registration lives for the whole boot (the release rides bootTeardowns,
+  // never the per-wiring teardown).
+  let platformVisibility: PlatformVisibility | null = null;
   function rewireRelayConsumer(): void {
     relayTeardown?.();
-    relayTeardown = relayPinia
-      ? wireHubRelayConsumer(relayPinia, relayBase, storage, deviceHeaders)
-      : null;
+    relayTeardown =
+      relayPinia && platformVisibility
+        ? wireHubRelayConsumer(relayPinia, relayBase, storage, deviceHeaders, platformVisibility.source)
+        : null;
   }
 
   // S-tizen-002 (tizen-002 High) — the requests-store coalescing key is
@@ -997,8 +1022,22 @@ async function bootInto(
   // S-tizen-03: boot keeps the teardown handle (and the live base) so the
   // Connect re-point path and the identity watch below can retire this
   // wiring instead of leaving it frozen at the boot-time base.
+  // S-tizen-029 (finding tizen-039) — the platform-native lifecycle edge is
+  // registered HERE, alongside the visibility handlers it joins: boot folds
+  // `tizen.application.addAppStateListener` into the ONE
+  // HubRelayVisibilitySource vocabulary and feeds it to the re-sync duties
+  // (the relay's S510 wait + phlix-tizen-012 standby watch through the wiring
+  // below). The wrapper store's dormant twin is deliberately NOT injected —
+  // the phlix-tizen-016 adjudication keeps production on the pending-media
+  // seams only (see its census in tests/unit/useSyncPlayStore.test.ts).
+  // Off-platform (browser dev / jsdom) the factory hands back the plain
+  // document BY IDENTITY and a no-op release, so boot stays byte-identical
+  // there (the registerKeys silent-no-op law). The release rides
+  // bootTeardowns the moment it exists (S-tizen-48 ledger law).
+  platformVisibility = createPlatformVisibilitySource();
+  bootTeardowns.push(platformVisibility.release);
   relayPinia = pinia;
-  relayTeardown = wireHubRelayConsumer(pinia, relayBase, storage, deviceHeaders);
+  relayTeardown = wireHubRelayConsumer(pinia, relayBase, storage, deviceHeaders, platformVisibility.source);
   // S-tizen-48: a LIVE-REFERENCE shim, not the raw handle — if the identity
   // watch rewires before an abort, relayTeardown points at the CURRENT
   // wiring and that is the one the drain must retire (the shim fires for a
