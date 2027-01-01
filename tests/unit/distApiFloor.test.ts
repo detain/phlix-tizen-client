@@ -59,6 +59,21 @@
  * only; and re-derived the same day at the vite 8.3.8 (rolldown) rebuild
  * closing this wave (entry index-D9xcKabx.js) — the census moved exactly as
  * the rotation comments below attribute.
+ *
+ * S-tizen-026 (findings tizen-035 / tizen-036, 2026-12-31) adds the
+ * UI-DIST CENSUS block: the agent docs state chunk facts about the vendored
+ * @phlix/ui graph — the S517 flag's effect on the admin-layout chunk
+ * (AGENTS.md/CLAUDE.md/DEVELOPER.md), the shipped Connect-screen "Scan"
+ * affordance behind the `connectScan ?? null` gate (AGENTS.md), and the
+ * `config.errorHandler` zero-vendor-set proof behind the tizen bridge
+ * (AGENTS.md). Each was kept true only by a hand re-grep at every re-pin —
+ * and the AdminLayout claim was FALSE at the finding (tizen-036: the chunk
+ * ships in the default build; the flag gates route/menu registration only).
+ * Every cited fact is now pinned against the committed package/ bytes with
+ * the corrected doc wording pinned beside it, so a re-pin that moves the
+ * graph reddens the census arm and rotates pin + docs together instead of
+ * letting the prose rot silently (tizen-035). Census measured 2026-12-31
+ * over package/assets/*.js (144 chunks) at the #v1.1.2 pin.
  */
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -961,6 +976,114 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
           text.includes('docs/runtime-floor.md');
         expect(bounded, `${rel} speaks engine versions but does not state the Chromium ≥ 85 contract + canonical pointer`).toBe(true);
       }
+    });
+  });
+
+  /* ------------------------------------------------------------------------
+   * UI-DIST CENSUS (S-tizen-026 / findings tizen-035 + tizen-036) — the agent
+   * docs (AGENTS.md, CLAUDE.md, DEVELOPER.md) state FACTS about the vendored
+   * @phlix/ui chunk graph: what the default-off VITE_PHLIX_TV_ADMIN flag does
+   * and does not drop, that the ui Connect screen ships its Scan affordance
+   * behind the `connectScan ?? null` gate, and that the vendored ui sets no
+   * `config.errorHandler` (the tizen bridge owns the single assignment).
+   * Until now each claim lived on a hand re-grep "at every re-pin" — and the
+   * AdminLayout claim was outright FALSE at the finding (tizen-036: the chunk
+   * ships in the default build; the flag gates nav-entry + route-spread
+   * only). This block mechanizes every cited chunk fact against the
+   * committed package/ bytes (plus the installed vendor dist for the
+   * vendor-side legs) and pins the corrected doc wording beside it: a re-pin
+   * that moves the graph, or a doc edit that drifts from the bytes, reddens
+   * here. Rotation law as everywhere in this file — moved pins are re-pins
+   * with attribution, never silent resets. Measured 2026-12-31 at the
+   * #v1.1.2 pin: 144 package/assets chunks, 202 vendor dist files.
+   * ---------------------------------------------------------------------- */
+  describe('ui-dist census — doc chunk facts vs the shipped graph (tizen-035 / tizen-036)', () => {
+    const REPO = join(__dirname, '..', '..');
+    const UI_DIST_DIR = join(REPO, 'node_modules', '@phlix', 'ui', 'dist');
+
+    function uiDistFiles(): string[] {
+      expect(existsSync(UI_DIST_DIR), `installed @phlix/ui dist missing: ${UI_DIST_DIR}`).toBe(true);
+      return readdirSync(UI_DIST_DIR).filter((f) => f.endsWith('.js'));
+    }
+
+    it('AdminLayout: the chunk SHIPS in the default build; the flag gates routes only (tizen-036)', () => {
+      // The false claim ("the flag drops the admin-layout chunk") survived
+      // because nothing re-grepped the committed bytes. Truth on disk at
+      // #v1.1.2: exactly one AdminLayout-*.js in package/assets, referenced
+      // twice from the entry chunk (the preload map + the lazy import() at
+      // buildAdminRoutes' spread site) — with the flag off no route ever
+      // resolves to it, so it is shipped-but-never-fetched, NOT dropped. A
+      // re-pin (or ui follow-up) that actually excludes the chunk reddens
+      // the length pin HERE: rotate the pin and the three doc bullets
+      // together, with attribution.
+      const adminChunks = assetFiles().filter((f) => f.startsWith('AdminLayout-'));
+      expect(adminChunks.length, 'AdminLayout chunk count in the committed build').toBe(1);
+      expect(countOccurrences(readAsset(entryChunkName()), 'AdminLayout-')).toBe(2);
+      // The chunk never self-references its own name — both entry hits are
+      // host-side linkage.
+      expect(countOccurrences(readAsset(adminChunks[0]), 'AdminLayout-')).toBe(0);
+    });
+
+    it('the corrected AdminLayout wording is pinned in all three doc surfaces (tizen-036)', () => {
+      // The census only stays honest if the prose it pins says the same
+      // thing: the shared marker "admin-layout chunk still ships" must
+      // appear on every surface that ever carried the claim, and no retired
+      // false phrasing may come back. Re-introducing "drops the admin-layout
+      // chunk" without moving the graph is a lie about the shipped bytes —
+      // red here.
+      for (const rel of ['AGENTS.md', 'CLAUDE.md', 'DEVELOPER.md']) {
+        const doc = readFileSync(join(REPO, rel), 'utf8');
+        expect(doc, `${rel} carries the corrected AdminLayout claim`).toContain(
+          'admin-layout chunk still ships'
+        );
+        expect(
+          doc,
+          `${rel} revives a false admin-layout exclusion claim`
+        ).not.toMatch(
+          /drops the admin-layout chunk|plus the admin-layout chunk|keeps the admin-layout chunk out of boot/
+        );
+      }
+    });
+
+    it('ConnectPage: the ui Scan affordance ships behind the connectScan gate at the pin (tizen-035)', () => {
+      // AGENTS.md's "re-grepped in dist/ConnectPage-*.js at every re-pin"
+      // claim, mechanized on BOTH carriers: the installed vendor chunk (the
+      // prose's literal target) and the committed widget chunk (what the TV
+      // actually loads). One `connectScan` token each — the
+      // `I?.connectScan??null` resolve that decides whether the Scan
+      // affordance renders; the widget side additionally carries the
+      // `connect__scan` class family. A re-pin that moves the affordance
+      // upstream (renamed seam, different codegen, dropped) reddens here
+      // before the doc's "still shipped" note can rot.
+      const vendorConnect = uiDistFiles().filter((f) => f.startsWith('ConnectPage-'));
+      expect(vendorConnect.length, 'vendor ConnectPage chunk count').toBe(1);
+      expect(
+        countOccurrences(readFileSync(join(UI_DIST_DIR, vendorConnect[0]), 'utf8'), 'connectScan')
+      ).toBe(1);
+      const widgetConnect = assetFiles().filter((f) => f.startsWith('ConnectPage-'));
+      expect(widgetConnect.length, 'widget ConnectPage chunk count').toBe(1);
+      const shipped = readAsset(widgetConnect[0]);
+      expect(countOccurrences(shipped, 'connectScan')).toBe(1);
+      expect(shipped).toContain('connect__scan');
+    });
+
+    it('config.errorHandler: zero vendor sets, exactly one host bridge (tizen-035)', () => {
+      // AGENTS.md's grep-proof behind the runtime-diagnostics design — "the
+      // vendored @phlix/ui sets none (config.errorHandler — zero hits across
+      // dist/*.js)" — now machine-held at every CI run instead of by hand
+      // every re-pin. Vendor side: 0 occurrences across all dist/*.js at
+      // #v1.1.2. Widget side: exactly 1 across all package/assets chunks,
+      // and it is the entry's own host assignment (`C.config.errorHandler=`)
+      // — not a vendor set surfacing in the bundle. If a future ui release
+      // starts setting its own handler, the vendor pin reddens FIRST: that
+      // is the fact the doc's "this overrides nothing" rests on.
+      let vendorHits = 0;
+      for (const f of uiDistFiles()) {
+        vendorHits += countOccurrences(readFileSync(join(UI_DIST_DIR, f), 'utf8'), 'config.errorHandler');
+      }
+      expect(vendorHits, 'config.errorHandler across installed @phlix/ui dist/*.js').toBe(0);
+      expect(countMatchesAcrossAssets(/config\.errorHandler/g)).toBe(1);
+      expect(countOccurrences(readAsset(entryChunkName()), 'config.errorHandler')).toBe(1);
     });
   });
 });
