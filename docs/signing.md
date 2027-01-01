@@ -16,7 +16,7 @@ even a TV in Developer Mode rejects it ("invalid certificate").
 
 ---
 
-## What You Need (2026)
+## What You Need
 
 | Piece | Purpose |
 |---|---|
@@ -219,14 +219,14 @@ for inspection and as a convenience snapshot. Install requires signing with
 your own certificate, which cannot happen in this repo's CI because the key is
 yours, not the project's. The end-to-end path for **updating an installed
 widget** (same author certificate, what state survives the replace) is the
-README section of that name.
+README section "Updating an installed widget".
 
 **Optional headless signing recipe** (your own runner; sketch, verify each
 step against the linked CLI docs — the Studio installer is wizard-driven, so
 either run it once interactively into a golden image or follow the installer's
 unattended mode as documented by the current walk-through):
 
-```yaml
+```bash
 # 1. Download web-cli installer:
 #    https://download.tizen.org/sdk/Installer/tizen-studio_6.1/web-cli_Tizen_Studio_6.1_ubuntu-64.bin
 # 2. Install TV Extensions + Samsung Certificate Extension ≥ 2.0.73 via the

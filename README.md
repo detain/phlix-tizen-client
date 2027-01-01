@@ -53,6 +53,11 @@ Phlix Tizen is a native Samsung Smart TV application that connects to a Phlix Me
 - **[`@phlix/ui`](https://github.com/detain/phlix-ui)** `v1.1.2` — the entire application UI via `createPhlixApp()`, incl. the player's `QualityMenu` stream-quality picker
 - **[`@phlix/contracts`](https://github.com/detain/phlix-contracts)** `v0.5.9` — `buildPhlixHeaders` (device headers)
 - **[`@phlix/syncplay`](https://github.com/detain/phlix-syncplay)** `v0.1.11` — SyncPlay frame client used by `src/stores/useSyncPlayStore.ts`
+- **Vite** + `@vitejs/plugin-vue` (build target `chrome100` — an esbuild *syntax ceiling*, not the engine floor; the runtime contract is Chromium ≥ 85, enforced by `tests/unit/distApiFloor.test.ts`, canonical in [`docs/runtime-floor.md`](docs/runtime-floor.md); `base: './'`)
+- **Vitest** + jsdom + `@vue/test-utils` (tests)
+- **TypeScript** + `vue-tsc` (typecheck)
+- **Flat ESLint** (`eslint.config.mjs`)
+- **Tizen** `.wgt` packaging via `app/config.xml` + `scripts/package.js`
 
 > Pin source of truth: `package.json` — the three libraries above are declared as
 > exact GitHub tag pins (`github:detain/phlix-*#v...`), and the tracked
@@ -64,11 +69,6 @@ Phlix Tizen is a native Samsung Smart TV application that connects to a Phlix Me
 > OWN version (what the TV and store read) is single-sourced from `package.json`
 > `"version"` and stamped by `scripts/version-sync.mjs` — see DEVELOPER.md
 > "Versioning" and `tests/unit/versionStamping.test.ts`.
-- **Vite** + `@vitejs/plugin-vue` (build target `chrome100` — an esbuild *syntax ceiling*, not the engine floor; the runtime contract is Chromium ≥ 85, enforced by `tests/unit/distApiFloor.test.ts`, canonical in [`docs/runtime-floor.md`](docs/runtime-floor.md); `base: './'`)
-- **Vitest** + jsdom + `@vue/test-utils` (tests)
-- **TypeScript** + `vue-tsc` (typecheck)
-- **Flat ESLint** (`eslint.config.mjs`)
-- **Tizen** `.wgt` packaging via `app/config.xml` + `scripts/package.js`
 
 ## Prerequisites
 
@@ -247,7 +247,7 @@ The client sends `X-Phlix-Device-Type: samsung-tizen` and a stable
 device-type header to the appropriate streaming/transcode quality profile — the
 client does not post a device profile.
 
-### Locale & admin-console build flags
+### Locale & Admin-Console Build Flags
 
 The remaining knobs that `vite-env.d.ts` (repo root) declares:
 
@@ -478,7 +478,7 @@ element under `document.body` (links, buttons, inputs, selects, textareas,
 |--------|--------|
 | Arrow Up/Down/Left/Right | Spatial navigation between focusable items |
 | OK / Enter | Activate the focused item (native focus) |
-| Back | Walks the BACK ladder (`src/remote/backPolicy.ts`) in strict order: row-snap — a panned shelf row returns to its start → modal-close — the TOPMOST open layer closes (the exit-confirm card, quick-connect, rating modal, generic `@phlix/ui` focus-trap, quality picker) → history-back — walk the router toward home (on the player route this closes playback first) → confirm-exit — at the home route (`/app`) with nothing above it, BACK RAISES the exit-confirmation card (S-tizen-003); the app exits (`exit-app`) only on that card's EXIT, never on an unconfirmed press or a blind `history.back()` against an empty stack. A history-back that leaves the screen unchanged is a dead end: the next BACK press raises the same card instead of repeating a press that does nothing |
+| Back | Walks the BACK ladder (`src/remote/backPolicy.ts`) in strict order — the four rungs, below the table |
 | Home | Return to the home route (`/app`) |
 | Play / Pause | Toggle playback |
 | Stop | Close the player; when the player route is what's on screen, also returns to where you came from (off the player route it is a plain player teardown, no navigation) |
@@ -487,6 +487,22 @@ element under `document.body` (links, buttons, inputs, selects, textareas,
 | Volume Up / Down | Step the player volume by 5% |
 | Mute | Toggle mute |
 | Yellow | On the player route, open/close the on-screen stream-quality picker (only when the active stream has ≥2 ABR rungs to choose from); while open, Left/Right/Up/Down/Enter drive the picker instead of seek/volume |
+
+**The BACK ladder, rung by rung.** In strict order:
+
+1. **Row-snap** — a panned shelf row returns to its start.
+2. **Modal-close** — the TOPMOST open layer closes (the exit-confirm card,
+   quick-connect, rating modal, generic `@phlix/ui` focus-trap, quality
+   picker).
+3. **History-back** — walk the router toward home (on the player route this
+   closes playback first).
+4. **Confirm-exit** — at the home route (`/app`) with nothing above it, BACK
+   RAISES the exit-confirmation card (S-tizen-003); the app exits (`exit-app`)
+   only on that card's EXIT, never on an unconfirmed press or a blind
+   `history.back()` against an empty stack.
+
+A history-back that leaves the screen unchanged is a dead end: the next BACK
+press raises the same card instead of repeating a press that does nothing.
 
 On the player route, spatial navigation is disabled so the player's own Arrow
 seek/volume shortcuts take over. While the quality picker is open, the Arrow
@@ -525,7 +541,7 @@ The tree below is a selection of the key members, not a complete inventory —
 `find . -not -path './node_modules/*'` (or `ls` per directory) for the full
 set.
 
-```
+```text
 phlix-tizen-client/
 ├── index.html               # Vite entry (repo root); mounts #phlix-app, #phlix-spatial-host + 5 overlay hosts
 ├── vite-env.d.ts            # ALL build-time env knobs (7 declared — see Configuration)

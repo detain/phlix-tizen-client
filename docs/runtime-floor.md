@@ -12,10 +12,64 @@ re-asserts these figures on every CI run.
 
 **Current anchor.** The API and CSS censuses are re-stamped at the current pin
 era — `@phlix/ui` `github:detain/phlix-ui#v1.1.2` (with `@phlix/contracts`
-`#v0.5.9` and `@phlix/syncplay` `#v0.1.11`) — re-grepped 2026-12-08 at master
-`dc6f401` era: **161 JS chunks and 7 CSS files** in `package/assets/` — re-grepped 2026-12-08 at master 996bda03: **160 JS chunks and 7 CSS files** (the 2026-12-08 advisory-set package/ regeneration settled one chunk lower; the CI-sweep-1208 contracts #v0.5.9 re-pin rotates 7 entry/page chunk hashes with the count unchanged) — re-grepped 2026-12-12 at the `#v1.1.0` re-vendor (PLATE2-TIZEN): **198 JS chunks and 7 CSS files** (ui 1.1.x's session/library/wave module growth widens the lazy-route surface by 38 chunks; entry chunk now `index-DRlXxMwR.js` — the entry re-hashed a final time when the #v1.1.0 era-cite docblock rebuild cascaded 9 JS chunk names + the SubtitleTracksPage css, content-token census unchanged) — re-grepped 2026-12-16 at the DEP-WAVE-1216 settle: **144 JS chunks and 7 CSS files** (the owner's 2026-12-16 "updated libs" lock churn c8aa1a51 re-shaped rolldown chunking — ui's lazy-page surface merged into shared carriers, naming the ui dist files no longer emits as separate chunks — and the ratified `#v0.1.8` syncplay hoist retired to root `#v0.1.10`; the committed `package/` was stale against its own lock at the base (origin Build freshness gate red at c8aa1a51) and is re-vendored from a clean `npm ci` build at this leg; entry chunk now `index-DhK7Nk9n.js`; entry css `index-CrDjfip5.css` UNMOVED at 480,091 bytes; the transport-duplication guard re-derived from measured red — BOTH enum mints now ride the single `index-*` carrier, laws in `syncplayTransportDuplication.test.ts`) — re-grepped 2026-12-16 at the tidizen rider `#v0.1.11` re-pin: **144 JS chunks and 7 CSS files** held (17 chunk names rotate as the root syncplay material re-mints from `#v0.1.11`; the wire-token set diff `#v0.1.10`↔`#v0.1.11` measured empty — MessageType included; entry chunk now `index-DZLI4NKI.js`; entry css `index-CrDjfip5.css` UNMOVED at 480,091 bytes; the lockwalk ledger re-ratifies the single published-ui@1.1.0-edge `#v0.1.10`-vs-root `#v0.1.11` declaration divergence while materialization stays flat) — re-grepped 2026-12-16 at the uitiz `#v1.1.1` stamp-only re-pin: **144 JS chunks and 7 CSS files** held (137 asset names rotate as the ui payload re-materializes at the v1.1.1 peel; entry chunk now `index-BjNtBnUa.js`; entry css `index-CrDjfip5.css` UNMOVED at 480,091 bytes; distApiFloor / syncplayTransportDuplication / i18n-locale censuses GREEN on the new bytes with ZERO measured red — the px-grammar + dist-only release leaves every content-token census unchanged) — re-grepped 2026-12-27 at the S-sp-020 `#v1.1.2` re-vendor: **144 JS chunks and 7 CSS files** held (76 asset names rotate as the ui payload re-materializes at the v1.1.2 peel; entry chunk now `index-DDwBnBRd.js`; entry css renames `index-CrDjfip5.css`→`index-5-MOLMw3.css` at 481,803 bytes (+1,712 — the vendored `.similar-modal__retry` trio from phlix-ui `23ed7fdec`, the music-bar first/last pair and the RTL `:lang` usermenu trio from `71b884698`); `:focus-visible` 172→**173** — the one retry ring arm; `crypto.randomUUID` 9→**10** tokens / call census 2→3 — the `LiveTvPage-` chunk's S-admin-017 series-rule mint (phlix-ui `2d3f80ac6`), shim-safe by bootstrap order + user-action leg + the default-off `VITE_PHLIX_TV_ADMIN` gate; every other machine-pinned figure HELD from measured green; the lockwalk `RATIFIED_HOISTS` ledger RETIRES EMPTY at this settle — the v1.1.2 cut publishes ui's `@phlix/syncplay` edge at #v0.1.11, equal to the root pin)
-(`git ls-files package/assets | grep '\.js$' | wc -l`; zero `.js.map` are
-committed). The bundle grew from the esbuild-era 35 JS chunks measured at the
+`#v0.5.9` and `@phlix/syncplay` `#v0.1.11`). The chunk census has been
+re-grepped at every settle since (count method: `git ls-files package/assets |
+grep '\.js$' | wc -l`; zero `.js.map` are committed); the chain, one bullet
+per wave, every figure verbatim from where it stood:
+
+- `dc6f401` era: **161 JS chunks and 7 CSS files** in `package/assets/`.
+- Re-grepped 2026-12-08 at master 996bda03: **160 JS chunks and 7 CSS files**
+  (the 2026-12-08 advisory-set package/ regeneration settled one chunk lower;
+  the CI-sweep-1208 contracts #v0.5.9 re-pin rotates 7 entry/page chunk hashes
+  with the count unchanged).
+- Re-grepped 2026-12-12 at the `#v1.1.0` re-vendor (PLATE2-TIZEN): **198 JS
+  chunks and 7 CSS files** (ui 1.1.x's session/library/wave module growth
+  widens the lazy-route surface by 38 chunks; entry chunk now
+  `index-DRlXxMwR.js` — the entry re-hashed a final time when the #v1.1.0
+  era-cite docblock rebuild cascaded 9 JS chunk names + the SubtitleTracksPage
+  css, content-token census unchanged).
+- Re-grepped 2026-12-16 at the DEP-WAVE-1216 settle: **144 JS chunks and 7 CSS
+  files** (the owner's 2026-12-16 "updated libs" lock churn c8aa1a51 re-shaped
+  rolldown chunking — ui's lazy-page surface merged into shared carriers,
+  naming the ui dist files no longer emits as separate chunks — and the
+  ratified `#v0.1.8` syncplay hoist retired to root `#v0.1.10`; the committed
+  `package/` was stale against its own lock at the base (origin Build
+  freshness gate red at c8aa1a51) and is re-vendored from a clean `npm ci`
+  build at this leg; entry chunk now `index-DhK7Nk9n.js`; entry css
+  `index-CrDjfip5.css` UNMOVED at 480,091 bytes; the transport-duplication
+  guard re-derived from measured red — BOTH enum mints now ride the single
+  `index-*` carrier, laws in `syncplayTransportDuplication.test.ts`).
+- Re-grepped 2026-12-16 at the tidizen rider `#v0.1.11` re-pin: **144 JS
+  chunks and 7 CSS files** held (17 chunk names rotate as the root syncplay
+  material re-mints from `#v0.1.11`; the wire-token set diff
+  `#v0.1.10`↔`#v0.1.11` measured empty — MessageType included; entry chunk
+  now `index-DZLI4NKI.js`; entry css `index-CrDjfip5.css` UNMOVED at 480,091
+  bytes; the lockwalk ledger re-ratifies the single published-ui@1.1.0-edge
+  `#v0.1.10`-vs-root `#v0.1.11` declaration divergence while materialization
+  stays flat).
+- Re-grepped 2026-12-16 at the uitiz `#v1.1.1` stamp-only re-pin: **144 JS
+  chunks and 7 CSS files** held (137 asset names rotate as the ui payload
+  re-materializes at the v1.1.1 peel; entry chunk now `index-BjNtBnUa.js`;
+  entry css `index-CrDjfip5.css` UNMOVED at 480,091 bytes; distApiFloor /
+  syncplayTransportDuplication / i18n-locale censuses GREEN on the new bytes
+  with ZERO measured red — the px-grammar + dist-only release leaves every
+  content-token census unchanged).
+- Re-grepped 2026-12-27 at the S-sp-020 `#v1.1.2` re-vendor: **144 JS chunks
+  and 7 CSS files** held (76 asset names rotate as the ui payload
+  re-materializes at the v1.1.2 peel; entry chunk now `index-DDwBnBRd.js`;
+  entry css renames `index-CrDjfip5.css`→`index-5-MOLMw3.css` at 481,803
+  bytes (+1,712 — the vendored `.similar-modal__retry` trio from phlix-ui
+  `23ed7fdec`, the music-bar first/last pair and the RTL `:lang` usermenu trio
+  from `71b884698`); `:focus-visible` 172→**173** — the one retry ring arm;
+  `crypto.randomUUID` 9→**10** tokens / call census 2→3 — the `LiveTvPage-`
+  chunk's S-admin-017 series-rule mint (phlix-ui `2d3f80ac6`), shim-safe by
+  bootstrap order + user-action leg + the default-off `VITE_PHLIX_TV_ADMIN`
+  gate; every other machine-pinned figure HELD from measured green; the
+  lockwalk `RATIFIED_HOISTS` ledger RETIRES EMPTY at this settle — the v1.1.2
+  cut publishes ui's `@phlix/syncplay` edge at #v0.1.11, equal to the root
+  pin).
+
+The bundle grew from the esbuild-era 35 JS chunks measured at the
 syntax baseline `1d37585` (2026-10-29) to 97 at the 2026-11-11 vite 8 wave
 (rolldown emits finer-grained chunks — no surface change), to 160/161 through
 the lazy-route/locale re-vendor waves, to 198 with the 2026-12-12
@@ -111,12 +165,70 @@ crossed are in Appendix A.
 | API | Engine | Sites | Treatment |
 |---|---|---|---|
 | `Array.prototype.at` | Chrome 92 | **3 live calls** — all `.at(-1)` in the vendored ui `PosterPicker` chunk. | **Polyfilled** in `src/polyfills.ts` (guard + `defineProperty`, non-enumerable). The call sites are vendored minified JS; the client-side polyfill point is the only place they can be cured. |
-| `crypto.randomUUID` | Chrome 92 | **10 tokens** at the #v1.1.2 pin (2026-12-27 re-vendor; 9 at #v1.1.0→#v1.1.1, was 8 through #v1.0.3): entry 6 (4 web-/tizen-deviceId guarded ternaries + 2 shim-install tokens) + hls chunk 1 (try/catch-guarded with a Blob-URL fallback) + vendored `usePreferencesStore-` chunk 2 (a typeof-guarded `randomUUID` call and its guard token, with the same RFC-4122 `crypto.getRandomValues` fallback posture as the entry shim) + vendored `LiveTvPage-` chunk 1 (the S-sp-020-era arrival: ui `2d3f80ac6` mints `series_id:crypto.randomUUID()` in the create-rule submit leg — a USER-ACTION path behind the title/channel validation, executing long after the bootstrap shim install, and the whole page rides the default-off `VITE_PHLIX_TV_ADMIN` flag so a stock widget never loads the chunk; the whole-bundle call census moved 2→3 with it); the `Menu-` lazy chunk moved 1→0 — upstream retired the unguarded `const baseId = crypto.randomUUID()` site in Menu's setup at v1.1.0, so no live unguarded call remains in the bundle. (r1 erratum 2026-12-12: this row was first stamped at 7 — the per-prefix legs (entry/Menu/hls) were pinned but no whole-bundle per-file token map was taken, so the guarded `usePreferencesStore-` pair rode in uncounted; the exact per-chunk map is machine-pinned in `tests/unit/distApiFloor.test.ts` from this wave and the dated erratum rides the CHANGELOG.) | **Polyfilled** in `src/polyfills.ts` — RT-106. On the admitted 85–91 population the unguarded Menu TypeError unmounts every Menu subtree (player quality/captions/speed, UserMenu, MediaCard context menus, Libraries), so the `.at` precedent applies: vendored call sites cannot be edited client-side, the shim (RFC 4122 v4 over `crypto.getRandomValues`, which Chrome has had since v1) installs at the sanctioned point. The tripwire pinned the per-chunk census plus the unguarded-Menu discriminator `/crypto\.randomUUID\(\),/` count=1 until upstream retired that call: at the #v1.1.0 pin the arm rotated — with attribution, per the arm's own retirement clause — to a whole-bundle call census `/crypto\.randomUUID\(\)/` count=2 (the entry's guarded-ternary site + hls's try/catch site, both shim-safe by shape); 2→3 at the #v1.1.2 re-vendor (2026-12-27, S-sp-020 wave) with the `LiveTvPage-` arrival above — still zero unguarded-at-bootstrap calls; the Menu chunk pin moved 1→0 and the install stays as standing insurance for the next unguarded arrival. Client-owned `src/deviceId.ts` does not lean on this shim alone: since S-tizen-43 (phlix-tizen-054) it carries its own availability ladder — native `randomUUID` (Chrome 92) → rejection-sampled `crypto.getRandomValues` base36 id (Chrome 1-era, so the whole ≥ 85 population gets an entropy-backed device id even without the shim) → timestamp+counter tail that is now strictly OUT-of-contract (no admitted engine lacks `getRandomValues`). That cure is src-only; every committed-bundle figure in this row is unchanged by it. |
+| `crypto.randomUUID` | Chrome 92 | **10 tokens** at the #v1.1.2 pin — per-chunk map below. | **Polyfilled** in `src/polyfills.ts` — RT-106; shim law, tripwire rotation and the `deviceId` ladder below. |
 | `structuredClone` | Chrome 98 | 2 tokens — **both are the install guard itself** in the entry chunk; zero raw call sites. | Polyfilled in `src/polyfills.ts`. |
 | `toSorted` / `toReversed` / `toSpliced` | Chrome 110 | 2 tokens each, all in ONE shared lazy chunk (the `Icon-*` chunk): one Vue 3.5 reactive-array patcher **def** + its internal native call on the raw-clone receiver. | **Inert** — zero external callers (`\.NAME\(` outside the def body = 0). Pinned def-shape + one-chunk location law by the tripwire (host resolved by content, hash-agnostic); a future live caller reddens the census. |
 | `findLast` / `findLastIndex` | Chrome 97 | 4 / 2 tokens — Vue patcher defs (string-delegating, no dotted native call form). | **Inert** — pinned identically. |
 | `Error(msg,{cause})` options bag | Chrome 93 | **3 live sites** at the #v1.1.0 pin (was 2 through #v1.0.3): the hls.js chunk (error-formatting helper), tizen's own SyncPlay REST timeout error (`useSyncPlayStore` src, entry-resident), and — new at v1.1.0 — the vendored ui `useSyncPlayStore-` chunk's own REST timeout wrapper carrying the same `{ cause }` shape. | **Graceful-degradation exception**: below 93 the constructor ignores the options argument — the `Error` still constructs; only the cause chain is lost. Non-crashing, non-control-flow. Pinned count=3 with per-chunk legs (hls = 1, entry = 1, vendor store chunk = 1); an increase — or a leg moving — means a new cause site arrived → re-adjudicate. Arrival history: Appendix A. |
-| `Object.hasOwn` | Chrome 93 | **6 live calls** at the #v1.1.0 pin (was 3 through #v1.0.3): 3 inside pinia 4's shipped dist in the `pinia-` lazy chunk (leg HOLDING — chunk renamed by unrelated content), plus 1 each in three ui page chunks (`LibrariesPage-`, `TasksPage-`, `TranscodingSettingsPage-`) that gained `Object.hasOwn` own-key guards in the 1.1.x wave; the entry carries only the call-free install-guard token. All six ride safely behind the bootstrap install — lazy chunks cannot evaluate before it. | **Polyfilled** in `src/polyfills.ts` — RT-087. Call sites are dependency-minified JS (same constraint as `.at`/`randomUUID`), so the shim installs at the sanctioned point: `Object.defineProperty(Object, 'hasOwn', …)` delegating to `hasOwnProperty.call` — ES1 building block, spec-equivalent own-property answer, identical TypeError domain (`null`/`undefined` target). Census (now with per-arrival legs + zero-elsewhere loop) + install shape pinned by the two RT-087 tests; how it went live: Appendix A. |
+| `Object.hasOwn` | Chrome 93 | **6 live calls** at the #v1.1.0 pin — per-chunk legs below. | **Polyfilled** in `src/polyfills.ts` — RT-087; shim shape and pinning below. |
+
+**`crypto.randomUUID` — per-chunk token map.** 10 tokens at the #v1.1.2 pin
+(2026-12-27 re-vendor; 9 at #v1.1.0→#v1.1.1, was 8 through #v1.0.3): entry 6
+(4 web-/tizen-deviceId guarded ternaries + 2 shim-install tokens) + hls chunk 1
+(try/catch-guarded with a Blob-URL fallback) + vendored `usePreferencesStore-`
+chunk 2 (a typeof-guarded `randomUUID` call and its guard token, with the same
+RFC-4122 `crypto.getRandomValues` fallback posture as the entry shim) +
+vendored `LiveTvPage-` chunk 1 (the S-sp-020-era arrival: ui `2d3f80ac6` mints
+`series_id:crypto.randomUUID()` in the create-rule submit leg — a USER-ACTION
+path behind the title/channel validation, executing long after the bootstrap
+shim install, and the whole page rides the default-off `VITE_PHLIX_TV_ADMIN`
+flag so a stock widget never loads the chunk; the whole-bundle call census
+moved 2→3 with it); the `Menu-` lazy chunk moved 1→0 — upstream retired the
+unguarded `const baseId = crypto.randomUUID()` site in Menu's setup at v1.1.0,
+so no live unguarded call remains in the bundle. (r1 erratum 2026-12-12: this
+row was first stamped at 7 — the per-prefix legs (entry/Menu/hls) were pinned
+but no whole-bundle per-file token map was taken, so the guarded
+`usePreferencesStore-` pair rode in uncounted; the exact per-chunk map is
+machine-pinned in `tests/unit/distApiFloor.test.ts` from this wave and the
+dated erratum rides the CHANGELOG.)
+
+**`crypto.randomUUID` — treatment.** On the admitted 85–91 population the
+unguarded Menu TypeError unmounts every Menu subtree (player
+quality/captions/speed, UserMenu, MediaCard context menus, Libraries), so the
+`.at` precedent applies: vendored call sites cannot be edited client-side, the
+shim (RFC 4122 v4 over `crypto.getRandomValues`, which Chrome has had since v1)
+installs at the sanctioned point. The tripwire pinned the per-chunk census plus
+the unguarded-Menu discriminator `/crypto\.randomUUID\(\),/` count=1 until
+upstream retired that call: at the #v1.1.0 pin the arm rotated — with
+attribution, per the arm's own retirement clause — to a whole-bundle call
+census `/crypto\.randomUUID\(\)/` count=2 (the entry's guarded-ternary site +
+hls's try/catch site, both shim-safe by shape); 2→3 at the #v1.1.2 re-vendor
+(2026-12-27, S-sp-020 wave) with the `LiveTvPage-` arrival above — still zero
+unguarded-at-bootstrap calls; the Menu chunk pin moved 1→0 and the install
+stays as standing insurance for the next unguarded arrival. Client-owned
+`src/deviceId.ts` does not lean on this shim alone: since S-tizen-43
+(phlix-tizen-054) it carries its own availability ladder — native `randomUUID`
+(Chrome 92) → rejection-sampled `crypto.getRandomValues` base36 id (Chrome
+1-era, so the whole ≥ 85 population gets an entropy-backed device id even
+without the shim) → timestamp+counter tail that is now strictly
+OUT-of-contract (no admitted engine lacks `getRandomValues`). That cure is
+src-only; every committed-bundle figure in this row is unchanged by it.
+
+**`Object.hasOwn` — per-chunk legs.** 6 live calls at the #v1.1.0 pin (was 3
+through #v1.0.3): 3 inside pinia 4's shipped dist in the `pinia-` lazy chunk
+(leg HOLDING — chunk renamed by unrelated content), plus 1 each in three ui
+page chunks (`LibrariesPage-`, `TasksPage-`, `TranscodingSettingsPage-`) that
+gained `Object.hasOwn` own-key guards in the 1.1.x wave; the entry carries only
+the call-free install-guard token. All six ride safely behind the bootstrap
+install — lazy chunks cannot evaluate before it.
+
+**`Object.hasOwn` — treatment.** Call sites are dependency-minified JS (same
+constraint as `.at`/`randomUUID`), so the shim installs at the sanctioned
+point: `Object.defineProperty(Object, 'hasOwn', …)` delegating to
+`hasOwnProperty.call` — ES1 building block, spec-equivalent own-property
+answer, identical TypeError domain (`null`/`undefined` target). Census (now
+with per-arrival legs + zero-elsewhere loop) + install shape pinned by the two
+RT-087 tests; how it went live: Appendix A.
 
 The `toSorted`-class Vue defs delegate to the **native** method on a raw clone,
 so if any code ever calls them on a reactive array below 110 the call throws
@@ -144,8 +256,42 @@ exception roster) is Appendix A, not these cells.
 | `aspect-ratio` | Chrome **88** | 36 | Boxes size from content/height instead of the ratio — cards may stretch. |
 | `accent-color` | Chrome **93** | 6 | Form controls keep UA default colors — cosmetic only. |
 | `:has()` | Chrome **105** | 1 | The one rule (`.register-form__segment:has(input:checked)`, a segmented-control highlight) drops — the state stays unstyled. Upstream cosmetic half (ui repo); pinned so its arrival/movement is visible. |
-| `100dvh` | Chrome **108** | 12 | All vendored `@phlix/ui` (7 at #v1.0.3 → 12 at #v1.1.0, 2026-12-12). Guarded (ride `@supports not (height:100dvh){…}` fallbacks; conditions ×3): the theater-mode pair (`height` + `max-height`) and `.player-page.is-theater .player-page__stage`, plus a NEW `.shell{min-height:100dvh}` guard — 6 of the 12 tokens are guarded-rule + condition tokens. Same-rule double-declare: `.phlix-modal__panel{height:calc(100vh - 2*var(--space-6));max-height:calc(100dvh - 2*var(--space-6))}` — the dvh clamp drops ≤ 108, the vh twin survives. UNGUARDED (accepted cosmetic drops, ≤ 107 lose the viewport clamp only): legacy `.phlix-menu__list` / `.usermenu__panel` `max-height:calc(100dvh …)` pair, and the two NEW `min(280px,100dvh - 16px)` clamps on `.phlix-combobox__list` / `.phlix-select__list` — those KEEP their 280px cap without viewport support, so the loss is viewport-relative only. Upstream double-declare cure owed to `@phlix/ui`, out of this repo's pin scope. Count=12 + both legacy literals + condition count pinned so any reshaping shows up here. |
-| `color-mix()` | Chrome **111** | 75 (20 probes + 55 sites) | 53 of 55 declaration sites ride a plain-color twin of the SAME selector inside an `@supports not (color:color-mix(in srgb, red, blue))` guard body; zero same-rule double-declares. TWO ACCEPTED EXCEPTIONS (new at #v1.1.0, 2026-12-12): `.syncplay-modal__rooms-error` `background` + `border` ship WITHOUT a guard twin — upstream restyled the chip past its floor-fallbacks coverage; on ≤ 110 those two declarations drop and the chip renders transparent-tint with its `color:var(--error)` text intact (cosmetic, no rule loss — `color-mix` is a VALUE). The former ZERO-unguarded law is now an EXACT-SET law over a hash-stripped {background, border} roster: a third unguarded site OR either exception getting guarded upstream both redden the pin. Guard twin owed to `@phlix/ui`. Pinned by the census + guard-completeness asserts in the tripwire. Adjudication history: Appendix A. |
+| `100dvh` | Chrome **108** | 12 | Guarded and unguarded halves — detail below. |
+| `color-mix()` | Chrome **111** | 75 (20 probes + 55 sites) | Guard-twin law and the two accepted exceptions — detail below. |
+
+**`100dvh` — guarded half.** All vendored `@phlix/ui` (7 at #v1.0.3 → 12 at
+#v1.1.0, 2026-12-12). Guarded (ride `@supports not (height:100dvh){…}`
+fallbacks; conditions ×3): the theater-mode pair (`height` + `max-height`) and
+`.player-page.is-theater .player-page__stage`, plus a NEW
+`.shell{min-height:100dvh}` guard — 6 of the 12 tokens are guarded-rule +
+condition tokens. Same-rule double-declare:
+`.phlix-modal__panel{height:calc(100vh - 2*var(--space-6));max-height:calc(100dvh - 2*var(--space-6))}`
+— the dvh clamp drops ≤ 107, the vh twin survives.
+
+**`100dvh` — unguarded half.** Accepted cosmetic drops: ≤ 107 lose the
+viewport clamp only. Legacy `.phlix-menu__list` / `.usermenu__panel`
+`max-height:calc(100dvh …)` pair, and the two NEW `min(280px,100dvh - 16px)`
+clamps on `.phlix-combobox__list` / `.phlix-select__list` — those KEEP their
+280px cap without viewport support, so the loss is viewport-relative only.
+Upstream double-declare cure owed to `@phlix/ui`, out of this repo's pin
+scope. Count=12 + both legacy literals + condition count pinned so any
+reshaping shows up here.
+
+**`color-mix()` — guard-twin law.** 53 of 55 declaration sites ride a
+plain-color twin of the SAME selector inside an
+`@supports not (color:color-mix(in srgb, red, blue))` guard body; zero
+same-rule double-declares.
+
+**`color-mix()` — the two accepted exceptions (new at #v1.1.0, 2026-12-12).**
+`.syncplay-modal__rooms-error` `background` + `border` ship WITHOUT a guard
+twin — upstream restyled the chip past its floor-fallbacks coverage; on ≤ 110
+those two declarations drop and the chip renders transparent-tint with its
+`color:var(--error)` text intact (cosmetic, no rule loss — `color-mix` is a
+VALUE). The former ZERO-unguarded law is now an EXACT-SET law over a
+hash-stripped {background, border} roster: a third unguarded site OR either
+exception getting guarded upstream both redden the pin. Guard twin owed to
+`@phlix/ui`. Pinned by the census + guard-completeness asserts in the
+tripwire. Adjudication history: Appendix A.
 
 **The load-bearing cure** is the vendored 10-foot focus fallback carried in the
 same stylesheet:
@@ -187,7 +333,7 @@ exhaust, the scoped `<style>` blocks of statically-imported host SFCs
 `TelemetryConsent.vue` `209f6710`, `ScreenSaverOverlay.vue` `707dabaf` — the
 four imported at `src/main.ts:52-55`: 169 unique `data-v-` scope ids in the
 built sheet vs 165 in the vendor `style.css`, the 4 extras tracing to exactly
-those SFCs — a few KB of the 480,091; QuickConnectPanel's scope id rotated
+those SFCs — a few KB of the 481,803; QuickConnectPanel's scope id rotated
 `9ae94330`→`b700c4e8` at this re-vendor (scope ids are upstream plugin-vue
 derivations — a toolchain move, not a host edit); the `.accept-invite` scope
 present in the sheet (`data-v-cb9c844b`, was `8321257e` at #v1.0.3) is one of
@@ -199,7 +345,7 @@ these bytes is on the boot path under **any** `cssCodeSplit` setting —
 splitting only adds requests to the same total cost. `vite.config.ts`
 accordingly carries no override, and `index.html` links the single sheet. The
 honest consequence the feature censuses above must not let this document
-hide: **the 461 KB entry CSS is the single largest boot cost.** Inside the
+hide: **the 481 KB entry CSS is the single largest boot cost.** Inside the
 .wgt on the `file://` origin there is no network fetch, but the parse and
 first style-recalc still gate the first paint, and on TV-class engines that
 cost scales with byte count.

@@ -1,4 +1,4 @@
-# Phlix Tizen - Developer Guide
+# Phlix Tizen — Developer Guide
 
 This document is the developer reference for the Phlix Tizen TV application.
 
@@ -20,7 +20,7 @@ current tree. Treat its line-cites and counts as history; this guide, `README.md
 
 ## Architecture Overview
 
-```
+```text
                             index.html  (repo root = Vite root)
                                   │  loads /src/main.ts
                                   ▼
@@ -265,13 +265,43 @@ Action map:
 |-------------------|---------------------------------------------------------------------|
 | `PLAY` / `PLAY_PAUSE` | on the player route (see the gate above): toggle `player.playing ? pause() : play()` |
 | `PAUSE`           | `player.pause()`                                                    |
-| `STOP`            | on the player route only (the gate above makes it the sole reachable case): `player.closePlayer()` then `router.back()` (M-TIZEN-02/33: STOP leaves the player, it does not park the viewer on a blanked player route; since S-tizen-023 the old off-route "pure teardown" arm is gone — tearing down an invisible store IS the invisible state change) |
+| `STOP`            | on the player route only: `player.closePlayer()` then `router.back()` — the law, below |
 | `FAST_FORWARD`    | `player.seekBy(repeat ? 30 : 10)`                                   |
 | `REWIND`          | `player.seekBy(repeat ? -30 : -10)`                                 |
-| `BACK`            | ladder via `remote/backPolicy.decideBackRung`: row-snap a panned shelf → close the TOPMOST open `BackLayer` (exit-confirm card, quick-connect, rating modal, generic ui focus-trap, quality picker — quality close restores the pre-open focus) → history-back (on `route.name === 'player'` this means `closePlayer()` + `router.back()`) → at the app root, `confirm-exit`: the ladder raises the exit-confirmation card (S-tizen-003) and `tizen.application.getCurrentApplication().exit()` runs ONLY on the card's accept (never a blind `history.back()` on an empty stack, never an unconfirmed exit). A history-back is observed by route key (`name` + `fullPath ?? path`): if the immediately following BACK press still sees the SAME key, the walk was inert and the ladder escalates to `confirm-exit` — a dead-end button is answered through the card, not repeated. Any route movement, or any press that took a different rung, disarms the escalation (the observation is consumed once, and only pairs adjacent presses) |
+| `BACK`            | ladder via `remote/backPolicy.decideBackRung` — the four rungs and the dead-end escalation, below |
 | `HOME`            | `router.push('/app')`                                               |
-| `YELLOW`          | on the player route only, and only when the picker actually has a menu to show (`quality.isAvailable()`): toggle quality-selection mode (`quality.activate()` / `deactivate()`) |
+| `YELLOW`          | on the player route only, and only when the picker actually has a menu to show: toggle quality-selection mode — the law, below |
 | arrows / ENTER / other color keys / etc. | **not bridged directly** — spatial-nav + native focus own them, EXCEPT while quality mode is active (see below) |
+
+**`STOP` — the law.** M-TIZEN-02/33: STOP leaves the player, it does not park
+the viewer on a blanked player route; since S-tizen-023 the old off-route
+"pure teardown" arm is gone — tearing down an invisible store IS the invisible
+state change. The gate above makes the player route the sole reachable case.
+
+**`BACK` — the ladder, rung by rung.** Via
+`remote/backPolicy.decideBackRung`:
+
+1. **Row-snap** — a panned shelf returns to its start.
+2. **Modal-close** — close the TOPMOST open `BackLayer` (exit-confirm card,
+   quick-connect, rating modal, generic ui focus-trap, quality picker —
+   quality close restores the pre-open focus).
+3. **History-back** — on `route.name === 'player'` this means
+   `closePlayer()` + `router.back()`.
+4. **Confirm-exit** — at the app root, the ladder raises the exit-confirmation
+   card (S-tizen-003) and `tizen.application.getCurrentApplication().exit()`
+   runs ONLY on the card's accept (never a blind `history.back()` on an empty
+   stack, never an unconfirmed exit).
+
+A history-back is observed by route key (`name` + `fullPath ?? path`): if the
+immediately following BACK press still sees the SAME key, the walk was inert
+and the ladder escalates to `confirm-exit` — a dead-end button is answered
+through the card, not repeated. Any route movement, or any press that took a
+different rung, disarms the escalation (the observation is consumed once, and
+only pairs adjacent presses).
+
+**`YELLOW` — the law.** Only when the picker actually has a menu to show
+(`quality.isAvailable()`): toggle quality-selection mode
+(`quality.activate()` / `deactivate()`).
 
 #### Quality-selection mode (`YELLOW`, the on-screen `QualityMenu`)
 
@@ -413,7 +443,7 @@ endpoint — **no new route** (era law):
 The Tizen client no longer posts a JSON device profile to choose direct-play vs
 transcode. Instead it sends the device type header (via `buildPhlixHeaders`):
 
-```
+```text
 X-Phlix-Device-Type: samsung-tizen
 X-Phlix-Device-ID:   tizen-<uuid>
 ```
@@ -735,7 +765,8 @@ What the table ships today (rotate this list when routes move):
   NO in-app entry point, because the sealed ui player panels expose no seam to
   one; they are deep-link/consumer-ready and pinned by
   `tests/unit/RouteWireShape.test.ts` and the `main.test.ts` route table.
-  (`MusicPage` is a self-recorded unrouted orphan in `src/main.ts`.)
+  (`MusicPage` is an orphan in `src/main.ts`: it is listed there but
+  registered on no route.)
 
 To add a local route: register it in `buildExtraRoutes()`; lazy-import the
 component (`() => import('./pages/…')` — the TIZ-S21 boot-chunk slimming law);
