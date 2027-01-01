@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { usePlayerStore } from '@phlix/ui';
@@ -71,19 +71,36 @@ const flushMutations = (): Promise<void> => new Promise((resolve) => setTimeout(
 
 interface FakeRemote extends BridgeRemote {
   fire: (action: ActionEvent) => void;
-  unsubscribe: ReturnType<typeof vi.fn>;
-  off: ReturnType<typeof vi.fn>;
+  unsubscribe: Mock<() => void>;
+  off: Mock<() => void>;
 }
+
+// S-tizen-016 (tizen-021): the retired names PREVIOUS/RED/MENU (and any future
+// unlisted action) are OUTSIDE the closed ActionName union since S-tizen-018 —
+// the compiler is exactly what this pin tests against, so the fake crosses the
+// boundary with one justified cast: a future KeyMapping, or a hostile caller
+// driving the bus directly, CAN still hand the bridge such a name at runtime,
+// and the default arm must swallow it. This is the triaged suppression the
+// acceptance names — the ONLY place a non-ActionName key is fired.
+const fireUnlisted = (remote: FakeRemote, key: string): void => {
+  remote.fire({ key: key as unknown as ActionEvent['key'] });
+};
 
 function makeRemote(): FakeRemote {
   let handler: ((data: ActionEvent) => void) | null = null;
-  const unsubscribe = vi.fn(() => {
+  const unsubscribe = vi.fn<() => void>(() => {
     handler = null;
   });
-  const off = vi.fn();
+  const off = vi.fn<() => void>();
   return {
-    on: vi.fn((_event: string, cb: (data: ActionEvent) => void) => {
-      handler = cb;
+    // S-tizen-018's on() is generic in the channel (RemoteEventName); the fake
+    // types against the seam itself so a wrong-channel handler still reddens.
+    // The generic handler is erased to the action channel at the store site —
+    // the ONE channel the bridge subscribes — exactly as RemoteManager's own
+    // storage erases and re-establishes the pairing (its `as RemoteHandler<E>`
+    // at emit); here the direction is inverted: narrowed store, widened read.
+    on: vi.fn<BridgeRemote['on']>((_event, cb) => {
+      handler = cb as (data: ActionEvent) => void;
       return unsubscribe;
     }),
     off,
@@ -95,35 +112,35 @@ function makeRemote(): FakeRemote {
 }
 
 function makePlayer(playing = false): BridgePlayer & {
-  play: ReturnType<typeof vi.fn>;
-  pause: ReturnType<typeof vi.fn>;
-  closePlayer: ReturnType<typeof vi.fn>;
-  seekBy: ReturnType<typeof vi.fn>;
-  setVolume: ReturnType<typeof vi.fn>;
-  toggleMute: ReturnType<typeof vi.fn>;
-  next: ReturnType<typeof vi.fn>;
+  play: Mock<() => void>;
+  pause: Mock<() => void>;
+  closePlayer: Mock<() => void>;
+  seekBy: Mock<(delta: number) => void>;
+  setVolume: Mock<(v: number) => void>;
+  toggleMute: Mock<() => void>;
+  next: Mock<BridgePlayer['next']>;
 } {
   return {
     playing,
-    play: vi.fn(),
-    pause: vi.fn(),
-    closePlayer: vi.fn(),
-    seekBy: vi.fn(),
+    play: vi.fn<() => void>(),
+    pause: vi.fn<() => void>(),
+    closePlayer: vi.fn<() => void>(),
+    seekBy: vi.fn<(delta: number) => void>(),
     // M-TIZEN-09 seams — the real @phlix/ui store carries all four (volume is
     // the Pinia-UNWRAPPED number at store level). 0.5 is a mid-scale fake so
     // both ±0.05 steps are observable; clamping is the store's own law.
     volume: 0.5,
-    setVolume: vi.fn(),
-    toggleMute: vi.fn(),
-    next: vi.fn()
+    setVolume: vi.fn<(v: number) => void>(),
+    toggleMute: vi.fn<() => void>(),
+    next: vi.fn<BridgePlayer['next']>()
   };
 }
 
 function makeRouter(): BridgeRouter & {
-  push: ReturnType<typeof vi.fn>;
-  back: ReturnType<typeof vi.fn>;
+  push: Mock<(_to: string) => unknown>;
+  back: Mock<() => void>;
 } {
-  return { push: vi.fn(), back: vi.fn() };
+  return { push: vi.fn<(_to: string) => unknown>(), back: vi.fn<() => void>() };
 }
 
 function makeQuality(
@@ -375,9 +392,9 @@ describe('wireTizenBridge', () => {
     // PREVIOUS has no seam both-sides → the mapping is gone AND the bridge
     // must not grow a half-invented arm: the key path never emits it, and if
     // anything ever did, it lands in the honest default arm.
-    remote.fire({ key: 'PREVIOUS' });
-    remote.fire({ key: 'RED' });
-    remote.fire({ key: 'MENU' });
+    fireUnlisted(remote, 'PREVIOUS');
+    fireUnlisted(remote, 'RED');
+    fireUnlisted(remote, 'MENU');
     expect(player.seekBy).not.toHaveBeenCalled();
     expect(player.setVolume).not.toHaveBeenCalled();
     expect(player.toggleMute).not.toHaveBeenCalled();
@@ -415,7 +432,7 @@ describe('wireTizenBridge', () => {
     const player = makePlayer();
     const router = makeRouter();
     wireTizenBridge(remote, player, router, browseRoute);
-    for (const key of ['LEFT', 'UP', 'RIGHT', 'DOWN', 'ENTER']) {
+    for (const key of ['LEFT', 'UP', 'RIGHT', 'DOWN', 'ENTER'] as const) {
       remote.fire({ key });
     }
     expect(player.play).not.toHaveBeenCalled();
@@ -496,8 +513,8 @@ describe('wireTizenBridge', () => {
   describe('S526 BACK ladder — per rung (bridge routing)', () => {
     const rootRoute = (): BridgeRoute => ({ name: 'browse', path: '/app' });
     const deepBrowse = (): BridgeRoute => ({ name: 'browse', path: '/app/library/1' });
-    function closable(id: string, open: boolean): BackLayer & { close: ReturnType<typeof vi.fn> } {
-      return { id, isOpen: () => open, close: vi.fn() };
+    function closable(id: string, open: boolean): BackLayer & { close: Mock<() => void> } {
+      return { id, isOpen: () => open, close: vi.fn<() => void>() };
     }
     const unscrolled: RowNode = { scrollLeft: 0, scrollWidth: 0, clientWidth: 0, parentElement: null };
 
@@ -945,8 +962,13 @@ describe('wireTizenBridge', () => {
     const off = vi.fn();
     let handler: ((data: ActionEvent) => void) | null = null;
     const remoteNoUnsub: BridgeRemote = {
-      on: vi.fn((_e: string, cb: (data: ActionEvent) => void) => {
-        handler = cb;
+      on: vi.fn<BridgeRemote['on']>((_e, cb) => {
+        // Action-channel erase, same doctrine as makeRemote's on() above.
+        handler = cb as (data: ActionEvent) => void;
+        // Deliberately hands back nothing: this fake exists to pin the
+        // bridge's off() fallback when a legacy remote's on() returns no
+        // unsubscribe — the declared return is the unsubscribe fn.
+        return undefined as unknown as () => void;
       }),
       off
     };
@@ -1161,13 +1183,13 @@ describe('installTizenBridge (composed lifecycle teardown)', () => {
 
     // Inactive: nothing is suppressed — the player keeps its Arrow seek/volume.
     qualityMenuActive.value = false;
-    for (const key of ['LEFT', 'RIGHT', 'UP', 'DOWN', 'PLAY', 'YELLOW', 'ENTER', 'BACK']) {
+    for (const key of ['LEFT', 'RIGHT', 'UP', 'DOWN', 'PLAY', 'YELLOW', 'ENTER', 'BACK'] as const) {
       expect(guard!(key, ev)).toBe(false);
     }
 
     // Active: the four D-pad nav keys are suppressed so the focused Select owns them.
     qualityMenuActive.value = true;
-    for (const key of ['LEFT', 'RIGHT', 'UP', 'DOWN']) {
+    for (const key of ['LEFT', 'RIGHT', 'UP', 'DOWN'] as const) {
       expect(guard!(key, ev)).toBe(true);
     }
     // ...but transport / ENTER / BACK / color keys still pass through even when active
@@ -1183,7 +1205,7 @@ describe('installTizenBridge (composed lifecycle teardown)', () => {
       'ENTER',
       'BACK',
       'HOME'
-    ]) {
+    ] as const) {
       expect(guard!(key, ev)).toBe(false);
     }
   });
@@ -1840,7 +1862,7 @@ describe('S-tizen-46 — quality route guard rides the close() choke; declared a
     const remote = makeRemote();
     const player = makePlayer();
     wireTizenBridge(remote, player, makeRouter(), playerRoute, makeQuality());
-    remote.fire({ key: 'SOME_FUTURE_ACTION' });
+    fireUnlisted(remote, 'SOME_FUTURE_ACTION');
     expect(player.play).not.toHaveBeenCalled();
     expect(player.pause).not.toHaveBeenCalled();
     // The bridge still answers its declared vocabulary after the drop.

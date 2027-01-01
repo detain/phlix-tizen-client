@@ -41,6 +41,32 @@ deliberately:
 
 ## [Unreleased]
 
+### Changed — the last two test-typecheck exclusions retire: both flagship suites type-check clean (finding tizen-021, S-tizen-016) — 2026-12-31
+
+- **What users see:** nothing on the TV — this is an assurance change: the
+  two largest suites (`tests/unit/tizenBridge.test.ts`, `tests/unit/main.test.ts`)
+  now run under `npm run typecheck:tests` with zero errors, and the
+  shrink-only debt ledger in `tsconfig.tests.json` is EMPTY — mock-type drift
+  in these files fails CI instead of hiding behind an exclusion.
+- **Mechanism.** With the source types stabilized by S-tizen-004/017/018/019,
+  widening the ledger surfaced 147 real residue errors — the two W-min173
+  era-drift families the ledger had catalogued. The vitest-5 mock migration:
+  every `ReturnType<typeof vi.fn>` fake-factory annotation became a concrete
+  `Mock<…>` signature typed against the real seam (`vi.fn<BridgeRemote['on']>`,
+  `Mock<BridgePlayer['next']>`), so a wrong-channel handler still reddens;
+  the zero-arg `vi.fn(() => …)` module-mock factories in `main.test.ts` grew
+  rest-parameter signatures so `.mock.calls` reads as a typed tuple instead of
+  `[]`; the generic-`on()` handler capture erases to the action channel with
+  the same cast RemoteManager's own storage doctrine uses. One triaged
+  suppression, individually justified in-line: the retired/future action names
+  the inert-ghost pins fire (`PREVIOUS`/`RED`/`MENU`/`SOME_FUTURE_ACTION`) are
+  outside the closed `ActionName` union by design — the pins exist to prove
+  the bridge swallows exactly such names, so they cross the boundary through
+  one named `fireUnlisted` helper rather than an inline cast.
+- **Tests.** No new legs; the `testsTypecheckLedger` ratchet now pins the
+  EMPTY exclude array (additions are permanently gate-weakening). Suite 74
+  files / 1657 tests green; typecheck, typecheck:tests and lint green.
+
 ### Fixed — a lying SyncPlay server answer now fails honestly (finding tizen-024, S-tizen-019) — 2026-12-31
 
 - **What users see:** when the SyncPlay REST lane answered 200 with a body

@@ -17,12 +17,12 @@ const fakePinia = { __pinia: true };
 // optimistic). The fake exposes both seams: `replace` carries the live steer,
 // `beforeEach` stays so the pins can assert the RETIRED mechanism never runs.
 const routerUnregister = vi.fn();
-const routerBeforeEach = vi.fn(() => routerUnregister);
+const routerBeforeEach = vi.fn((..._args: unknown[]) => routerUnregister);
 // S-tizen-022 (finding tizen-030) — boot now registers an OBSERVE-ONLY
 // beforeEach/afterEach pair so the deferred steer can see whether a
 // navigation is in flight / where boot landed. The fake answers both seams
 // and carries the live `currentRoute` the tail compares against.
-const routerAfterEach = vi.fn(() => routerUnregister);
+const routerAfterEach = vi.fn((..._args: unknown[]) => routerUnregister);
 const fakeCurrentRoute: { value: { name: string; fullPath: string } } = {
   value: { name: 'browse', fullPath: '/app' }
 };
@@ -39,10 +39,10 @@ const fakeApp = {
   mount: mountSpy,
   config: { globalProperties: { $pinia: fakePinia, $router: fakeRouter } }
 };
-const createPhlixApp = vi.fn(() => fakeApp);
+const createPhlixApp = vi.fn((..._args: unknown[]) => fakeApp);
 // S510 — the hub-relay transient status surface uses the shared @phlix/ui toast
 // store; fake it so we can assert the single, non-modal notice lifecycle.
-const toastWarning = vi.fn(() => 4242);
+const toastWarning = vi.fn((..._args: unknown[]) => 4242);
 const toastDismiss = vi.fn();
 const fakeToast = {
   warning: toastWarning,
@@ -72,7 +72,7 @@ const fakeAuth: { isLoggedIn: boolean; user: { id: string } | null } = {
   isLoggedIn: false,
   user: null
 };
-const watchMock = vi.fn(() => () => {});
+const watchMock = vi.fn((..._args: unknown[]) => () => {});
 vi.mock('@phlix/ui', async () => ({
   // Forward the real pure-string exports the i18n accessor imports: the mock
   // replaces the whole module graph, and these two must stay genuine.
@@ -95,12 +95,12 @@ vi.mock('@phlix/ui', async () => ({
 }));
 
 const FAKE_HEADERS = { 'X-Phlix-Device-ID': 'dev', 'X-Phlix-Device-Type': 'samsung-tizen' };
-const buildPhlixHeaders = vi.fn(() => FAKE_HEADERS);
+const buildPhlixHeaders = vi.fn((..._args: unknown[]) => FAKE_HEADERS);
 vi.mock('@phlix/contracts', () => ({
   buildPhlixHeaders: (...args: unknown[]) => buildPhlixHeaders(...args)
 }));
 
-const installTizenBridge = vi.fn(() => () => {});
+const installTizenBridge = vi.fn((..._args: unknown[]) => () => {});
 vi.mock('@/tizenBridge', () => ({
   installTizenBridge: (...args: unknown[]) => installTizenBridge(...args),
   // S-tizen-62 (phlix-tizen-093) — boot now takes pinia/router through the
@@ -138,7 +138,7 @@ vi.mock('@/tizenBridge', () => ({
 
 // S522 AD-20 — boot installs the gamepad→key bridge once; mock it so the boot
 // tests assert the call without starting a real rAF loop under jsdom.
-const installGamepadBridge = vi.fn(() => () => {});
+const installGamepadBridge = vi.fn((..._args: unknown[]) => () => {});
 vi.mock('@/remote/gamepadBridge', () => ({
   installGamepadBridge: (...args: unknown[]) => installGamepadBridge(...args)
 }));
@@ -148,7 +148,7 @@ vi.mock('@/remote/gamepadBridge', () => ({
 // closure (the real probe swaps the global Audio constructor — pointless and
 // fiddly under jsdom), and keep the ScreenSaverOverlay import of
 // hasActiveAudioPlayback resolvable inside the mocked graph.
-const installMediaActivityProbe = vi.fn(() => () => {});
+const installMediaActivityProbe = vi.fn((..._args: unknown[]) => () => {});
 vi.mock('@/mediaActivity', () => ({
   installMediaActivityProbe: (...args: unknown[]) => installMediaActivityProbe(...args),
   hasActiveAudioPlayback: () => false
@@ -168,7 +168,7 @@ vi.mock('@/api/hubRelay', () => ({
   insecureRelayHatchEnabled: () => false
 }));
 
-const wirePendingPlayMediaDispatcherMock = vi.fn(() => () => {});
+const wirePendingPlayMediaDispatcherMock = vi.fn((..._args: unknown[]) => () => {});
 vi.mock('@/syncplayDispatch', () => ({
   wirePendingPlayMediaDispatcher: (...args: unknown[]) => wirePendingPlayMediaDispatcherMock(...args)
 }));
@@ -223,12 +223,12 @@ const secondApp = { use: secondUse, mount: secondMount, unmount: secondUnmount }
 secondUse.mockReturnValue(secondApp);
 vi.mock('vue', () => ({
   createApp: vi.fn(() => secondApp),
-  defineComponent: vi.fn((...args: unknown[]) => ({ setup: () => {}, ...args[0] })),
+  defineComponent: vi.fn((...args: unknown[]) => ({ setup: () => {}, ...(args[0] as object) })),
   computed: vi.fn((fn: unknown) => fn),
   reactive: vi.fn((obj: unknown) => obj),
   ref: vi.fn((val: unknown) => ({ value: val })),
   isRef: vi.fn(() => false),
-  nextTick: vi.fn((fn: unknown) => Promise.resolve(fn())),
+  nextTick: vi.fn((fn: () => unknown) => Promise.resolve(fn())),
   // S-tizen-03 — the identity watch; tests capture the callback and drive it.
   watch: (...args: unknown[]) => watchMock(...args),
 }));

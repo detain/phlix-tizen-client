@@ -29,8 +29,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');
 
 /** The pinned ledger. Shrink-only: to change this array, REMOVE an entry (and
- *  its tsconfig.tests.json twin) after migrating that file's mock types. */
-const LEDGER = ['tests/unit/tizenBridge.test.ts', 'tests/unit/main.test.ts'];
+ *  its tsconfig.tests.json twin) after migrating that file's mock types.
+ *  S-tizen-016 (tizen-021) retired the last two entries — tizenBridge.test.ts
+ *  and main.test.ts are under typecheck:tests now, so this ledger is EMPTY and
+ *  the array can only stay empty: any addition is gate-weakening. */
+const LEDGER: string[] = [];
 
 describe('testsTypecheck ledger — the tsconfig.tests.json exclude list (M-TIZEN-12)', () => {
   const cfg = JSON.parse(readFileSync(join(ROOT, 'tsconfig.tests.json'), 'utf8')) as {
