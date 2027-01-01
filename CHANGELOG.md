@@ -41,6 +41,30 @@ deliberately:
 
 ## [Unreleased]
 
+### Fixed — HOME closes open dialogs before going home (finding tizen-063, S-tizen-041) — 2026-12-31
+
+- **What users see:** pressing HOME while a dialog was up (a ui focus-trap
+  modal, the quick-connect takeover, the exit-confirm card, the quality
+  flyout) navigated straight over it — the surface stayed open on top of the
+  home shelf it no longer belonged to, and the quality picker's remembered
+  focus was stranded on the stack. HOME now tears the open layers down first:
+  one press, every dialog closed topmost-first, then the route moves.
+- **Mechanism.** `remote/backPolicy.ts` grows `closeStagedBackLayers(layers,
+  depth?)` — the ladder's staged close as ONE pure primitive: snapshot the
+  open layers topmost-first, close from that snapshot (a layer still reporting
+  open after its own close is rung exactly once; a layer that rises mid-pass
+  belongs to the next press), return what was closed. `depth: 1` is BACK's
+  `modal-close` rung (the no-cascade law, unchanged behavior); no depth is
+  HOME's full unwind. `tizenBridge.ts` runs the rung through the primitive and
+  the `HOME` case calls it BEFORE `router.push('/app')` — the quality flyout's
+  close pops its focus-memory entry like a BACK across it does.
+- **Tests.** `backPolicy.test.ts` pins the depth law, the once-per-layer
+  snapshot, and the rise-mid-pass rule; `tizenBridge.test.ts` pins HOME's
+  close-then-push ordering through the real seams, the whole-stack unwind,
+  BACK still consuming one rung on the same stack, the stranded-opener cure
+  on the real focus memory, and a source pin that both close paths share the
+  one primitive. 12 new legs, suite 1635 → 1647 green.
+
 ### Fixed — the deferred boot steer no longer yanks a viewer mid-navigation (phlix-tizen-030, S-tizen-022) — 2026-12-27
 
 - **What users see:** with a set-but-unreachable server, a D-pad press made

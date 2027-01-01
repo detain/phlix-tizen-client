@@ -16,6 +16,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   APP_ROOT_PATH,
   APP_ROOT_ROUTE_NAME,
+  closeStagedBackLayers,
   createLayerFocusStack,
   decideBackRung,
   findScrolledRow,
@@ -153,6 +154,85 @@ describe('openBackLayers — topmost-first order is preserved', () => {
     open[0]?.close();
     expect(top.close).toHaveBeenCalledTimes(1);
     expect(bottom.close).not.toHaveBeenCalled();
+  });
+});
+
+// S-tizen-041 (finding tizen-063) — the ONE staged-close primitive both
+// close paths run: BACK's `modal-close` rung (depth 1) and HOME's unwind
+// (no depth). These legs pin the depth law so the two can never drift.
+describe('closeStagedBackLayers — the staged close BACK and HOME share', () => {
+  it('depth 1 closes ONLY the topmost open layer — the no-cascade law', () => {
+    const top = layer('top', true);
+    const bottom = layer('bottom', true);
+    const closed = closeStagedBackLayers([top, bottom], 1);
+    expect(top.close).toHaveBeenCalledTimes(1);
+    expect(bottom.close).not.toHaveBeenCalled();
+    expect(closed.map((l) => l.id)).toEqual(['top']);
+  });
+
+  it('no depth closes EVERY open layer, topmost first — HOME unwinds the stack', () => {
+    const order: string[] = [];
+    const mk = (id: string, open: boolean): BackLayer => ({
+      id,
+      isOpen: () => open,
+      close: () => {
+        order.push(id);
+      }
+    });
+    const closed = closeStagedBackLayers([
+      mk('exit-confirm', true),
+      mk('closed-host', false),
+      mk('quick-connect', true),
+      mk('quality-menu', true)
+    ]);
+    expect(order).toEqual(['exit-confirm', 'quick-connect', 'quality-menu']);
+    expect(closed.map((l) => l.id)).toEqual(['exit-confirm', 'quick-connect', 'quality-menu']);
+  });
+
+  it('a CLOSED layer is never rung: nothing open, nothing closed, nothing returned', () => {
+    const a = layer('a', false);
+    const b = layer('b', false);
+    expect(closeStagedBackLayers([a, b])).toEqual([]);
+    expect(a.close).not.toHaveBeenCalled();
+    expect(b.close).not.toHaveBeenCalled();
+    expect(closeStagedBackLayers([], 1)).toEqual([]);
+  });
+
+  it('the open set is snapshotted ONCE: a layer still reporting open after its own close is rung exactly once', () => {
+    // The double-close tooth: a host whose surface unmounts asynchronously keeps
+    // `isOpen()` true the instant after `close()`, so a re-probing loop would
+    // ring it again. The pass runs from the snapshot, not from live state.
+    const stubborn = layer('stubborn', true);
+    const closed = closeStagedBackLayers([stubborn]);
+    expect(stubborn.close).toHaveBeenCalledTimes(1);
+    expect(closed).toEqual([stubborn]);
+  });
+
+  it('a layer that RISES during the pass belongs to the next press, not this one', () => {
+    const rises: BackLayer = {
+      id: 'rises',
+      isOpen: () => false,
+      close: vi.fn()
+    };
+    const first: BackLayer = {
+      id: 'first',
+      isOpen: () => true,
+      // vi.fn with an implementation: the rise must be observable AND spyable.
+      close: vi.fn(() => {
+        // its own close makes another surface appear
+        rises.isOpen = () => true;
+      })
+    };
+    const closed = closeStagedBackLayers([first, rises]);
+    expect(first.close).toHaveBeenCalledTimes(1);
+    expect(rises.close).not.toHaveBeenCalled();
+    expect(closed.map((l) => l.id)).toEqual(['first']);
+  });
+
+  it('depth 0 closes nothing (a press that answers no layer leaves every layer up)', () => {
+    const top = layer('top', true);
+    expect(closeStagedBackLayers([top], 0)).toEqual([]);
+    expect(top.close).not.toHaveBeenCalled();
   });
 });
 

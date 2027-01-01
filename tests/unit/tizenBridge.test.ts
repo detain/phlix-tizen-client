@@ -815,6 +815,124 @@ describe('wireTizenBridge', () => {
       expect(gate.cancels).toBe(1);
       expect(gate.isOpen()).toBe(false);
     });
+
+    // S-tizen-041 (finding tizen-063) — HOME used to be the one navigation that
+    // pushed straight over an open dialog, so that dialog's teardown never
+    // fired. It now runs the SAME staged close the `modal-close` rung runs,
+    // unwinding the whole stack BEFORE the route changes. These legs pin the
+    // ladder invocation through the real bridge seams.
+    it('HOME runs the staged close BEFORE navigating: the open layer tears down, then the route moves', () => {
+      const order: string[] = [];
+      const router = makeRouter();
+      router.push.mockImplementation(() => {
+        order.push('push');
+      });
+      const layer: BackLayer & { close: ReturnType<typeof vi.fn> } = {
+        id: 'open-dialog',
+        isOpen: () => true,
+        close: vi.fn(() => {
+          order.push('close');
+        })
+      };
+      wireTizenBridge(remote, makePlayer(), router, deepBrowse, makeQuality({ active: false }), {
+        exit: vi.fn(),
+        findRow: () => null,
+        layers: [layer]
+      });
+      remote.fire({ key: 'HOME' });
+      expect(order).toEqual(['close', 'push']);
+      expect(layer.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('HOME unwinds the WHOLE open stack topmost-first — one press, every dialog gone', () => {
+      const order: string[] = [];
+      const mk = (id: string): BackLayer => ({
+        id,
+        isOpen: () => true,
+        close: () => {
+          order.push(id);
+        }
+      });
+      const router = makeRouter();
+      router.push.mockImplementation(() => {
+        order.push('push');
+      });
+      wireTizenBridge(remote, makePlayer(), router, deepBrowse, makeQuality({ active: false }), {
+        exit: vi.fn(),
+        findRow: () => null,
+        layers: [mk('host-top'), mk('host-bottom')]
+      });
+      remote.fire({ key: 'HOME' });
+      // Host layers first (they outrank the bridge-owned probes), then the
+      // route change. BACK would have stopped after `host-top`.
+      expect(order).toEqual(['host-top', 'host-bottom', 'push']);
+    });
+
+    it('BACK still consumes ONE rung while HOME consumes the stack (the depth law, both keys)', () => {
+      let aOpen = true;
+      let bOpen = true;
+      const a: BackLayer = { id: 'a', isOpen: () => aOpen, close: () => { aOpen = false; } };
+      const b: BackLayer = { id: 'b', isOpen: () => bOpen, close: () => { bOpen = false; } };
+      const router = makeRouter();
+      wireTizenBridge(remote, makePlayer(), router, deepBrowse, makeQuality({ active: false }), {
+        exit: vi.fn(),
+        findRow: () => null,
+        layers: [a, b]
+      });
+      remote.fire({ key: 'BACK' }); // one press, one layer — the no-cascade law
+      expect(aOpen).toBe(false);
+      expect(bOpen).toBe(true);
+      remote.fire({ key: 'HOME' }); // and HOME takes the rest in one go
+      expect(bOpen).toBe(false);
+      expect(router.push).toHaveBeenCalledWith('/app');
+    });
+
+    it('HOME with nothing open closes nothing and still goes home', () => {
+      const router = makeRouter();
+      const quality = makeQuality({ active: false });
+      wireTizenBridge(remote, makePlayer(), router, deepBrowse, quality, {
+        exit: vi.fn(),
+        findRow: () => null
+      });
+      remote.fire({ key: 'HOME' });
+      expect(router.push).toHaveBeenCalledWith('/app');
+      expect(quality.deactivate).not.toHaveBeenCalled();
+    });
+
+    it('HOME across an open quality flyout runs its real teardown — the focus memory is popped, not stranded', () => {
+      // The stranded-opener tooth: the bare `push('/app')` skipped the layer's
+      // close(), so the entry YELLOW pushed stayed on the stack for some later
+      // layer to focus long after the viewer had gone home.
+      const opener = document.createElement('button');
+      document.body.appendChild(opener);
+      opener.focus();
+      const focusMemory = createLayerFocusStack<Element>();
+      const quality = makeQuality({ available: true });
+      const router = makeRouter();
+      wireTizenBridge(remote, makePlayer(), router, playerRoute, quality, {
+        exit: vi.fn(),
+        findRow: () => null,
+        focusMemory
+      });
+      remote.fire({ key: 'YELLOW' });
+      expect(focusMemory.depth()).toBe(1);
+      remote.fire({ key: 'HOME' });
+      expect(focusMemory.depth()).toBe(0);
+      expect(quality.deactivate).toHaveBeenCalledTimes(1);
+      expect(router.push).toHaveBeenCalledWith('/app');
+      opener.remove();
+    });
+
+    it('HOME runs the shared primitive, not a second close path (source pin)', () => {
+      const bridge = readFileSync(resolve(__dirname, '../../src/tizenBridge.ts'), 'utf8');
+      // One primitive for both close paths, and HOME's arm reaches it BEFORE
+      // the navigation — an inline `open[0]?.close()` twin would defeat it.
+      expect(bridge).toMatch(
+        /case 'HOME':[\s\S]*?closeStagedBackLayers\(backLayers\);\s*\n\s*router\.push\('\/app'\);/
+      );
+      expect(bridge).toMatch(/closeStagedBackLayers\(backLayers, 1\);/);
+      expect(bridge).not.toMatch(/open\[0\]\?\.close\(\);/);
+    });
   });
 
   it('cleanup unsubscribes from the remote', () => {

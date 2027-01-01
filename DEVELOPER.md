@@ -269,7 +269,7 @@ Action map:
 | `FAST_FORWARD`    | `player.seekBy(repeat ? 30 : 10)`                                   |
 | `REWIND`          | `player.seekBy(repeat ? -30 : -10)`                                 |
 | `BACK`            | ladder via `remote/backPolicy.decideBackRung` — the four rungs and the dead-end escalation, below |
-| `HOME`            | `router.push('/app')`                                               |
+| `HOME`            | staged close FIRST (S-tizen-041 — every open `BackLayer` closed topmost-first), then `router.push('/app')` |
 | `YELLOW`          | on the player route only, and only when the picker actually has a menu to show: toggle quality-selection mode — the law, below |
 | arrows / ENTER / other color keys / etc. | **not bridged directly** — spatial-nav + native focus own them, EXCEPT while quality mode is active (see below) |
 
@@ -298,6 +298,19 @@ and the ladder escalates to `confirm-exit` — a dead-end button is answered
 through the card, not repeated. Any route movement, or any press that took a
 different rung, disarms the escalation (the observation is consumed once, and
 only pairs adjacent presses).
+
+**`HOME` — the staged close, then the push.** S-tizen-041 (finding tizen-063):
+HOME is a destination, not a step, so it never navigates over an open dialog.
+Before `router.push('/app')` it runs `closeStagedBackLayers(backLayers)` — the
+SAME pure primitive the `modal-close` rung runs, with no depth limit: every
+open `BackLayer` is closed topmost-first (the open set snapshotted once, so a
+layer still reporting open after its own close is rung exactly once and a
+layer that rises mid-pass belongs to the next press). BACK passes `depth: 1`
+and consumes one rung per press (the no-cascade law); HOME unwinds the whole
+stack in one press, because a dialog left open across that navigation is a
+teardown that never fired — stale surface state riding on top of a route its
+owner has already left, and (for the quality flyout) a stranded focus-memory
+entry. A HOME with nothing open closes nothing.
 
 **`YELLOW` — the law.** Only when the picker actually has a menu to show
 (`quality.isAvailable()`): toggle quality-selection mode

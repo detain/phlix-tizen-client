@@ -81,6 +81,38 @@ export function openBackLayers(layers: readonly BackLayer[]): BackLayer[] {
   return layers.filter((layer) => layer.isOpen());
 }
 
+/**
+ * The STAGED CLOSE the ladder runs when a press is answered by a layer: close
+ * the currently-open layers in the host's TOPMOST-FIRST order and return the
+ * ones that were closed. The module stays pure over its own surface — it reads
+ * `isOpen()` and calls the host's `close()`, and every DOM/platform touch lives
+ * inside that injected layer, exactly as it does for the rung executors.
+ *
+ * `depth` is how far one press reaches. BACK consumes ONE rung
+ * (`depth: 1`): the no-cascade law — one press, one layer moves, the rest are
+ * the next press's business. HOME passes NO depth and unwinds every layer it
+ * is about to navigate away from: HOME is a destination, not a step, so a
+ * dialog left open across that navigation is a teardown that never fired —
+ * stale surface state riding on top of a route its owner has already left
+ * (finding tizen-063). One primitive for both, so the two close paths can
+ * never drift apart in ordering or filtering law.
+ *
+ * The open list is snapshotted ONCE and closed from that snapshot — never
+ * re-probed mid-pass. A layer whose host unmounts asynchronously is still
+ * `isOpen()` the instant after its own `close()` runs, so a re-probing loop
+ * would close it twice; and a layer that rises during the pass belongs to the
+ * NEXT press, not to this one.
+ */
+export function closeStagedBackLayers(
+  layers: readonly BackLayer[],
+  depth?: number
+): BackLayer[] {
+  const open = openBackLayers(layers);
+  const pass = depth === undefined ? open : open.slice(0, Math.max(0, depth));
+  for (const layer of pass) layer.close();
+  return pass;
+}
+
 /** Everything the rung decision reads, as plain data. */
 export interface BackSnapshot {
   /** Focus sits inside a horizontally-scrolled row that is NOT at its start. */

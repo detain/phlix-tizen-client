@@ -19,6 +19,7 @@ import KeyMapping, { type ActionName } from './remote/KeyMapping';
 import { installRemoteKeyRegistration, type TvInputDeviceLike } from './remote/registerKeys';
 import { installVoiceControlRegistration, type VoiceControlLike } from './voiceControl';
 import {
+  closeStagedBackLayers,
   createLayerFocusStack,
   decideBackRung,
   findScrolledRow,
@@ -631,6 +632,14 @@ export interface BridgeBack {
  * rung decisions are unit-pinned against fakes and the zombie-webview exit is
  * a real `exitApplication()` behind that seam — never a blind `history.back()`
  * poke at an empty stack.
+ *
+ * S-tizen-041 (finding tizen-063): HOME is no longer a one-liner either. It
+ * runs the ladder's own staged close — `closeStagedBackLayers` with no depth
+ * limit — BEFORE `router.push('/app')`, so a press over an open dialog
+ * unwinds every closable layer topmost-first instead of navigating on top of
+ * one whose teardown never fired. BACK runs the same primitive at `depth: 1`
+ * (one layer per press, the no-cascade law); one primitive, two depths, so
+ * the two close paths cannot drift apart.
  */
 export function wireTizenBridge(
   remote: BridgeRemote | null | undefined,
@@ -765,7 +774,10 @@ export function wireTizenBridge(
       return;
     }
     if (rung === 'modal-close') {
-      open[0]?.close();
+      // S-tizen-041 (finding tizen-063): the rung runs the SAME staged-close
+      // primitive HOME uses, pinned to one layer per press — the no-cascade
+      // law (one press, one layer moves).
+      closeStagedBackLayers(backLayers, 1);
       return;
     }
     if (rung === 'confirm-exit') {
@@ -881,6 +893,16 @@ export function wireTizenBridge(
         handleBack();
         break;
       case 'HOME':
+        // S-tizen-041 (finding tizen-063): HOME is a destination, not a step,
+        // so it first runs the ladder's staged close with NO depth limit —
+        // every closable layer that is up is closed, topmost-first, BEFORE the
+        // route changes. The old one-liner pushed '/app' straight over an open
+        // dialog, so its teardown never fired: the surface (and, for the
+        // quality flyout, its focus-memory entry) was stranded on top of a
+        // route its owner had already left. Reusing the `modal-close` rung's
+        // primitive keeps the two close paths from drifting apart in ordering
+        // or filtering law; a HOME with nothing open closes nothing.
+        closeStagedBackLayers(backLayers);
         router.push('/app');
         break;
       case 'YELLOW': {
