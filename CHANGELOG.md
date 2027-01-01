@@ -41,6 +41,40 @@ deliberately:
 
 ## [Unreleased]
 
+### Changed — the shipped widget drops 254 KiB of duplicate locale code (finding tizen-019, S-tizen-014) — 2026-12-31
+
+- **What users see:** a smaller `.wgt` — the install download loses ~254 KiB
+  of dead weight. Nothing on screen changes: the strings that were shipped
+  twice still ship once, and localized builds resolve every locale exactly as
+  before.
+- **Mechanism.** `package/assets` carried six byte-identical chunk pairs:
+  `@phlix/ui`'s internal lazy-locale *messages* chunks (`de-DDcy_Gh0.js`
+  family) re-emitted beside the client's SHA-pinned vendored copies in
+  `src/i18n/ui-locale-bundles/`. The client renders every ui string through
+  the config-time `messages` seam and never runs ui's own loader, yet ui's
+  barrel statically references the six imports, so the bundler kept emitting
+  the twins. The cure is a build-time alias leg in `vite.config.ts`
+  (`phlix-ui-locale-messages-dedup`): each ui-internal messages chunk
+  specifier resolves onto the vendored module the client already ships, so
+  the two import sites collapse onto ONE chunk per locale and the duplicate
+  file is never emitted. ui's lazy loader — were it ever to run on a re-pin —
+  resolves from the vendored copy, and the separate error-catalog chunk
+  family (`<TAG>_ERROR_CATALOG`, unique and referenced) stays untouched. The
+  family is discovered by export shape over the installed dist, never by
+  hashed name, so the leg survives every re-pin.
+- **Tests.** Two tripwires land in `distApiFloor.test.ts`: exactly one
+  `<TAG>_MESSAGES` chunk per locale tag (a re-emitted twin reddens) and zero
+  byte-identical JS asset pairs in the shipped graph (the duplicate-pair
+  class in any shape). The regen also adopted `src/` that had shipped without
+  a re-package since `33cc58c` (S-tizen-003/019/029/037/041), so three census
+  figures rotated from measured red with attribution (Error-cause 3→4,
+  `:focus-visible` 173→175, `inset:` 46→47 — all the adopted lanes' own
+  bytes, recorded in `docs/runtime-floor.md` Appendix A). Measured payload:
+  `package/assets` 3,746,155→3,495,374 bytes (−244.9 KiB net; the dedup leg
+  alone reclaims 253.7 KiB, the adopted stale-src entry/css growth rides the
+  same regen). Suite 74 files / 1657 tests green on the regenerated tree;
+  typecheck, typecheck:tests and lint green.
+
 ### Changed — the last two test-typecheck exclusions retire: both flagship suites type-check clean (finding tizen-021, S-tizen-016) — 2026-12-31
 
 - **What users see:** nothing on the TV — this is an assurance change: the

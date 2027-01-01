@@ -68,14 +68,36 @@ per wave, every figure verbatim from where it stood:
   lockwalk `RATIFIED_HOISTS` ledger RETIRES EMPTY at this settle — the v1.1.2
   cut publishes ui's `@phlix/syncplay` edge at #v0.1.11, equal to the root
   pin).
+- Re-grepped 2026-12-31 at S-tizen-014 (finding tizen-019) + the regen it
+  forced: **138 JS chunks and 7 CSS files** — the six ui-internal duplicate
+  locale MESSAGES twins (the `de-DDcy_Gh0-Dp_blAKF.js` family, 259,777 B
+  byte-identical to the vendored copies) left the graph via the
+  `phlix-ui-locale-messages-dedup` alias leg in vite.config.ts (ui's loader
+  specifiers resolve onto the vendored modules; the error-catalog family
+  stays, unique + referenced by ui's error seam). The committed package/ was
+  stale vs src (S-tizen-003/019/029/037/041 landed without a re-package), so
+  this regen also adopts their shipped bytes: entry chunk
+  `index-BhoAS5gM.js`→`index-DHQqyv35.js` (346,300→353,846 B), entry css
+  `index-8Pp1h1pj.css`→`index-JQ-9FA_e.css` (481,803→483,253 B). Three
+  census figures moved, all from measured red: `:focus-visible` 173→**175**
+  and `inset:` 46→**47** (the S-tizen-003 exit-confirm scrim + two button
+  ring arms), Error-cause options-bag 3→**4** (the S-tizen-019
+  malformed-JSON parse-boundary wrap). aspect-ratio 36, accent-color 6,
+  color-mix 75, 100dvh 12, randomUUID 10, hasOwn 6 all HOLD. Net assets
+  payload 3,746,155→3,495,374 B (−244.9 KiB; the dedup leg alone reclaims
+  253.7 KiB ≈ the finding's ~254, the entry/css growth of the adopted
+  stale-src lanes rides the same regen).
 
 The bundle grew from the esbuild-era 35 JS chunks measured at the
 syntax baseline `1d37585` (2026-10-29) to 97 at the 2026-11-11 vite 8 wave
 (rolldown emits finer-grained chunks — no surface change), to 160/161 through
 the lazy-route/locale re-vendor waves, to 198 with the 2026-12-12
-`#v1.1.0` re-vendor, and back down to the current 144 at the 2026-12-16
-DEP-WAVE-1216 settle (rolldown re-shape collapsed the per-vendor-file chunk
-naming into shared carriers — no surface change, graph topology only).
+`#v1.1.0` re-vendor, down to 144 at the 2026-12-16 DEP-WAVE-1216 settle
+(rolldown re-shape collapsed the per-vendor-file chunk naming into shared
+carriers — no surface change, graph topology only), and to the current 138 at
+the 2026-12-31 S-tizen-014 locale-dedup (the six byte-identical ui-internal
+MESSAGES twins stop being emitted — a real payload reclaim, not topology
+shuffle).
 
 **Reading this document.** Table cells state the current claim only. Every
 per-wave movement — each number change, its date, and its attribution,
@@ -244,15 +266,15 @@ TIZ-S21 lazy-route split, now the entry stylesheet plus per-lazy-page sidecar
 `.css` files, summed across all of them. Current figures were re-measured
 2026-12-12 at the #v1.1.0 pin (PLATE2-TIZEN re-vendor — the census-era wave
 that moved 9 figures at once); every earlier count held through the
-v0.99.28 → v1.0.3 waves; the full walk (the 157→153→152→154→155→172→173
-`:focus-visible` trail, the 41→42→43→46 `inset:` trail, the 1→49→51→75
+v0.99.28 → v1.0.3 waves; the full walk (the 157→153→152→154→155→172→173→175
+`:focus-visible` trail, the 41→42→43→46→47 `inset:` trail, the 1→49→51→75
 `color-mix()` trail and its RT-107 adjudication with the 2026-12-12
 exception roster) is Appendix A, not these cells.
 
 | Feature | Engine | Occurrences | Degradation on a Chrome-85 webview |
 |---|---|---|---|
-| `:focus-visible` | Chrome **86** | 173 | Its rules drop — focus rings would vanish **except** for the vendored TV fallback below, which uses plain `:focus`. |
-| `inset:` | Chrome **87** | 46 | Positioned elements fall back to their `top/left` (or static) geometry — layouts shift, nothing throws. |
+| `:focus-visible` | Chrome **86** | 175 | Its rules drop — focus rings would vanish **except** for the vendored TV fallback below, which uses plain `:focus`. |
+| `inset:` | Chrome **87** | 47 | Positioned elements fall back to their `top/left` (or static) geometry — layouts shift, nothing throws. |
 | `aspect-ratio` | Chrome **88** | 36 | Boxes size from content/height instead of the ratio — cards may stretch. |
 | `accent-color` | Chrome **93** | 6 | Form controls keep UA default colors — cosmetic only. |
 | `:has()` | Chrome **105** | 1 | The one rule (`.register-form__segment:has(input:checked)`, a segmented-control highlight) drops — the state stays unstyled. Upstream cosmetic half (ui repo); pinned so its arrival/movement is visible. |
@@ -305,7 +327,7 @@ surface `src/styles/tv-typography.css` documents), so on ≤ 85 engines the D-pa
 focus ring still renders — through plain `:focus`, universally supported. The
 tripwire test **hard-asserts** that whole rule verbatim (an 8-selector list
 since #v1.1.0, widened from the two-selector pair upstream): if a re-vendor
-ever drops it, the 173 `:focus-visible` census sites become unsupported-with-no-
+ever drops it, the 175 `:focus-visible` census sites become unsupported-with-no-
 fallback and the suite reddens on the same law that admits them today.
 
 ### Boot budget — the largest single boot cost (phlix-tizen-062)
@@ -418,3 +440,4 @@ appendix before touching any pin.
 | 2026-12-16 (DEP-WAVE-1216) | chunk topology: 198→**144 JS** / 7 CSS held | The owner's 2026-12-16 "updated libs" lock churn (c8aa1a51) re-shaped rolldown chunking without a `package/` re-vendor — the committed tree went stale against its own lock (origin Build freshness gate red at the base; cured at this leg). `@phlix/syncplay` root pin #v0.1.8→#v0.1.10 retired the ratified hoist divergence (lockwalkHoistEquality ledger emptied; MessageType enum byte-identical across the span). The transport-duplication guard re-derived from measured red: both enum mints now ride the single `index-DhK7Nk9n.js` carrier; per-mint vocabulary equality + frozen 19-token stamp re-anchored from v0.1.8 to v0.1.10 (identical set). Entry css UNMOVED (480,091 B); every machine-pinned CSS figure, the per-chunk randomUUID map, the i18n locale tree and the contracts fixture re-measured GREEN with zero movement. | Clean `npm ci --allow-git=all` tree; `npm run package` determinism x2 (aggregate md5 643be4a11307012961644c49552fc55f); full vitest 71 files/1495 tests with red→green attribution to this wave. |
 | 2026-12-16 (TIDIZEN-RIDER / `#v0.1.11` re-pin) | chunk topology: **144 JS / 7 CSS held — 17 names rotated** | Root pin #v0.1.10→#v0.1.11 (syncplay S-syncplay-28 dead-export trim: `TIME_SYNC_PROTOCOL_VERSION` removed — zero tizen consumers, grep census across src/tests/scripts/package assets; MessageType + the full 45-token wire set measured identical v0.1.10↔v0.1.11, diff empty). The published ui@1.1.0 edge still DECLARES `#v0.1.10`, so the lockwalk ledger re-ratifies that one declaration-level divergence (materialization stays flat: nested count zero, ui edge dedupes onto root 0.1.11). Lockwalk 3 laws + docsPin 4 arms convicted from measured red first (7F, rotated in-step); store + transport-duplication era-cites advanced to v0.1.11 provenance. Entry chunk `index-DhK7Nk9n.js`→`index-DZLI4NKI.js`; entry css UNMOVED (480,091 B). | Clean `npm ci` (wave userconfig venue); `npm run package` determinism x2 (aggregate md5 9cebb8341cf496ea3cc996444e19333c); full vitest 71 files/1495 tests conservation; typecheck/lint rc0. |
 | 2026-12-27 (S-sp-020 / `#v1.1.2` re-vendor, owner ruling 39-A) | chunk topology: **144 JS / 7 CSS held — 76 names rotated; 3 census figures moved, all from measured red** | `@phlix/ui` #v1.1.1→#v1.1.2: the cut publishes ui's `@phlix/syncplay` edge at #v0.1.11 — EQUAL to this repo's root pin — so the lockwalk `RATIFIED_HOISTS` ledger RETIRED EMPTY (windows ritual; the 2026-12-16 tidizen-rider divergence collapsed). `:focus-visible` 172→**173** (the vendored `.similar-modal__retry:focus-visible` arm, ui `23ed7fdec` S-player-023; scoped-hash-stripped rule diff +9/−1 — the retry trio, music-bar first/last pair, RTL `:lang` usermenu trio, re-hashed shimmer keyframe — exactly one carries an above-floor token); `crypto.randomUUID` 9→**10** tokens / whole-bundle call census 2→3 (the `LiveTvPage-` chunk's ui `2d3f80ac6` S-admin-017 series-rule mint — user-action leg behind the bootstrap shim, page gated by default-off `VITE_PHLIX_TV_ADMIN`; the per-chunk map arm carries the exact attribution). Entry css `index-CrDjfip5.css`→`index-5-MOLMw3.css` (480,091→481,803 B); entry chunk `index-BjNtBnUa.js`→`index-DDwBnBRd.js`; every other machine-pinned figure HELD (inset 46, aspect-ratio 36, accent-color 6, 100dvh 12, color-mix 75, Error-cause 3, hasOwn 6, transport-duplication 2-mint/19-token stamp). Locale vendor re-anchored STAMP-ONLY: `git diff 6f96158c..ad7e7fbf -- src/i18n` EMPTY at the ui peel — all fourteen PIN hashes held, SOURCE_REF/PIN moved together. | Clean `npm ci --allow-git=all` tree (isolated userconfig venue); `npm run package` determinism x2 (aggregate md5 afbf0b9cd4c7c5a8f17ccffebe598196 over the 157 committed package/ files); era suites red→green in-step (distApiFloor 3 arms, docsPinConsistency 6 arms, lockwalkHoistEquality laws 1/1a/2/4, i18nLocales SOURCE_REF); full vitest + typecheck/typecheck:tests/lint after. |
+| 2026-12-31 (S-tizen-014 / finding tizen-019 — locale dedup + the stale-package regen it forced) | JS chunk count 144→**138**; `:focus-visible` 173→**175**; `inset:` 46→**47**; Error-cause options-bag 3→**4** — all from measured red | The cure: `phlix-ui-locale-messages-dedup` in `vite.config.ts` re-points @phlix/ui's six internal lazy-locale MESSAGES chunk imports at the client's SHA-pinned vendored copies (`src/i18n/ui-locale-bundles/*`), so the byte-identical twins (`de-DDcy_Gh0-Dp_blAKF.js` family, 259,777 B ≈ 254 KiB of tracked payload) stop being emitted; ui's lazy loader, were it ever to run, resolves from the vendored chunk (one chunk per locale, both seams). The error-catalog family (`<TAG>_ERROR_CATALOG`) is untouched — unique, referenced by ui's own error seam. The family is discovered by export shape over the installed dist, never by hashed name, so the leg survives re-pins; two tripwires now machine-pin the law in `distApiFloor` (exactly one MESSAGES chunk per tag + zero byte-identical JS pairs). The regen also adopted the src that had shipped without a re-package since `33cc58c` (S-tizen-003/019/029/037/041): entry chunk `index-BhoAS5gM.js`→`index-DHQqyv35.js` (346,300→353,846 B), entry css `index-8Pp1h1pj.css`→`index-JQ-9FA_e.css` (481,803→483,253 B). The CSS moves are the S-tizen-003 exit-confirm card (two `:focus-visible` button ring arms + one scrim `inset:0` — the assets-leg fold of the shorthand is established posture, cf. the counted `.screensaver` scrim; the S-tizen-035 floor leg scopes the shell inline style only); the +1 cause site is the S-tizen-019 malformed-JSON parse-boundary wrap in `useSyncPlayStore` (same graceful class — below 93 the bag is ignored, the Error still constructs). aspect-ratio 36, accent-color 6, 100dvh 12, color-mix 75, randomUUID 10, hasOwn 6 all HOLD. Net package/assets payload 3,746,155→3,495,374 B (−244.9 KiB measured; the dedup leg alone reclaims the finding's ~254 KiB, the adopted stale-src lanes add back ~8.8 KiB of entry/css growth). | `npm run package` at `208a7c1`; `distApiFloor` 2 arms red→green in-step (Error-cause pin, CSS census pin) + the new tizen-019 tripwire arm green on the fresh bytes; full vitest 74 files/1657 tests conserved; typecheck/typecheck:tests/lint after. |

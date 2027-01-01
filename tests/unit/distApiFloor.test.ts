@@ -73,10 +73,13 @@
  * the corrected doc wording pinned beside it, so a re-pin that moves the
  * graph reddens the census arm and rotates pin + docs together instead of
  * letting the prose rot silently (tizen-035). Census measured 2026-12-31
- * over package/assets/*.js (144 chunks) at the #v1.1.2 pin.
+ * over package/assets/*.js (138 chunks — the six ui-internal duplicate
+ * locale messages chunks are gone since S-tizen-014's build-time dedup) at
+ * the #v1.1.2 pin.
  */
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
 const PKG_DIR = join(__dirname, '..', '..', 'package');
@@ -269,9 +272,18 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       // more when the #v1.1.0 era-cite docblock edits rebuilt src/main.ts — the
       // 9-chunk/1-css rename cascade of that final build is recorded in
       // docs/runtime-floor.md) — HOLDING.
+      // 3→4 (2026-12-31 S-tizen-014 regen, FROM MEASURED RED): the fourth
+      // options-bag site is the S-tizen-019 parse-boundary cure — the
+      // `SyncPlay API answered … with a malformed JSON body` wrap in
+      // src/stores/useSyncPlayStore.ts (d85ef01). It landed in src but the
+      // committed package/ was stale (S-tizen-003/019/029/037/041 shipped no
+      // re-package), so the site only now reaches the shipped bytes. Same
+      // graceful class — below 93 the bag is ignored, the Error still
+      // constructs, no control flow. Entry leg: `index-BhoAS5gM.js` 2 →
+      // `index-DHQqyv35.js` 3; the hls leg HOLDS at 1.
       let total = 0;
       for (const f of assetFiles()) total += countOccurrences(readAsset(f), '{cause:');
-      expect(total).toBe(3);
+      expect(total).toBe(4);
       expect(countOccurrences(readAsset(assetFiles().find((f) => f.startsWith('hls-'))!), '{cause:')).toBe(1);
       // RT-087 (2026-11-10): the `Object.hasOwn` absent-pin that rode in this
       // test (Chrome-93 neighbour, both were "absent by accident") rotated to
@@ -688,12 +700,27 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       // token. `inset:` 46,
       // `aspect-ratio` 36, `accent-color` 6 all HOLD — the widening is
       // ring-only. docs/runtime-floor.md re-measured in the same change.
-      expect(countAcrossCss(':focus-visible')).toBe(173);
+      // 173→175 (2026-12-31 S-tizen-014 regen, FROM MEASURED RED): +2 riding
+      // the S-tizen-003 exit-confirm card — `.exit-confirm__btn:focus,:focus-
+      // visible` and its `--exit` twin (src/components/ExitConfirmOverlay.vue
+      // scoped style). The arms were in src since 0fa4f99 but the committed
+      // package/ was stale (no lane re-ran `npm run package` after
+      // S-tizen-003/019/029/037/041); this regen adopts them. Scoped-hash-
+      // stripped selector-set diff of old vs new css: exactly THREE rules
+      // carry above-floor tokens — these two ring arms (+2) and the
+      // `.exit-confirm` scrim `inset:0` (+1, next leg). The vendored
+      // [data-tv] plain-:focus fallback covers the ring class as before.
+      expect(countAcrossCss(':focus-visible')).toBe(175);
       // 43→46 (2026-12-12 #v1.1.0, same re-vendor): +3 `inset:` sites riding the
       // ui art-tile overlay refactor (the album-card/photo-card link washes and
       // the media-card__link scrim, the same wave that added their :focus-visible
       // rings above); set-diff attribution, nothing else moved.
-      expect(countAcrossCss('inset:')).toBe(46);
+      // 46→47 (2026-12-31 S-tizen-014 regen, FROM MEASURED RED): +1 riding
+      // the S-tizen-003 `.exit-confirm` scrim (position:fixed;inset:0). The
+      // four longhands fold in the assets minifier leg — the S-tizen-035
+      // floor leg scopes the SHELL inline style only — the same established
+      // posture as the folded `.screensaver` scrim already counted here.
+      expect(countAcrossCss('inset:')).toBe(47);
       expect(countAcrossCss('aspect-ratio')).toBe(36);
       // 8→7: RT-103 (w15-L10) replaced the native schedule checkbox (whose
       // 1.25rem `accent-color` arm was the 8th site) with the D-pad-operable
@@ -995,7 +1022,9 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
    * that moves the graph, or a doc edit that drifts from the bytes, reddens
    * here. Rotation law as everywhere in this file — moved pins are re-pins
    * with attribution, never silent resets. Measured 2026-12-31 at the
-   * #v1.1.2 pin: 144 package/assets chunks, 202 vendor dist files.
+   * #v1.1.2 pin after S-tizen-014: 138 package/assets chunks (the six
+   * ui-internal duplicate locale MESSAGES twins are gone — see the
+   * tizen-019 arm below), 202 vendor dist files.
    * ---------------------------------------------------------------------- */
   describe('ui-dist census — doc chunk facts vs the shipped graph (tizen-035 / tizen-036)', () => {
     const REPO = join(__dirname, '..', '..');
@@ -1084,6 +1113,50 @@ describe('distApiFloor — runtime engine floor of the committed package/ bundle
       expect(vendorHits, 'config.errorHandler across installed @phlix/ui dist/*.js').toBe(0);
       expect(countMatchesAcrossAssets(/config\.errorHandler/g)).toBe(1);
       expect(countOccurrences(readAsset(entryChunkName()), 'config.errorHandler')).toBe(1);
+    });
+
+    it('S-tizen-014 (tizen-019): the ui-internal duplicate locale chunks are gone', () => {
+      // The finding: ui's internal lazy-locale MESSAGES chunks re-emitted in
+      // package/assets as byte-identical twins of the client's SHA-pinned
+      // vendored copies (de/es/fr/it/pt_BR/ja, 259,777 B of dead payload —
+      // tizen's messages seam never runs ui's loader, so the twins were not
+      // even fetched). The cure is the `phlix-ui-locale-messages-dedup` leg
+      // in vite.config.ts: ui's loader specifiers resolve onto the vendored
+      // modules, so the family collapses to ONE chunk per locale. Two
+      // tripwires, both re-pin safe (no hashed names hard-coded):
+      //  1. exactly one JS asset per locale tag exports <TAG>_MESSAGES — a
+      //     re-emitted ui-internal twin makes the count 2. The error-catalog
+      //     family exports <TAG>_ERROR_CATALOG and is deliberately untouched
+      //     (unique, referenced by ui's error seam).
+      //  2. no two JS assets share content bytes — the duplicate-pair class
+      //     in any shape, not just the locale family.
+      const byTag = new Map<string, string[]>([
+        ['es', []],
+        ['fr', []],
+        ['de', []],
+        ['it', []],
+        ['pt_BR', []],
+        ['ja', []],
+      ]);
+      for (const f of assetFiles()) {
+        for (const [tag, hits] of byTag) {
+          if (
+            f.startsWith(`${tag}-`) &&
+            new RegExp(`as ${tag.toUpperCase()}_MESSAGES\\b`).test(readAsset(f))
+          ) {
+            hits.push(f);
+          }
+        }
+      }
+      for (const [tag, hits] of byTag) {
+        expect(hits.length, `${tag} MESSAGES chunk count (ui-internal twin re-arrival)`).toBe(1);
+      }
+      const seen = new Map<string, string>();
+      for (const f of assetFiles()) {
+        const digest = createHash('sha256').update(readAsset(f)).digest('hex');
+        expect(seen.has(digest), `${f} is byte-identical to ${seen.get(digest) ?? ''}`).toBe(false);
+        seen.set(digest, f);
+      }
     });
   });
 });
