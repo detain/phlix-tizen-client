@@ -90,6 +90,13 @@ const screensaver = {
   wakeHint: 'Appuyez sur une touche pour réveiller.',
 };
 
+const exitConfirm = {
+  title: 'Quitter Phlix ?',
+  body: 'Cela ferme l’application sur ce téléviseur. Choisissez Rester pour continuer à regarder.',
+  stay: 'Rester',
+  exit: 'Quitter',
+};
+
 const tvSettings = {
   title: 'Réglages TV',
   idleLabel: 'Économiseur d’écran',
@@ -302,6 +309,7 @@ export const FR_TIZEN_MESSAGES = {
   hub,
   chapters,
   screensaver,
+  exitConfirm,
   tvSettings,
   telemetry,
   audioTracks,

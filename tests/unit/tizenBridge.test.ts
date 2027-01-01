@@ -32,6 +32,15 @@ import { installRemoteManager, type ActionEvent } from '@/remote/RemoteManager';
 const remoteManager = installRemoteManager();
 import KeyMapping from '@/remote/KeyMapping';
 import { createLayerFocusStack, type BackLayer, type RowNode } from '@/remote/backPolicy';
+import {
+  acceptExitConfirm,
+  cancelExitConfirm,
+  defaultExitConfirmGate,
+  exitConfirmIsOpen,
+  exitConfirmPending,
+  requestExitConfirm,
+  type ExitConfirmGate
+} from '@/exitConfirm';
 import { REMOTE_KEYS } from '@/remote/registerKeys';
 import { createFocusCandidateWatcher, spatialLayer } from '@/spatial/focusCandidates';
 import type { App as VueApp } from 'vue';
@@ -476,11 +485,14 @@ describe('wireTizenBridge', () => {
     expect(router.back).toHaveBeenCalledTimes(1);
   });
 
-  // S526 / AD-10 — the four-rung ladder routed through the REAL wireTizenBridge
+  // S526 / AD-10 — the five-rung ladder routed through the REAL wireTizenBridge
   // seam. backPolicy.test.ts pins the pure decision table; these prove the
   // bridge WIRES each rung to its effect and honours every injectable seam
-  // (layers / exit / findRow / snapRow / focusMemory), so no rung can ship
-  // un-routed and the zombie-webview exit is a real call behind `{ exit }`.
+  // (layers / exit / findRow / snapRow / focusMemory / confirm), so no rung
+  // can ship un-routed and the zombie-webview exit is a real call behind
+  // `{ exit }`. S-tizen-003: the root/inert arm routes through the CONFIRM
+  // gate first — every leg that reaches it injects the fake below so the
+  // shared production ref is never touched and the rung is read out loud.
   describe('S526 BACK ladder — per rung (bridge routing)', () => {
     const rootRoute = (): BridgeRoute => ({ name: 'browse', path: '/app' });
     const deepBrowse = (): BridgeRoute => ({ name: 'browse', path: '/app/library/1' });
@@ -488,6 +500,45 @@ describe('wireTizenBridge', () => {
       return { id, isOpen: () => open, close: vi.fn() };
     }
     const unscrolled: RowNode = { scrollLeft: 0, scrollWidth: 0, clientWidth: 0, parentElement: null };
+
+    // S-tizen-003: a fake of the card's gate that mirrors the production
+    // module's semantics exactly — `request` arms the accept effect, `cancel`
+    // drops it WITHOUT running anything, and `accept` retires the card BEFORE
+    // running the effect (that ordering is what lets the re-run ladder see
+    // the card gone and honestly reach the exit-app rung).
+    interface FakeGate extends ExitConfirmGate {
+      requests: number;
+      cancels: number;
+      isOpen(): boolean;
+      /** The card's EXIT button: clear the surface, then run the accept voice. */
+      accept(): void;
+    }
+    function makeConfirmGate(): FakeGate {
+      let open = false;
+      let effect: (() => void) | null = null;
+      const gate: FakeGate = {
+        requests: 0,
+        cancels: 0,
+        isOpen: () => open,
+        request: (onAccept: () => void): void => {
+          gate.requests += 1;
+          effect = onAccept;
+          open = true;
+        },
+        cancel: (): void => {
+          gate.cancels += 1;
+          effect = null;
+          open = false;
+        },
+        accept: (): void => {
+          const run = effect;
+          effect = null;
+          open = false;
+          run?.();
+        }
+      };
+      return gate;
+    }
 
     it('row-snap: a panned shelf absorbs the press even with an open layer + a root route', () => {
       const router = makeRouter();
@@ -524,15 +575,27 @@ describe('wireTizenBridge', () => {
       expect(router.back).not.toHaveBeenCalled();
     });
 
-    it('exit-app: at the app root with nothing above it, the injected exit runs instead of a blind router.back()', () => {
+    // S-tizen-003 (finding tizen-003): the root arm no longer exits on the
+    // press — it RAISES THE CARD, and the injected exit runs only on the
+    // card's accept voice. This leg is the seat's first acceptance bullet.
+    it('confirm-exit: at the app root with nothing above it, BACK raises the card — the press exits NOTHING', () => {
       const router = makeRouter();
       const exit = vi.fn();
+      const gate = makeConfirmGate();
       wireTizenBridge(remote, makePlayer(), router, rootRoute, makeQuality({ active: false }), {
         exit,
-        findRow: () => null
+        findRow: () => null,
+        confirm: gate
       });
       remote.fire({ key: 'BACK' });
+      expect(gate.requests).toBe(1);
+      expect(gate.isOpen()).toBe(true);
+      expect(exit).not.toHaveBeenCalled();
+      expect(router.back).not.toHaveBeenCalled();
+      // The accept voice — the ONLY thing that reaches the platform now.
+      gate.accept();
       expect(exit).toHaveBeenCalledTimes(1);
+      expect(gate.isOpen()).toBe(false);
       expect(router.back).not.toHaveBeenCalled();
     });
 
@@ -549,22 +612,30 @@ describe('wireTizenBridge', () => {
     });
 
     // w12: RT-098 — the bridge-side dead-end legs of the escalation. The pure
-    // table (backPolicy.test.ts) says inert→exit; these pin that the bridge
-    // OBSERVES inertness: a walk is paired only with the immediately next
-    // press on the same route key, movement (or any other rung) disarms it.
-    it('RT-098: a walk that left the route unchanged escalates the NEXT BACK to the exit rung', () => {
+    // table (backPolicy.test.ts) says inert→confirm; S-tizen-003 gates the
+    // escalation through the card too. These pin that the bridge OBSERVES
+    // inertness: a walk is paired only with the immediately next press on the
+    // same route key, movement (or any other rung) disarms it.
+    it('RT-098: a walk that left the route unchanged escalates the NEXT BACK to the card, and accepting it exits', () => {
       const router = makeRouter();
       const exit = vi.fn();
+      const gate = makeConfirmGate();
       wireTizenBridge(remote, makePlayer(), router, deepBrowse, makeQuality({ active: false }), {
         exit,
-        findRow: () => null
+        findRow: () => null,
+        confirm: gate
       });
       remote.fire({ key: 'BACK' }); // press 1: history-back (stub router never moves the route)
       expect(router.back).toHaveBeenCalledTimes(1);
       expect(exit).not.toHaveBeenCalled();
-      remote.fire({ key: 'BACK' }); // press 2: same route key → the walk was inert → explicit exit
-      expect(exit).toHaveBeenCalledTimes(1);
+      expect(gate.requests).toBe(0);
+      remote.fire({ key: 'BACK' }); // press 2: same route key → inert walk → RAISE THE CARD
+      expect(exit).not.toHaveBeenCalled();
+      expect(gate.requests).toBe(1);
       expect(router.back).toHaveBeenCalledTimes(1); // no further blind pokes
+      gate.accept(); // the card's EXIT: exits once, on the acceptance
+      expect(exit).toHaveBeenCalledTimes(1);
+      expect(router.back).toHaveBeenCalledTimes(1);
     });
 
     it('RT-098: observed route movement disarms the escalation (walks keep walking)', () => {
@@ -574,21 +645,26 @@ describe('wireTizenBridge', () => {
         route = { name: 'browse', path: '/app/library/1' };
       });
       const exit = vi.fn();
+      const gate = makeConfirmGate();
       wireTizenBridge(
         remote,
         makePlayer(),
         router,
         () => route,
         makeQuality({ active: false }),
-        { exit, findRow: () => null }
+        { exit, findRow: () => null, confirm: gate }
       );
       remote.fire({ key: 'BACK' }); // press 1: walks; route MOVES
       remote.fire({ key: 'BACK' }); // press 2: different key → walks again, no escalation
       expect(router.back).toHaveBeenCalledTimes(2);
       expect(exit).not.toHaveBeenCalled();
-      remote.fire({ key: 'BACK' }); // press 3: route stuck → this walk was inert → escalate
-      expect(exit).toHaveBeenCalledTimes(1);
+      expect(gate.requests).toBe(0);
+      remote.fire({ key: 'BACK' }); // press 3: route stuck → this walk was inert → raise the card
+      expect(gate.requests).toBe(1);
+      expect(exit).not.toHaveBeenCalled();
       expect(router.back).toHaveBeenCalledTimes(2);
+      gate.accept(); // and only the acceptance exits
+      expect(exit).toHaveBeenCalledTimes(1);
     });
 
     it('RT-098: a non-walk rung (modal close) between presses resets the observation', () => {
@@ -602,18 +678,23 @@ describe('wireTizenBridge', () => {
       };
       const router = makeRouter();
       const exit = vi.fn();
+      const gate = makeConfirmGate();
       wireTizenBridge(remote, makePlayer(), router, deepBrowse, makeQuality({ active: false }), {
         exit,
         findRow: () => null,
-        layers: [layer]
+        layers: [layer],
+        confirm: gate
       });
       remote.fire({ key: 'BACK' }); // press 1: modal-close — arms nothing (not a walk)
       expect(layer.close).toHaveBeenCalledTimes(1);
       remote.fire({ key: 'BACK' }); // press 2: walk on unchanged route → arms the observation
       expect(router.back).toHaveBeenCalledTimes(1);
-      remote.fire({ key: 'BACK' }); // press 3: same key → escalate
-      expect(exit).toHaveBeenCalledTimes(1);
+      remote.fire({ key: 'BACK' }); // press 3: same key → escalate to the CARD (S-tizen-003)
+      expect(gate.requests).toBe(1);
+      expect(exit).not.toHaveBeenCalled();
       expect(router.back).toHaveBeenCalledTimes(1);
+      gate.accept(); // acceptance is what exits
+      expect(exit).toHaveBeenCalledTimes(1);
     });
 
     it('focus memory: YELLOW remembers the opener; the quality layer’s BACK returns focus to it', () => {
@@ -629,6 +710,110 @@ describe('wireTizenBridge', () => {
       expect(quality.deactivate).toHaveBeenCalledTimes(1);
       expect(document.activeElement).toBe(opener);
       opener.remove();
+    });
+
+    // S-tizen-003 (finding tizen-003) — the remaining acceptance bullets,
+    // pinned through the REAL bridge seams: cancel keeps the route, the
+    // card outranks every other closable layer, an acceptance is one-shot,
+    // and a live card never survives the wiring that raised it.
+    it('cancel keeps the current route: a BACK while the card is up takes modal-close — no exit, no navigation', () => {
+      const router = makeRouter();
+      const exit = vi.fn();
+      const gate = makeConfirmGate();
+      wireTizenBridge(remote, makePlayer(), router, rootRoute, makeQuality({ active: false }), {
+        exit,
+        findRow: () => null,
+        confirm: gate
+      });
+      remote.fire({ key: 'BACK' }); // raises the card
+      expect(gate.isOpen()).toBe(true);
+      remote.fire({ key: 'BACK' }); // the card is the topmost layer → modal-close = cancel
+      expect(gate.cancels).toBe(1);
+      expect(gate.isOpen()).toBe(false);
+      expect(exit).not.toHaveBeenCalled();
+      expect(router.back).not.toHaveBeenCalled();
+    });
+
+    it('the card outranks the quick-connect takeover: while it is up, BACK cancels the exit, never rings the panel bell', () => {
+      // Ranking law: the card is FIRST among the bridge-owned layers — it
+      // only exists while it is the thing the viewer must answer to. Raised
+      // first, THEN a takeover appears under it: the next press must still
+      // answer the card, not the panel.
+      const router = makeRouter();
+      const gate = makeConfirmGate();
+      wireTizenBridge(remote, makePlayer(), router, rootRoute, makeQuality({ active: false }), {
+        exit: vi.fn(),
+        findRow: () => null,
+        confirm: gate
+      });
+      remote.fire({ key: 'BACK' }); // raises the card
+      document.body.innerHTML = '<div data-quick-connect-panel></div>';
+      const panelKeys: string[] = [];
+      document
+        .querySelector(QUICK_CONNECT_SELECTOR)!
+        .addEventListener('keydown', (event: Event) => panelKeys.push((event as KeyboardEvent).key));
+      remote.fire({ key: 'BACK' }); // answers the card, not the panel
+      expect(gate.cancels).toBe(1);
+      expect(panelKeys).toEqual([]);
+      document.body.innerHTML = '';
+    });
+
+    it('an acceptance is one-shot: it exits exactly once, and the NEXT root press raises a fresh card', () => {
+      const router = makeRouter();
+      const exit = vi.fn();
+      const gate = makeConfirmGate();
+      wireTizenBridge(remote, makePlayer(), router, rootRoute, makeQuality({ active: false }), {
+        exit,
+        findRow: () => null,
+        confirm: gate
+      });
+      remote.fire({ key: 'BACK' });
+      gate.accept();
+      expect(exit).toHaveBeenCalledTimes(1);
+      remote.fire({ key: 'BACK' }); // a later press is a NEW question, not a ride
+      expect(gate.requests).toBe(2);
+      expect(exit).toHaveBeenCalledTimes(1);
+    });
+
+    it('a layer that rose under the card re-decides the ladder: acceptance closes the layer, still exits nothing', () => {
+      // The accept re-run RE-PROBES live state — if the situation changed
+      // (a host layer opened while the card sat there), the nearest
+      // absorbable thing answers and the exit stays un-fired.
+      const router = makeRouter();
+      const exit = vi.fn();
+      const gate = makeConfirmGate();
+      let hostOpen = false;
+      const hostLayer = closable('host-layer', false);
+      hostLayer.isOpen = () => hostOpen;
+      wireTizenBridge(remote, makePlayer(), router, rootRoute, makeQuality({ active: false }), {
+        exit,
+        findRow: () => null,
+        layers: [hostLayer],
+        confirm: gate
+      });
+      remote.fire({ key: 'BACK' }); // raises the card
+      hostOpen = true; // a layer rises UNDER the card
+      gate.accept();
+      expect(hostLayer.close).toHaveBeenCalledTimes(1);
+      expect(exit).not.toHaveBeenCalled();
+    });
+
+    it('teardown retires a live card: an unwired bridge cannot leave its exit closure armed', () => {
+      const router = makeRouter();
+      const gate = makeConfirmGate();
+      const unwire = wireTizenBridge(
+        remote,
+        makePlayer(),
+        router,
+        rootRoute,
+        makeQuality({ active: false }),
+        { exit: vi.fn(), findRow: () => null, confirm: gate }
+      );
+      remote.fire({ key: 'BACK' }); // card up
+      expect(gate.isOpen()).toBe(true);
+      unwire();
+      expect(gate.cancels).toBe(1);
+      expect(gate.isOpen()).toBe(false);
     });
   });
 
@@ -1067,6 +1252,54 @@ describe('S526 defaultExitApplication — the zombie-webview exit behind a lazy 
   });
 });
 
+// S-tizen-003 (finding tizen-003) — the shared card module's own laws, on the
+// REAL production state (the bridge legs above use a fake gate; these pin the
+// ref/effects the root-mounted overlay and the bridge actually pair on).
+describe('exitConfirm — the shared card state: single writer, honest accept, inert cancel', () => {
+  afterEach(() => {
+    // Never leave the production ref armed between legs.
+    cancelExitConfirm();
+  });
+
+  it('request arms the card; the gate seam reads the same truth as the ref', () => {
+    expect(exitConfirmIsOpen()).toBe(false);
+    requestExitConfirm(() => { /* accept voice */ });
+    expect(exitConfirmPending.value).toBe(true);
+    expect(defaultExitConfirmGate.isOpen()).toBe(true);
+  });
+
+  it('accept retires the card and runs the armed effect exactly once', () => {
+    const effect = vi.fn();
+    requestExitConfirm(effect);
+    expect(acceptExitConfirm()).toBe(true);
+    expect(effect).toHaveBeenCalledTimes(1);
+    expect(exitConfirmPending.value).toBe(false);
+  });
+
+  it('cancel drops the armed effect: an answered-after-cancel card is a no-op, never a half-fired exit', () => {
+    const effect = vi.fn();
+    requestExitConfirm(effect);
+    cancelExitConfirm();
+    expect(acceptExitConfirm()).toBe(false);
+    expect(effect).not.toHaveBeenCalled();
+    expect(exitConfirmPending.value).toBe(false);
+  });
+
+  it('accept on a never-requested card is the honest no-op', () => {
+    expect(acceptExitConfirm()).toBe(false);
+  });
+
+  it('a repeated request re-arms: the LAST writer owns the answer (single-writer law)', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    requestExitConfirm(first);
+    requestExitConfirm(second);
+    acceptExitConfirm();
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('S526 createFocusTrapLayer — the generic [data-focus-trap] modal-close layer', () => {
   afterEach(() => {
     document.body.innerHTML = '';
@@ -1164,15 +1397,25 @@ describe('C16 createQuickConnectLayer — the pairing takeover as a closable BAC
     expect(trapKeys).toEqual([]);
   });
 
-  it('with NO takeover on screen, a root BACK still exits — the layer never fabricates itself', () => {
+  it('with NO takeover on screen, a root BACK raises the confirm card — the layer never fabricates itself', () => {
+    // S-tizen-003: this leg used to pin "root BACK still EXITS". Exit is no
+    // longer a press answer — the honest verdict now is that the takeover
+    // layer fabricated nothing and the ladder fell to the CONFIRM arm.
     const router = makeRouter();
     const exit = vi.fn();
+    const gate: ExitConfirmGate = {
+      isOpen: () => false,
+      request: vi.fn(),
+      cancel: vi.fn()
+    };
     wireTizenBridge(remote, makePlayer(), router, rootRoute, makeQuality({ active: false }), {
       exit,
-      findRow: () => null
+      findRow: () => null,
+      confirm: gate
     });
     remote.fire({ key: 'BACK' });
-    expect(exit).toHaveBeenCalledTimes(1);
+    expect(exit).not.toHaveBeenCalled();
+    expect(gate.request).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1273,15 +1516,24 @@ describe('M-TIZEN-18 createRatingModalLayer — the rating modal as a closable B
     expect(trapKeys).toEqual([]);
   });
 
-  it('with NO rating modal on screen, a root BACK still exits — the layer never fabricates itself', () => {
+  it('with NO rating modal on screen, a root BACK raises the confirm card — the layer never fabricates itself', () => {
+    // S-tizen-003: same rewrite as the C16 twin — no modal means no
+    // modal-close, and the root answer is now the card, not the platform.
     const router = makeRouter();
     const exit = vi.fn();
+    const gate: ExitConfirmGate = {
+      isOpen: () => false,
+      request: vi.fn(),
+      cancel: vi.fn()
+    };
     wireTizenBridge(remote, makePlayer(), router, rootRoute, makeQuality({ active: false }), {
       exit,
-      findRow: () => null
+      findRow: () => null,
+      confirm: gate
     });
     remote.fire({ key: 'BACK' });
-    expect(exit).toHaveBeenCalledTimes(1);
+    expect(exit).not.toHaveBeenCalled();
+    expect(gate.request).toHaveBeenCalledTimes(1);
   });
 });
 

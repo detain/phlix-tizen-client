@@ -28,6 +28,10 @@ import {
   type LayerFocusStack,
   type RowNode
 } from './remote/backPolicy';
+import {
+  defaultExitConfirmGate,
+  type ExitConfirmGate
+} from './exitConfirm';
 import { FOCUSABLE_SELECTOR, FOCUS_TRAP_SELECTOR, RATING_MODAL_SELECTOR } from './spatial/focusCandidates';
 
 /**
@@ -552,13 +556,37 @@ export function createRatingModalLayer(): BackLayer {
 }
 
 /**
+ * S-tizen-003 (finding tizen-003) — the exit-confirmation card as a closable
+ * BACK layer. The card is the surface the ladder itself raises at the app
+ * root, so it must answer a BACK like every other layer: while it is up, the
+ * next press takes the `modal-close` rung and CANCELS the exit (the route
+ * stays exactly where it was — no exit, no navigation). Ranking: FIRST among
+ * the bridge-owned layers, above the z-12000 quick-connect takeover, because
+ * the card only exists while it is the thing the viewer must answer to.
+ * `close()` here is the cancel voice of `./exitConfirm`, not a second path to
+ * the platform — the only accept voice is the card's own button, which runs
+ * the exit seam this wiring handed the gate.
+ */
+export function createExitConfirmLayer(
+  gate: ExitConfirmGate = defaultExitConfirmGate
+): BackLayer {
+  return {
+    id: 'exit-confirm',
+    isOpen: () => gate.isOpen(),
+    close: () => {
+      gate.cancel();
+    }
+  };
+}
+
+/**
  * The injectable BACK seams of `wireTizenBridge` — every DOM/platform touch the
  * ladder performs lives behind one of these so unit tests (and the AD-9 ui
  * adopt-leg) can drive each rung with fakes. All optional; the defaults are the
  * production behaviors described above.
  */
 export interface BridgeBack {
-  /** Extra closable layers, TOPMOST FIRST; quick-connect, rating, trap + quality follow. */
+  /** Extra closable layers, TOPMOST FIRST; exit-confirm, quick-connect, rating, trap + quality follow. */
   layers?: BackLayer[];
   /** Explicit app exit at the root rung (default: guarded `tizen` exit). */
   exit?: () => void;
@@ -568,6 +596,14 @@ export interface BridgeBack {
   snapRow?: (row: RowNode) => void;
   /** Focus memory riding the layer stack (default: fresh LIFO per wiring). */
   focusMemory?: LayerFocusStack<Element>;
+  /**
+   * S-tizen-003 (finding tizen-003): the exit-confirmation card's gate. The
+   * root arm of the ladder RAISES the card instead of exiting, and the card's
+   * accept voice is the only thing that can carry a press through to
+   * `exit-app`. Injected so a unit test drives the whole gating with a fake
+   * and never touches the shared module state the production gate wraps.
+   */
+  confirm?: ExitConfirmGate;
 }
 
 /**
@@ -588,8 +624,9 @@ export interface BridgeBack {
  * active BACK dismisses it instead of leaving the player.
  *
  * S526 (AD-10): BACK is no longer a one-liner — it walks the pure ladder from
- * `remote/backPolicy.ts` (row-snap → topmost modal-close → history-back →
- * explicit app exit at the root). Every effect the ladder runs is injectable
+ * `remote/backPolicy.ts` (row-snap → topmost modal-close → history-back → the
+ * exit-confirmation card at the root → explicit app exit on its acceptance,
+ * S-tizen-003). Every effect the ladder runs is injectable
  * through `back` (layers / exit / row probe+executor / focus memory), so the
  * rung decisions are unit-pinned against fakes and the zombie-webview exit is
  * a real `exitApplication()` behind that seam — never a blind `history.back()`
@@ -609,9 +646,14 @@ export function wireTizenBridge(
 
   // Focus memory riding the layer stack + the ladder's own seams.
   const focusMemory = back.focusMemory ?? createLayerFocusStack<Element>();
+  // S-tizen-003 (finding tizen-003): the exit-confirmation card's gate. The
+  // default is the shared module state the root-mounted card renders from;
+  // a test injects a fake and the production ref is never touched.
+  const confirmGate = back.confirm ?? defaultExitConfirmGate;
   // The quality flyout is the ladder's deepest closable layer; host-supplied
-  // layers, the C16 quick-connect takeover, the M-TIZEN-18 rating modal and
-  // the generic ui focus-trap probe sit ABOVE it (topmost first). The takeover
+  // layers, the S-tizen-003 exit-confirm card, the C16 quick-connect takeover,
+  // the M-TIZEN-18 rating modal and the generic ui focus-trap probe sit ABOVE
+  // it (topmost first). The takeover
   // outranks the trap because the panel is full-bleed z-12000: whatever trap
   // may idle beneath it, the card the viewer can SEE is the one a BACK press
   // must answer to first; the z-9999 rating overlay ranks between the two for
@@ -631,8 +673,17 @@ export function wireTizenBridge(
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     }
   };
+  // S-tizen-003 (finding tizen-003): the card the root arm raises. It is the
+  // TOPMOST closable layer — the card only exists while it is the thing the
+  // viewer must answer to, so the next BACK dismisses it (the ladder's
+  // `modal-close` rung), and the accept voice is the card's own button, never
+  // a second path to the platform. An acceptance rides into `handleBack` as a
+  // one-shot ARGUMENT, not module state: the record exists only for the
+  // synchronous pass it arms, so a cancelled or ignored card structurally
+  // cannot leave anything behind for a later press to ride.
   const backLayers: BackLayer[] = [
     ...(back.layers ?? []),
+    createExitConfirmLayer(confirmGate),
     createQuickConnectLayer(),
     createRatingModalLayer(),
     createFocusTrapLayer(),
@@ -663,17 +714,41 @@ export function wireTizenBridge(
   // RT-098 inert-walk observation (w12): the route key of the most recent press
   // that took the history-back rung. The NEXT consecutive press that sees the
   // SAME key knows the walk did not move the viewer anywhere — that press
-  // escalates to exit-app instead of re-poking an inert history.back(). Cleared
+  // escalates instead of re-poking an inert history.back(). Cleared
   // by every press (the observation is consumed once) and by every non-walk
   // rung, so escalation can only ever pair two immediately adjacent presses.
+  // Since S-tizen-003 the escalation lands on the CONFIRM arm first, exactly
+  // like the root arm — inertness says the walk is over, never that the
+  // viewer meant to quit.
   let lastBackWalkKey: string | null = null;
   const backRouteKey = (route: BridgeRoute): string =>
     `${String(route.name ?? '')} ${route.fullPath ?? route.path ?? ''}`;
 
-  const handleBack = (): void => {
+  // S-tizen-003 (finding tizen-003) — the platform exit runs ONLY from the
+  // ladder's `exit-app` rung, and since this step the pure table returns that
+  // rung only once an acceptance has been recorded: there is no second path to
+  // `back.exit`, which is what makes "exit fires only after confirm"
+  // structural rather than a promise.
+  const runExit = (): void => {
+    (back.exit ?? defaultExitApplication)();
+  };
+
+  /**
+   * One ladder pass. `acceptance` is non-null ONLY on the synchronous re-run
+   * the card's accept voice makes — it carries the RT-098 inertness that
+   * raised the card (that press already consumed the observation, and the
+   * re-run must not mistake the card's answer for a fresh dead-end). A
+   * parameter rather than module state BY DESIGN: a cancelled, ignored or
+   * spent card structurally cannot leave an acceptance behind to be ridden
+   * later, because there is nowhere for one to sit.
+   */
+  const handleBack = (acceptance?: { priorInert: boolean } | null): void => {
     const route = getRoute();
     const routeKey = backRouteKey(route);
-    const priorBackInert = lastBackWalkKey !== null && lastBackWalkKey === routeKey;
+    const accepted = acceptance !== null && acceptance !== undefined;
+    const priorBackInert =
+      (lastBackWalkKey !== null && lastBackWalkKey === routeKey) ||
+      (accepted && acceptance.priorInert);
     lastBackWalkKey = null;
 
     const row = findRow();
@@ -682,7 +757,8 @@ export function wireTizenBridge(
       rowScrolled: row !== null,
       openLayers: open,
       atAppRoot: isAppRootRoute(route),
-      priorBackInert
+      priorBackInert,
+      exitConfirmed: accepted
     });
     if (rung === 'row-snap' && row) {
       snapRow(row);
@@ -692,12 +768,25 @@ export function wireTizenBridge(
       open[0]?.close();
       return;
     }
+    if (rung === 'confirm-exit') {
+      // The root arm WITHOUT an acceptance: raise the card and wire its accept
+      // voice to a second ladder pass that carries the confirmation (and, when
+      // the card was raised by the RT-098 dead-end leg, that escalation too).
+      // The press itself exits NOTHING, and the re-run re-probes live — if a
+      // layer rose, a row got panned or the route moved under the card, the
+      // ladder re-decides honestly and still nothing exits.
+      confirmGate.request(() => {
+        handleBack({ priorInert: priorBackInert });
+      });
+      return;
+    }
     if (rung === 'exit-app') {
-      (back.exit ?? defaultExitApplication)();
+      runExit();
       return;
     }
     // history-back — the pre-S526 behavior, armed with the RT-098 observation:
-    // if this walk leaves the route key unchanged, the next press exits.
+    // if this walk leaves the route key unchanged, the next press escalates
+    // through the card.
     lastBackWalkKey = routeKey;
     if (route.name === 'player') {
       player.closePlayer();
@@ -785,8 +874,10 @@ export function wireTizenBridge(
         break;
       case 'BACK':
         // S526 / AD-10 — the BACK ladder: row-snap first, then the topmost
-        // closable layer (quality flyout included), then history, then an
-        // EXPLICIT exit at the app root. Never a blind back() at the floor.
+        // closable layer (quality flyout included), then history, then the
+        // exit-confirmation CARD at the app root (S-tizen-003) — the platform
+        // exit runs only on that card's acceptance. Never a blind back() at
+        // the floor, and since this step never an unconfirmed exit either.
         handleBack();
         break;
       case 'HOME':
@@ -841,6 +932,12 @@ export function wireTizenBridge(
     // S-tizen-46: the route guard is part of THIS wiring's subscriptions —
     // tear it down with the action listener, not from the outer installer.
     removeRouteGuard?.();
+    // S-tizen-003 (finding tizen-003): an unwired bridge must never leave a
+    // live card behind holding an accept closure that points at THIS wiring's
+    // exit seam. The teardown retires exactly what the wiring can raise:
+    // cancel the card (single-writer law — `cancelExitConfirm` drops the
+    // armed accept effect with it).
+    confirmGate.cancel();
   };
 }
 

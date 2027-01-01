@@ -114,6 +114,18 @@ const screensaver = {
   wakeHint: 'Press any key to wake.',
 } satisfies Record<string, string>;
 
+/**
+ * S-tizen-003 (finding tizen-003): the exit-confirmation card the BACK ladder
+ * raises at the app root. The destructive arm (EXIT) wears the amber primary;
+ * the safe arm (STAY) is the ghost — the copy never nags the viewer out.
+ */
+const exitConfirm = {
+  title: 'Leave Phlix?',
+  body: 'This closes the app on this TV. Choose Stay to keep watching.',
+  stay: 'Stay',
+  exit: 'Exit',
+} satisfies Record<string, string>;
+
 const tvSettings = {
   title: 'TV Settings',
   idleLabel: 'Screensaver',
@@ -381,6 +393,7 @@ export const TIZEN_EN = {
   hub,
   chapters,
   screensaver,
+  exitConfirm,
   tvSettings,
   telemetry,
   audioTracks,

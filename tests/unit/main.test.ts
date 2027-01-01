@@ -2289,8 +2289,8 @@ describe('S-tizen-48 — boot-failure teardown list (phlix-tizen-059)', () => {
   });
 });
 
-// S-tizen-032 (finding tizen-044) — the boot TAIL ledger. The five root apps
-// mounted after `stopIdentityWatch` (spatial host + the four overlays) attach
+// S-tizen-032 (finding tizen-044) — the boot TAIL ledger. The six root apps
+// mounted after `stopIdentityWatch` (spatial host + the five overlays) attach
 // live listeners the original S-tizen-48 list never released. Their
 // `unmount()` disposers now ride the same ledger: a healthy boot retires them
 // UNCONSUMED (the live app owns the mounts), an aborted boot drains them LIFO
@@ -2343,10 +2343,10 @@ describe('S-tizen-032 — boot-tail mount disposers in the teardown ledger (tize
     vi.unstubAllGlobals();
   });
 
-  it('healthy boot: the five root apps stay mounted — no unmount runs on the success path', async () => {
+  it('healthy boot: the six root apps stay mounted — no unmount runs on the success path', async () => {
     const mod = await import('@/main');
     await mod.boot();
-    // Implicit (module-load) + explicit boot: ten root-app mounts, zero
+    // Implicit (module-load) + explicit boot: twelve root-app mounts, zero
     // unmounts. Draining a healthy boot's mounts WOULD be the bug (the S-
     // tizen-48 wrapper law: success retires the RECORD, not the hooks).
     expect(secondMount).toHaveBeenCalledWith('#phlix-spatial-host');
@@ -2354,6 +2354,9 @@ describe('S-tizen-032 — boot-tail mount disposers in the teardown ledger (tize
     expect(secondMount).toHaveBeenCalledWith('#phlix-quick-connect');
     expect(secondMount).toHaveBeenCalledWith('#phlix-telemetry-consent');
     expect(secondMount).toHaveBeenCalledWith('#phlix-screensaver');
+    // S-tizen-003 (finding tizen-003): the exit-confirmation card rides the
+    // same tail + the same ledger law as every other overlay.
+    expect(secondMount).toHaveBeenCalledWith('#phlix-exit-confirm');
     expect(secondUnmount).not.toHaveBeenCalled();
   });
 
@@ -2407,9 +2410,9 @@ describe('S-tizen-032 — boot-tail mount disposers in the teardown ledger (tize
     const source = readFileSync(resolve(__dirname, '../../src/main.ts'), 'utf8');
     const mounts = source.match(/createApp\(/g) ?? [];
     const disposers = source.match(/bootTeardowns\.push\(\(\) => \w+\.unmount\(\)\);/g) ?? [];
-    // Five root apps mount at the tail (spatial + the four overlays) — the
+    // Six root apps mount at the tail (spatial + the five overlays) — the
     // main app itself goes through createPhlixApp, which never matches.
-    expect(mounts.length).toBeGreaterThanOrEqual(5);
+    expect(mounts.length).toBeGreaterThanOrEqual(6);
     expect(disposers.length).toBe(mounts.length);
   });
 });

@@ -2,10 +2,12 @@
  * backPolicy.test — S526 AD-10 BACK-ladder pins (pure module, zero DOM).
  *
  * AC-2 "unit-pinned per rung": the decision table is exhaustively pinned —
- * row-snap beats modal-close beats history-back beats exit-app, and every
- * rung-fallthrough combination is named, so a reorder cannot silently ship.
- * Plus the shelf ancestor walk over fake node chains (jsdom never sees a
- * `tizen.*` call: the whole module is data in / data out).
+ * row-snap beats modal-close beats history-back, and the root/inert arm
+ * splits in TWO: unconfirmed it raises the exit-confirmation card
+ * (`confirm-exit`, S-tizen-003), confirmed it exits (`exit-app`) — so a
+ * reorder cannot silently ship. Plus the shelf ancestor walk over fake node
+ * chains (jsdom never sees a `tizen.*` call: the whole module is data in /
+ * data out).
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
@@ -53,8 +55,24 @@ describe('decideBackRung — the ladder order is the law', () => {
     ).toBe('modal-close');
   });
 
-  it('at the app root with nothing above it, BACK EXITS (no history poke at the floor)', () => {
-    expect(decideBackRung({ rowScrolled: false, openLayers: closed, atAppRoot: true })).toBe('exit-app');
+  // S-tizen-003 (finding tizen-003): the root arm is a GATE, not a trigger —
+  // unconfirmed it raises the card, and `exit-app` is reachable ONLY through
+  // an explicit acceptance. These three legs pin the seat's "test pins the
+  // rung gating" acceptance bullet at the pure table.
+  it('at the app root with nothing above it, BACK raises the CONFIRM card (never exits unasked)', () => {
+    expect(decideBackRung({ rowScrolled: false, openLayers: closed, atAppRoot: true })).toBe('confirm-exit');
+  });
+
+  it('an ACCEPTED card at the app root is what reaches exit-app', () => {
+    expect(
+      decideBackRung({ rowScrolled: false, openLayers: closed, atAppRoot: true, exitConfirmed: true })
+    ).toBe('exit-app');
+  });
+
+  it('row-snap outranks the confirm card too (nearest absorbable first)', () => {
+    expect(
+      decideBackRung({ rowScrolled: true, openLayers: closed, atAppRoot: true })
+    ).toBe('row-snap');
   });
 
   it('otherwise BACK walks history toward home', () => {
@@ -64,9 +82,23 @@ describe('decideBackRung — the ladder order is the law', () => {
   });
 
   // w12: RT-098 — the inert-walk escalation legs of the ladder.
-  it('a prior history-back that left the route unmoved ESCALATES to exit-app (dead-end cure)', () => {
+  // S-tizen-003: the escalation now passes THROUGH the card — inertness says
+  // the walk is over, it never says the viewer meant to quit.
+  it('a prior history-back that left the route unmoved ESCALATES to the confirm card (dead-end cure, gated)', () => {
     expect(
       decideBackRung({ rowScrolled: false, openLayers: closed, atAppRoot: false, priorBackInert: true })
+    ).toBe('confirm-exit');
+  });
+
+  it('the inert escalation reaches exit-app only once the card is accepted', () => {
+    expect(
+      decideBackRung({
+        rowScrolled: false,
+        openLayers: closed,
+        atAppRoot: false,
+        priorBackInert: true,
+        exitConfirmed: true
+      })
     ).toBe('exit-app');
   });
 

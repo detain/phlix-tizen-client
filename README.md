@@ -478,7 +478,7 @@ element under `document.body` (links, buttons, inputs, selects, textareas,
 |--------|--------|
 | Arrow Up/Down/Left/Right | Spatial navigation between focusable items |
 | OK / Enter | Activate the focused item (native focus) |
-| Back | Walks the four-rung BACK ladder (`src/remote/backPolicy.ts`) in strict order: row-snap — a panned shelf row returns to its start → modal-close — the TOPMOST open layer closes (quick-connect, rating modal, generic `@phlix/ui` focus-trap, quality picker) → history-back — walk the router toward home (on the player route this closes playback first) → exit-app — only once already at the home route (`/app`), the app exits; never a blind `history.back()` against an empty stack. A history-back that leaves the screen unchanged is a dead end: the next BACK press exits the app instead of repeating a press that does nothing |
+| Back | Walks the BACK ladder (`src/remote/backPolicy.ts`) in strict order: row-snap — a panned shelf row returns to its start → modal-close — the TOPMOST open layer closes (the exit-confirm card, quick-connect, rating modal, generic `@phlix/ui` focus-trap, quality picker) → history-back — walk the router toward home (on the player route this closes playback first) → confirm-exit — at the home route (`/app`) with nothing above it, BACK RAISES the exit-confirmation card (S-tizen-003); the app exits (`exit-app`) only on that card's EXIT, never on an unconfirmed press or a blind `history.back()` against an empty stack. A history-back that leaves the screen unchanged is a dead end: the next BACK press raises the same card instead of repeating a press that does nothing |
 | Home | Return to the home route (`/app`) |
 | Play / Pause | Toggle playback |
 | Stop | Close the player; when the player route is what's on screen, also returns to where you came from (off the player route it is a plain player teardown, no navigation) |
@@ -527,10 +527,10 @@ set.
 
 ```
 phlix-tizen-client/
-├── index.html               # Vite entry (repo root); mounts #phlix-app, #phlix-spatial-host + 4 overlay hosts
+├── index.html               # Vite entry (repo root); mounts #phlix-app, #phlix-spatial-host + 5 overlay hosts
 ├── vite-env.d.ts            # ALL build-time env knobs (7 declared — see Configuration)
 ├── src/
-│   ├── main.ts              # boot(): createPhlixApp + bridge + spatial-nav host + 4 overlay apps; TIZEN_HLS_CONFIG, buildMenu, buildExtraRoutes
+│   ├── main.ts              # boot(): createPhlixApp + bridge + spatial-nav host + 5 overlay apps; TIZEN_HLS_CONFIG, buildMenu, buildExtraRoutes
 │   ├── polyfills.ts         # runtime-API shims: structuredClone, Array.prototype.at, crypto.randomUUID, Object.hasOwn (imported first)
 │   ├── resolveConfig.ts     # pure resolveAppConfig({serverUrl, envUrl})
 │   ├── deviceId.ts          # pure resolveDeviceId(storage) → persisted phlix.deviceId

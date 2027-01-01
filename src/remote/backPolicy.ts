@@ -13,13 +13,20 @@
  *      underneath it moves.
  *   3. `history-back`— neither of the above: walk the router history toward
  *      home ("back-walks-home").
- *   4. `exit-app`    — already at the app root with nothing above it: BACK
- *      EXITS the app explicitly instead of poking `history.back()` against an
- *      empty stack (the zombie-webview class: the webview sits there having
- *      done nothing, panel awake, app unaddressable). The same exit answers a
- *      SECOND consecutive history-back press that left the route unmoved —
- *      an inert back-walk is a dead-end rung, not a permanent button (w12:
- *      RT-098, see `BackSnapshot.priorBackInert`).
+ *   4. `confirm-exit` — already at the app root with nothing above it: BACK
+ *      raises the exit-confirmation CARD instead of leaving. An accidental
+ *      BACK at the floor used to kill the app outright (finding tizen-003),
+ *      and a TV remote has no undo and no pointer to click a window close
+ *      button with — the destructive act needs an explicit acceptance first.
+ *   5. `exit-app`    — the app exits, EXPLICITLY and only once the card has
+ *      been accepted: never a poke at `history.back()` against an empty stack
+ *      (the zombie-webview class: the webview sits there having done nothing,
+ *      panel awake, app unaddressable). The same exit answers a SECOND
+ *      consecutive history-back press that left the route unmoved — an inert
+ *      back-walk is a dead-end rung, not a permanent button (w12: RT-098, see
+ *      `BackSnapshot.priorBackInert`) — but since S-tizen-003 that escalation
+ *      passes through the card too: inertness says the walk is over, it never
+ *      says the viewer meant to quit.
  *
  * The whole module is PURE — the rung decision is data in / data out, the row
  * probe walks a structural node shape, and the focus memory is a plain LIFO
@@ -34,8 +41,13 @@
  * @license   MIT
  */
 
-/** The four rungs of the ladder, in decision order. */
-export type BackRung = 'row-snap' | 'modal-close' | 'history-back' | 'exit-app';
+/** The rungs of the ladder, in decision order. */
+export type BackRung =
+  | 'row-snap'
+  | 'modal-close'
+  | 'history-back'
+  | 'confirm-exit'
+  | 'exit-app';
 
 /**
  * A closable on-screen layer the ladder may consume a BACK for. `id` is for
@@ -87,16 +99,34 @@ export interface BackSnapshot {
    * absorbable thing first, escalation only reclassifies the walk itself.
    */
   priorBackInert?: boolean;
+  /**
+   * S-tizen-003 (finding tizen-003): the viewer has EXPLICITLY accepted the
+   * exit-confirmation card for this press. While it is unset the root arm of
+   * the ladder is `confirm-exit`, never `exit-app` — a BACK that lands on the
+   * app floor raises the card instead of killing the app, because a TV remote
+   * has no undo and no pointer to dismiss anything with, and an accidental
+   * press on the shelf used to be indistinguishable from a deliberate quit.
+   * The inert-walk escalation rides the same gate: a dead-end back-walk means
+   * the walk is over, it never means the viewer meant to quit. Row-snap and
+   * modal-close still outrank both arms (nearest absorbable thing first), and
+   * because the card itself registers as the topmost closable layer, the NEXT
+   * BACK dismisses it — cancel is a rung the ladder already knows.
+   */
+  exitConfirmed?: boolean;
 }
 
 /**
  * The ladder as a pure function: same snapshot → same rung, every time.
- * Order is the law: row-snap before modal-close before (root OR inert) exit.
+ * Order is the law: row-snap before modal-close before (root OR inert) exit,
+ * and since S-tizen-003 that last arm only reaches `exit-app` once the
+ * confirmation has been accepted — unaccepted it is `confirm-exit`.
  */
 export function decideBackRung(snapshot: BackSnapshot): BackRung {
   if (snapshot.rowScrolled) return 'row-snap';
   if (snapshot.openLayers.length > 0) return 'modal-close';
-  if (snapshot.atAppRoot || snapshot.priorBackInert) return 'exit-app';
+  if (snapshot.atAppRoot || snapshot.priorBackInert) {
+    return snapshot.exitConfirmed ? 'exit-app' : 'confirm-exit';
+  }
   return 'history-back';
 }
 

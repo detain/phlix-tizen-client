@@ -91,6 +91,13 @@ const screensaver = {
   wakeHint: 'いずれかのキーを押すと復帰します。',
 };
 
+const exitConfirm = {
+  title: 'Phlixを終了しますか？',
+  body: 'このテレビでアプリが閉じます。視聴を続けるには「留まる」を選択してください。',
+  stay: '留まる',
+  exit: '終了',
+};
+
 const tvSettings = {
   title: 'テレビ設定',
   idleLabel: 'スクリーンセーバー',
@@ -304,6 +311,7 @@ export const JA_TIZEN_MESSAGES = {
   hub,
   chapters,
   screensaver,
+  exitConfirm,
   tvSettings,
   telemetry,
   audioTracks,

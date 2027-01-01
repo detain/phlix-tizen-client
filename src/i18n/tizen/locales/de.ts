@@ -89,6 +89,13 @@ const screensaver = {
   wakeHint: 'Taste drücken zum Aktivieren.',
 };
 
+const exitConfirm = {
+  title: 'Phlix verlassen?',
+  body: 'Dadurch wird die App auf diesem Fernseher geschlossen. Wähle Bleiben, um weiterzuschauen.',
+  stay: 'Bleiben',
+  exit: 'Beenden',
+};
+
 const tvSettings = {
   title: 'TV-Einstellungen',
   idleLabel: 'Bildschirmschoner',
@@ -301,6 +308,7 @@ export const DE_TIZEN_MESSAGES = {
   hub,
   chapters,
   screensaver,
+  exitConfirm,
   tvSettings,
   telemetry,
   audioTracks,

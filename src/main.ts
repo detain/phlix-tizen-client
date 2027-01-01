@@ -58,6 +58,7 @@ import ActionToastOverlay from './components/ActionToastOverlay.vue';
 import QuickConnectPanel from './quickconnect/QuickConnectPanel.vue';
 import TelemetryConsent from './components/TelemetryConsent.vue';
 import ScreenSaverOverlay from './components/ScreenSaverOverlay.vue';
+import ExitConfirmOverlay from './components/ExitConfirmOverlay.vue';
 
 /**
  * S517 T-10 — the admin console is a DEFAULT-OFF build flag. A TV should not
@@ -1182,6 +1183,18 @@ async function bootInto(
   const screenSaverApp = createApp(ScreenSaverOverlay).use(pinia);
   screenSaverApp.mount('#phlix-screensaver');
   bootTeardowns.push(() => screenSaverApp.unmount());
+
+  // S-tizen-003 (finding tizen-003) — mount the exit-confirmation card as a
+  // SEVENTH root app sharing the main app's pinia. It renders ONLY while the
+  // BACK ladder's root arm has raised it (the shared `exitConfirmPending` ref
+  // in ./exitConfirm — the bridge is its single writer), so an ordinary
+  // session renders nothing here. The card is the destructive-action gate:
+  // the platform exit runs only on its accept voice, and a BACK while it is
+  // up dismisses it through the ladder's modal-close rung. Ledger law above
+  // applies: the unmount rides bootTeardowns.
+  const exitConfirmApp = createApp(ExitConfirmOverlay).use(pinia);
+  exitConfirmApp.mount('#phlix-exit-confirm');
+  bootTeardowns.push(() => exitConfirmApp.unmount());
 
   // S-tizen-49 (phlix-tizen-060) — DEFERRED ADVISORY STEER: the boot-probe
   // verdict is collected only now, after the optimistic mount, so the ≤6 s

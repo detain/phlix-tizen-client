@@ -54,15 +54,16 @@ current tree. Treat its line-cites and counts as history; this guide, `README.md
    └──────────────────────────┘                     └───────────────────────┘
 ```
 
-### Why six Vue apps?
+### Why seven Vue apps?
 
 `createPhlixApp()` installs and owns Pinia + vue-router and exposes them on
 `application.config.globalProperties.$pinia` / `$router`. `main.ts` reads those
-two instances and mounts FIVE more tiny `createApp(...)` apps using the SAME
-pinia (+ router where it routes), so SIX root apps share one state tree: the
+two instances and mounts SIX more tiny `createApp(...)` apps using the SAME
+pinia (+ router where it routes), so SEVEN root apps share one state tree: the
 main app on `#phlix-app`, `SpatialNavHost` (2nd) on `#phlix-spatial-host`, then
-the four overlay apps — `ActionToastOverlay` (3rd), `QuickConnectPanel` (4th),
-`TelemetryConsent` (5th) and `ScreenSaverOverlay` (6th). The spatial host is
+the five overlay apps — `ActionToastOverlay` (3rd), `QuickConnectPanel` (4th),
+`TelemetryConsent` (5th), `ScreenSaverOverlay` (6th) and `ExitConfirmOverlay`
+(7th, S-tizen-003). The spatial host is
 renderless (`<div style="display:none">`); its only job is to call
 `useSpatialNav` with an `enabled` predicate so D-pad navigation can be turned
 off on the player route. Each overlay needs its host `<div>` in `index.html`
@@ -83,7 +84,7 @@ machine-pinned to each other).
 5. `createPhlixApp({ app, apiBase, deviceHeaders, defaultTv: true, defaultTheme: 'nocturne', branding: { wordmark: 'Phlix' }, requireConnection: true, onConnectionChange, playerHlsConfig: TIZEN_HLS_CONFIG, menu: buildMenu(), extraRoutes: await buildExtraRoutes(), connectScan: createConnectScan({ storage, currentBase, fetchImpl }), messages: await localeMessages, locale })`. `locale` rides alongside `messages` as @phlix/ui's SECOND, independent locale choice — `config.locale?: PhlixErrorLocale` selects one of seven wire-ERROR catalogs so server/hub errors render localized on localized builds (S-tizen-17 / phlix-tizen-020; see `docs/i18n.md` "One locale truth").
    - S517 T-10: `menu: buildMenu()` / `extraRoutes: buildExtraRoutes()` carry the admin section only when `VITE_PHLIX_TV_ADMIN === '1'` (default-off; omitting it drops the admin nav entry and every `/app/admin/*` route — admin is unreachable on TV; tizen-036 correction, machine-pinned by the distApiFloor ui-dist census: the flag gates registration only — the admin-layout chunk still ships in the default build, lazy-linked and never fetched when the flag is off; admin page chunks stay linked via @phlix/ui's static registry import, a ui-side follow-up).
 6. `.mount('#phlix-app')`, then `installTizenBridge(application)`.
-7. Mount `SpatialNavHost` as the second app, then the 3rd–6th overlay apps in boot order: `ActionToastOverlay` → `#phlix-action-toast-overlay` (3rd; S516 AD-13's transient focus/action caption, focus-safe by construction), `QuickConnectPanel` → `#phlix-quick-connect` (4th, S520), `TelemetryConsent` → `#phlix-telemetry-consent` (5th, S521), `ScreenSaverOverlay` → `#phlix-screensaver` (6th, S523). (RT-100 / RT-101, w13-L4: the former 3rd–5th apps — `ChapterOverlay`, `SkipIntroOverlay`, `PiPController` — are DELETED; the vendored Player ships its own operable chapters panel, skip controls, marker timeline and PiP button, and the host twins could never receive the remote — the exact ruling S501 T-04/T-06 made for UpNext + sleep-timer.)
+7. Mount `SpatialNavHost` as the second app, then the 3rd–7th overlay apps in boot order: `ActionToastOverlay` → `#phlix-action-toast-overlay` (3rd; S516 AD-13's transient focus/action caption, focus-safe by construction), `QuickConnectPanel` → `#phlix-quick-connect` (4th, S520), `TelemetryConsent` → `#phlix-telemetry-consent` (5th, S521), `ScreenSaverOverlay` → `#phlix-screensaver` (6th, S523), `ExitConfirmOverlay` → `#phlix-exit-confirm` (7th, S-tizen-003: the exit-confirmation card the BACK ladder's root arm raises; it renders only while `exitConfirmPending` is set). (RT-100 / RT-101, w13-L4: the former 3rd–5th apps — `ChapterOverlay`, `SkipIntroOverlay`, `PiPController` — are DELETED; the vendored Player ships its own operable chapters panel, skip controls, marker timeline and PiP button, and the host twins could never receive the remote — the exact ruling S501 T-04/T-06 made for UpNext + sleep-timer.)
 
 `TIZEN_HLS_CONFIG` lives at the top of `main.ts`:
 
@@ -209,7 +210,10 @@ and the re-exported selector pair (`FOCUS_TRAP_SELECTOR`,
   `BridgeBack`) so it can be exercised with fakes and no real Vue app or DOM.
   The `quality` param defaults to the real DOM-backed controller but tests
   inject a fake. The `back` seams (`layers` / `exit` / `findRow` / `snapRow` /
-  `focusMemory`) feed the S526 four-rung BACK ladder; `wireTizenBridge` itself
+  `focusMemory` / `confirm`) feed the S526 BACK ladder (S-tizen-003: the
+  root/inert arm is `confirm-exit` — the injected `ExitConfirmGate` raises the
+  card and its accept voice is the only pass that reaches `exit-app`);
+  `wireTizenBridge` itself
   registers the quality route-leave `router.afterEach` guard (S-tizen-46 — it
   lives beside the `qualityLayer` choke and the focus memory it drains).
   Returns a cleanup function that unsubscribes (it prefers the unsubscribe
@@ -264,7 +268,7 @@ Action map:
 | `STOP`            | on the player route only (the gate above makes it the sole reachable case): `player.closePlayer()` then `router.back()` (M-TIZEN-02/33: STOP leaves the player, it does not park the viewer on a blanked player route; since S-tizen-023 the old off-route "pure teardown" arm is gone — tearing down an invisible store IS the invisible state change) |
 | `FAST_FORWARD`    | `player.seekBy(repeat ? 30 : 10)`                                   |
 | `REWIND`          | `player.seekBy(repeat ? -30 : -10)`                                 |
-| `BACK`            | four-rung ladder via `remote/backPolicy.decideBackRung`: row-snap a panned shelf → close the TOPMOST open `BackLayer` (quick-connect, rating modal, generic ui focus-trap, quality picker — quality close restores the pre-open focus) → history-back (on `route.name === 'player'` this means `closePlayer()` + `router.back()`) → at the app root, `tizen.application.getCurrentApplication().exit()` (never a blind `history.back()` on an empty stack). A history-back is observed by route key (`name` + `fullPath ?? path`): if the immediately following BACK press still sees the SAME key, the walk was inert and the ladder escalates to `exit-app` — a dead-end button is answered, not repeated. Any route movement, or any press that took a different rung, disarms the escalation (the observation is consumed once, and only pairs adjacent presses) |
+| `BACK`            | ladder via `remote/backPolicy.decideBackRung`: row-snap a panned shelf → close the TOPMOST open `BackLayer` (exit-confirm card, quick-connect, rating modal, generic ui focus-trap, quality picker — quality close restores the pre-open focus) → history-back (on `route.name === 'player'` this means `closePlayer()` + `router.back()`) → at the app root, `confirm-exit`: the ladder raises the exit-confirmation card (S-tizen-003) and `tizen.application.getCurrentApplication().exit()` runs ONLY on the card's accept (never a blind `history.back()` on an empty stack, never an unconfirmed exit). A history-back is observed by route key (`name` + `fullPath ?? path`): if the immediately following BACK press still sees the SAME key, the walk was inert and the ladder escalates to `confirm-exit` — a dead-end button is answered through the card, not repeated. Any route movement, or any press that took a different rung, disarms the escalation (the observation is consumed once, and only pairs adjacent presses) |
 | `HOME`            | `router.push('/app')`                                               |
 | `YELLOW`          | on the player route only, and only when the picker actually has a menu to show (`quality.isAvailable()`): toggle quality-selection mode (`quality.activate()` / `deactivate()`) |
 | arrows / ENTER / other color keys / etc. | **not bridged directly** — spatial-nav + native focus own them, EXCEPT while quality mode is active (see below) |
