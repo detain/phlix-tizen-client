@@ -61,6 +61,9 @@ const menu = {
   tvSettings: 'TV Settings',
   parentalControls: 'Parental Controls',
   admin: 'Admin',
+  // S-tizen-006: the GREEN-key playback menu's title (its three rows reuse
+  // the picker pages' own titles — the menu says what the page it opens says).
+  playback: 'Playback menu',
 } satisfies Record<string, string>;
 
 const boot = {

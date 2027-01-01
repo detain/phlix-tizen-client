@@ -57,6 +57,7 @@ const menu = {
   tvSettings: 'テレビ設定',
   parentalControls: 'ペアレンタルコントロール',
   admin: '管理',
+  playback: '再生メニュー',
 };
 
 const boot = {

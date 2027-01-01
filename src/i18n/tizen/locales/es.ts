@@ -59,6 +59,7 @@ const menu = {
   tvSettings: 'Ajustes de TV',
   parentalControls: 'Control parental',
   admin: 'Administración',
+  playback: 'Menú de reproducción',
 };
 
 const boot = {

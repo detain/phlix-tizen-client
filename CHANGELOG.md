@@ -41,6 +41,45 @@ deliberately:
 
 ## [Unreleased]
 
+### Added — the GREEN key opens a playback menu, so Chapters / Audio Tracks / Subtitle Tracks are reachable mid-video (finding tizen-006, S-tizen-006) — 2026-12-31
+
+- **What users see:** while something is playing, pressing the remote's GREEN
+  button raises a "Playback menu" card with three rows — Chapters, Audio
+  Tracks, Subtitle Tracks — and each row opens that picker for the title on
+  screen. Before this the three picker pages were registered and tested but no
+  viewer interaction could reach them (the TIZ-S19 "no in-app entry point"
+  deferral); the owner ruling "wire tizen6" retired it. Picking a chapter now
+  also lands the seek where it was asked for: the player opens FIRST and then
+  seeks, so the jump survives the navigation instead of riding past a player
+  that was not mounted yet.
+- **Mechanism.** GREEN (404) rejoins `KeyMapping`'s vocabulary WITH a consumer
+  — the reason M-TIZEN-09 retired it was a mapped key with none, and RED/BLUE
+  stay out on exactly that rule. `wireTizenBridge`'s `GREEN` case is
+  live-gated like YELLOW: player route AND a current media id, publishing
+  `lastGreenWasLive` so a swallowed press neither acts nor echoes. The card is
+  the estate's overlay pattern — `src/playbackMenu.ts` carries the shared ref
+  (the bridge is its only opener) and `PlaybackMenuOverlay.vue` mounts as the
+  8th root app, `.use(router)` like the spatial host because its rows
+  navigate. It owns its focus (arrows cycle the rows) because spatial-nav is
+  off on the player route, so `installTizenBridge` extends the quality-mode
+  `suppressPropagation` to cover the menu being up; BACK dismisses it through
+  the ladder's `modal-close` rung and the route-leave guard closes it on any
+  exit from the player, so it can never strand open. ChaptersPage's seek is
+  push-then-seek (finding tizen-040): the store's `lastCommand` is consumed
+  only by a mounted player's watcher, so the navigation settles first and the
+  command lands after — a rejected navigation seeks nothing.
+- **Tests.** `PlaybackMenuOverlay.test.ts` lands (the render gate, the three
+  route pushes with the current id, the close-before-push order, the vanished-
+  id no-op, the D-pad row cycling + first-row focus, the shared-ref
+  idempotence); `tizenBridge.test.ts` gains the GREEN live-gate arms (open /
+  toggle / off-route / no-id), the BACK + HOME ladder dismissals, the route-
+  leave close, the teardown retire and the extended suppression pin;
+  `ActionToastOverlay.test.ts` pins the GREEN echo gate; `KeyMapping.test.ts`
+  rotates the GREEN retirement pins; `TrackApplyBoundary.test.ts` pins the
+  push-then-seek order against the REAL player store. One tizen-own i18n key
+  (`menu.playback`) joins all seven locale tables, so the catalog census moves
+  212 → 213 and the suite census 74 → 75.
+
 ### Changed — the shipped widget drops 254 KiB of duplicate locale code (finding tizen-019, S-tizen-014) — 2026-12-31
 
 - **What users see:** a smaller `.wgt` — the install download loses ~254 KiB

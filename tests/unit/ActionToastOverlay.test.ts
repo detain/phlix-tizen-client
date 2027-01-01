@@ -26,7 +26,7 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia';
 import { installRemoteManager } from '@/remote/RemoteManager';
 const remoteManager = installRemoteManager();
 import KeyMapping from '@/remote/KeyMapping';
-import { lastTransportWasLive, lastYellowWasLive } from '@/tizenBridge';
+import { lastGreenWasLive, lastTransportWasLive, lastYellowWasLive } from '@/tizenBridge';
 import ActionToastOverlay from '@/components/ActionToastOverlay.vue';
 import {
   useActionToastStore,
@@ -68,6 +68,7 @@ afterEach(() => {
   // (the way the bridge would on the same emit) — reset both gates to down.
   lastTransportWasLive.value = false;
   lastYellowWasLive.value = false;
+  lastGreenWasLive.value = false; // S-tizen-006: the GREEN gate too
   document.body.innerHTML = '';
 });
 
@@ -327,6 +328,27 @@ describe('ActionToastOverlay (S516 AD-13)', () => {
     await wrapper.vm.$nextTick();
     expect(wrapper.text()).toBe(KeyMapping.getDisplayName('YELLOW'));
     lastYellowWasLive.value = false;
+    wrapper.unmount();
+  });
+
+  // S-tizen-006 (finding tizen-006) — the GREEN playback menu rides the same
+  // context-dependent gate: off the player route (or with no current media
+  // id) the bridge swallowed the press, so the caption layer stays silent.
+  it('S-tizen-006: a GREEN the bridge found non-functional captions NOTHING', async () => {
+    lastGreenWasLive.value = false;
+    const wrapper = mountOverlay(pinia);
+    remoteManager.emit('action', { key: 'GREEN' });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).toBe('');
+    wrapper.unmount();
+  });
+
+  it('S-tizen-006: a functional GREEN captions its display name', async () => {
+    lastGreenWasLive.value = true;
+    const wrapper = mountOverlay(pinia);
+    remoteManager.emit('action', { key: 'GREEN' });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).toBe(KeyMapping.getDisplayName('GREEN'));
     wrapper.unmount();
   });
 

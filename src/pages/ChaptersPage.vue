@@ -79,14 +79,31 @@ async function loadChapters(): Promise<void> {
 }
 
 /**
- * Seek to the given chapter's start time (in milliseconds) and navigate
- * to the player for the current media item.
+ * Navigate to the player for the current media item and seek to the given
+ * chapter's start time (in milliseconds).
+ *
+ * S-tizen-006 (finding tizen-040, owner ruling "wire tizen6" 2026-12-31) —
+ * PUSH FIRST, THEN SEEK. The store's `seekTo` publishes a `lastCommand`
+ * ({type:'seekTo', value, seq}) that only the MOUNTED player's watcher
+ * consumes; the old order dispatched the command while the player was still
+ * the thing being left or not yet the thing being entered, and the seek rode
+ * past unobserved. `lastCommand` survives the navigation (it is store state,
+ * not element state), so the arriving player's watcher takes the pending
+ * command on mount — the seek lands where the viewer asked for it.
  */
 function onSeek(startMs: number): void {
   // Convert milliseconds to seconds for seekTo
   const startSeconds = startMs / 1000;
-  playerStore.seekTo(startSeconds);
-  void router.push({ name: 'player', params: { id: mediaId.value } });
+  void router.push({ name: 'player', params: { id: mediaId.value } }).then(
+    () => {
+      playerStore.seekTo(startSeconds);
+    },
+    () => {
+      // A navigation that did not settle seeks NOTHING — the viewer stays on
+      // the list, and a command published for a player the route never
+      // entered is exactly the phantom the finding's old order produced.
+    },
+  );
 }
 
 function goBack(): void {

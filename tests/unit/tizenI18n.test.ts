@@ -80,6 +80,7 @@ const EXPECTED: Record<string, string> = {
   "menu.tvSettings": "TV Settings",
   "menu.parentalControls": "Parental Controls",
   "menu.admin": "Admin",
+  "menu.playback": "Playback menu",
   "boot.failedStart": "Phlix failed to start: {message}",
   "boot.retryHint": "Try closing Phlix and opening it again.",
   "boot.recentFailures": "Recent failures:",

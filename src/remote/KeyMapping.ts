@@ -50,6 +50,16 @@
  * silent-action law below stands as written: a committed burst echoes nothing
  * the app does not do.
  *
+ * S-tizen-006 (finding tizen-006, owner ruling "wire tizen6" 2026-12-31)
+ * RE-ADDS GREEN (404): M-TIZEN-09 retired it because a mapped key with no
+ * consumer is a lie in code — and that verdict still stands for RED (403) and
+ * BLUE (406), which remain out. GREEN now has a real consumer: on the player
+ * route it opens the PlaybackMenuOverlay, the entry point that finally reaches
+ * the orphaned chapters/audio-tracks/subtitle-tracker routes. The retirement
+ * rule is honored in both directions: the name is back ONLY because the action
+ * exists, and pressing it anywhere else stays honestly swallowed by the
+ * bridge's live-gate (no act, no echo — `lastGreenWasLive`).
+ *
  * S-tizen-004 (finding tizen-004 [High]) closes the type hole the whole trail
  * above kept working AROUND. `ActionName` used to be `export type ActionName =
  * string`, so every set, list, KEY_MAP value and display row below admitted ANY
@@ -91,6 +101,7 @@ export const KNOWN_ACTION_NAMES = [
   'REWIND',
   'NEXT',
   'YELLOW',
+  'GREEN',
   'VOLUME_UP',
   'VOLUME_DOWN',
   'MUTE',
@@ -147,10 +158,15 @@ const KEY_MAP: Record<number, KnownActionName> = {
   // pinned @phlix/ui usePlayerStore surface (grep both-sides: store d.ts/chunk
   // 0 hits; the PlayerPage binds no previoustrack producer). Dead mapping.
 
-  // Color buttons — YELLOW only (M-TIZEN-09): RED/GREEN/BLUE (403/404/406)
-  // had no consumer on either side of the bridge (swallowed + a caption toast
-  // = the lie the review names). YELLOW is the live quality-menu key.
+  // Color buttons (M-TIZEN-09): RED/BLUE (403/406) stay OUT — still no
+  // consumer on either side of the bridge (swallowed + a caption toast = the
+  // lie the review names). YELLOW is the live quality-menu key. GREEN (404)
+  // REJOINED at S-tizen-006 (owner ruling "wire tizen6"): the playback-menu
+  // overlay it drives is the consumer the retirement demanded. The `Colors`
+  // platform registration (S509) already covers the whole four-color family,
+  // so no registerKeys change rides this.
   405: 'YELLOW',
+  404: 'GREEN',
 
   // Volume
   1028: 'VOLUME_UP',
@@ -258,7 +274,10 @@ const IMMEDIATE_ACTIONS: ReadonlySet<ActionName> = new Set<ActionName>([
   // guard. No bridge case exists — the ACTION is not the point, the SWALLOW is.
   'CHANNEL_UP',
   'CHANNEL_DOWN',
-  'YELLOW'
+  'YELLOW',
+  // S-tizen-006: a single press opens (or closes) the playback menu — the
+  // same immediate single-tap idiom YELLOW uses for the quality flyout.
+  'GREEN'
 ]);
 
 /**
@@ -376,9 +395,13 @@ const DISPLAY_NAMES: Record<KnownActionName, string> = {
   REWIND: 'Rewind',
   NEXT: 'Next',
   YELLOW: 'Yellow',
-  // M-TIZEN-09: PREVIOUS/RED/GREEN/BLUE/MENU/INFO/TOOLS/CHANNEL_UP/
+  // S-tizen-006: GREEN rejoined the vocabulary WITH its consumer (see the
+  // KEY_MAP note); the row is live, not vocabulary-only.
+  GREEN: 'Green',
+  // M-TIZEN-09: PREVIOUS/RED/BLUE/MENU/INFO/TOOLS/CHANNEL_UP/
   // CHANNEL_DOWN display rows removed with their mappings — no key produces
-  // the action and no voice phrase reads these labels any more.
+  // the action and no voice phrase reads these labels any more. (GREEN was
+  // in that retirement batch and came back at S-tizen-006.)
   VOLUME_UP: 'Volume Up',
   VOLUME_DOWN: 'Volume Down',
   MUTE: 'Mute',

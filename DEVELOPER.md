@@ -54,16 +54,18 @@ current tree. Treat its line-cites and counts as history; this guide, `README.md
    └──────────────────────────┘                     └───────────────────────┘
 ```
 
-### Why seven Vue apps?
+### Why eight Vue apps?
 
 `createPhlixApp()` installs and owns Pinia + vue-router and exposes them on
 `application.config.globalProperties.$pinia` / `$router`. `main.ts` reads those
-two instances and mounts SIX more tiny `createApp(...)` apps using the SAME
-pinia (+ router where it routes), so SEVEN root apps share one state tree: the
+two instances and mounts SEVEN more tiny `createApp(...)` apps using the SAME
+pinia (+ router where it routes), so EIGHT root apps share one state tree: the
 main app on `#phlix-app`, `SpatialNavHost` (2nd) on `#phlix-spatial-host`, then
-the five overlay apps — `ActionToastOverlay` (3rd), `QuickConnectPanel` (4th),
-`TelemetryConsent` (5th), `ScreenSaverOverlay` (6th) and `ExitConfirmOverlay`
-(7th, S-tizen-003). The spatial host is
+the six overlay apps — `ActionToastOverlay` (3rd), `QuickConnectPanel` (4th),
+`TelemetryConsent` (5th), `ScreenSaverOverlay` (6th), `ExitConfirmOverlay`
+(7th, S-tizen-003) and `PlaybackMenuOverlay` (8th, S-tizen-006 — the GREEN-key
+playback menu; like the spatial host it rides `.use(router)` too, since its
+rows navigate). The spatial host is
 renderless (`<div style="display:none">`); its only job is to call
 `useSpatialNav` with an `enabled` predicate so D-pad navigation can be turned
 off on the player route. Each overlay needs its host `<div>` in `index.html`
@@ -84,7 +86,7 @@ machine-pinned to each other).
 5. `createPhlixApp({ app, apiBase, deviceHeaders, defaultTv: true, defaultTheme: 'nocturne', branding: { wordmark: 'Phlix' }, requireConnection: true, onConnectionChange, playerHlsConfig: TIZEN_HLS_CONFIG, menu: buildMenu(), extraRoutes: await buildExtraRoutes(), connectScan: createConnectScan({ storage, currentBase, fetchImpl }), messages: await localeMessages, locale })`. `locale` rides alongside `messages` as @phlix/ui's SECOND, independent locale choice — `config.locale?: PhlixErrorLocale` selects one of seven wire-ERROR catalogs so server/hub errors render localized on localized builds (S-tizen-17 / phlix-tizen-020; see `docs/i18n.md` "One locale truth").
    - S517 T-10: `menu: buildMenu()` / `extraRoutes: buildExtraRoutes()` carry the admin section only when `VITE_PHLIX_TV_ADMIN === '1'` (default-off; omitting it drops the admin nav entry and every `/app/admin/*` route — admin is unreachable on TV; tizen-036 correction, machine-pinned by the distApiFloor ui-dist census: the flag gates registration only — the admin-layout chunk still ships in the default build, lazy-linked and never fetched when the flag is off; admin page chunks stay linked via @phlix/ui's static registry import, a ui-side follow-up).
 6. `.mount('#phlix-app')`, then `installTizenBridge(application)`.
-7. Mount `SpatialNavHost` as the second app, then the 3rd–7th overlay apps in boot order: `ActionToastOverlay` → `#phlix-action-toast-overlay` (3rd; S516 AD-13's transient focus/action caption, focus-safe by construction), `QuickConnectPanel` → `#phlix-quick-connect` (4th, S520), `TelemetryConsent` → `#phlix-telemetry-consent` (5th, S521), `ScreenSaverOverlay` → `#phlix-screensaver` (6th, S523), `ExitConfirmOverlay` → `#phlix-exit-confirm` (7th, S-tizen-003: the exit-confirmation card the BACK ladder's root arm raises; it renders only while `exitConfirmPending` is set). (RT-100 / RT-101, w13-L4: the former 3rd–5th apps — `ChapterOverlay`, `SkipIntroOverlay`, `PiPController` — are DELETED; the vendored Player ships its own operable chapters panel, skip controls, marker timeline and PiP button, and the host twins could never receive the remote — the exact ruling S501 T-04/T-06 made for UpNext + sleep-timer.)
+7. Mount `SpatialNavHost` as the second app, then the 3rd–8th overlay apps in boot order: `ActionToastOverlay` → `#phlix-action-toast-overlay` (3rd; S516 AD-13's transient focus/action caption, focus-safe by construction), `QuickConnectPanel` → `#phlix-quick-connect` (4th, S520), `TelemetryConsent` → `#phlix-telemetry-consent` (5th, S521), `ScreenSaverOverlay` → `#phlix-screensaver` (6th, S523), `ExitConfirmOverlay` → `#phlix-exit-confirm` (7th, S-tizen-003: the exit-confirmation card the BACK ladder's root arm raises; it renders only while `exitConfirmPending` is set), `PlaybackMenuOverlay` → `#phlix-playback-menu` (8th, S-tizen-006: the GREEN-key playback menu that makes the picker routes reachable; renders only while `playbackMenuPending` is set, and mounts `.use(router)` because its rows navigate). (RT-100 / RT-101, w13-L4: the former 3rd–5th apps — `ChapterOverlay`, `SkipIntroOverlay`, `PiPController` — are DELETED; the vendored Player ships its own operable chapters panel, skip controls, marker timeline and PiP button, and the host twins could never receive the remote — the exact ruling S501 T-04/T-06 made for UpNext + sleep-timer. S-tizen-006's card is NOT a twin of any of those: the sealed panels still expose no seam, and this is the entry point the owner ruling "wire tizen6" ordered, operable on the player route by owning its own focus — see the component header law.)
 
 `TIZEN_HLS_CONFIG` lives at the top of `main.ts`:
 
@@ -271,7 +273,8 @@ Action map:
 | `BACK`            | ladder via `remote/backPolicy.decideBackRung` — the four rungs and the dead-end escalation, below |
 | `HOME`            | staged close FIRST (S-tizen-041 — every open `BackLayer` closed topmost-first), then `router.push('/app')` |
 | `YELLOW`          | on the player route only, and only when the picker actually has a menu to show: toggle quality-selection mode — the law, below |
-| arrows / ENTER / other color keys / etc. | **not bridged directly** — spatial-nav + native focus own them, EXCEPT while quality mode is active (see below) |
+| `GREEN`           | on the player route only, and only while a media item is current: toggle the `PlaybackMenuOverlay` (S-tizen-006) — the law, below |
+| arrows / ENTER / other color keys / etc. | **not bridged directly** — spatial-nav + native focus own them, EXCEPT while quality mode is active or the playback menu is up (see below) |
 
 **`STOP` — the law.** M-TIZEN-02/33: STOP leaves the player, it does not park
 the viewer on a blanked player route; since S-tizen-023 the old off-route
@@ -283,7 +286,8 @@ state change. The gate above makes the player route the sole reachable case.
 
 1. **Row-snap** — a panned shelf returns to its start.
 2. **Modal-close** — close the TOPMOST open `BackLayer` (exit-confirm card,
-   quick-connect, rating modal, generic ui focus-trap, quality picker —
+   playback menu (S-tizen-006), quick-connect, rating modal, generic ui
+   focus-trap, quality picker —
    quality close restores the pre-open focus).
 3. **History-back** — on `route.name === 'player'` this means
    `closePlayer()` + `router.back()`.
@@ -315,6 +319,25 @@ entry. A HOME with nothing open closes nothing.
 **`YELLOW` — the law.** Only when the picker actually has a menu to show
 (`quality.isAvailable()`): toggle quality-selection mode
 (`quality.activate()` / `deactivate()`).
+
+**`GREEN` — the law (S-tizen-006, owner ruling "wire tizen6").** Only on the
+player route AND only while a media item is current (`player.current?.id`):
+toggle the `PlaybackMenuOverlay` (`openPlaybackMenu()` / `closePlaybackMenu()`
+in `src/playbackMenu.ts`, the shared ref the 8th root app renders from). The
+card's three rows push the `chapters` / `audio-tracks` / `subtitle-tracks`
+routes with that id — the entry point that retired the TIZ-S19 "no in-app
+entry point" deferral on the picker pages. The id is the second live-gate leg
+because a row without one could resolve no target, and opening a menu that
+could do nothing is the dead affordance the silent-action law names. Whether
+the press acted is published to the caption layer as `lastGreenWasLive`,
+YELLOW's M5 model exactly: an off-route or no-id press neither acts nor echoes.
+The card owns its own focus (arrows cycle the three rows) because spatial-nav
+is OFF on the player route — the documented exception to the presentational
+no-`focus()` overlay doctrine, and the reason `installTizenBridge` extends the
+quality-mode `suppressPropagation` to cover the menu being up, so the player's
+Arrow seek/volume shortcuts cannot contest the rows. BACK dismisses it through
+the ladder's `modal-close` rung and leaving the player route closes it via the
+bridge's route-leave guard, so the card can never strand open.
 
 #### Quality-selection mode (`YELLOW`, the on-screen `QualityMenu`)
 
@@ -774,10 +797,14 @@ What the table ships today (rotate this list when routes move):
 - `/app/parental-controls` — `src/pages/ParentalControlsPage.vue`.
 - `/app/recommendations` — `src/screens/RecommendationsScreen.vue`.
 - `/app/chapters/:id`, `/app/audio-tracks/:id`, `/app/subtitle-tracks/:id` —
-  TV picker pages under the TIZ-S19 ruling: registered but deliberately with
-  NO in-app entry point, because the sealed ui player panels expose no seam to
-  one; they are deep-link/consumer-ready and pinned by
-  `tests/unit/RouteWireShape.test.ts` and the `main.test.ts` route table.
+  TV picker pages, WIRED at S-tizen-006 (owner ruling "wire tizen6",
+  2026-12-31): the GREEN color key raises `PlaybackMenuOverlay` on the player
+  route and its three rows push these routes with the current media id. The
+  sealed ui player panels still expose no seam to one (that upstream ask
+  stands, `docs/ui-port-divergence.md` rows 6/8), so the entry is the
+  tizen-side card; the pages stay deep-link/consumer-ready too, pinned by
+  `tests/unit/RouteWireShape.test.ts` and the `main.test.ts` route table, and
+  the menu itself by `tests/unit/PlaybackMenuOverlay.test.ts`.
   (`MusicPage` is an orphan in `src/main.ts`: it is listed there but
   registered on no route.)
 

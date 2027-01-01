@@ -9,6 +9,7 @@ import {
   readPhlixAppContext,
   qualityMenuActive,
   lastYellowWasLive,
+  lastGreenWasLive,
   lastTransportWasLive,
   PLAYER_ROUTE_ONLY_ACTIONS,
   defaultExitApplication,
@@ -20,6 +21,7 @@ import {
   RATING_MODAL_SELECTOR,
   BRIDGED_ACTION_NAMES,
   NON_BRIDGED_ACTION_NAMES,
+  createPlaybackMenuLayer,
   type BridgePlayer,
   type BridgeRouter,
   type BridgeRemote,
@@ -41,6 +43,13 @@ import {
   requestExitConfirm,
   type ExitConfirmGate
 } from '@/exitConfirm';
+// S-tizen-006: the GREEN playback menu's shared state + its layer factory.
+import {
+  closePlaybackMenu,
+  openPlaybackMenu,
+  playbackMenuIsOpen,
+  playbackMenuPending
+} from '@/playbackMenu';
 import { REMOTE_KEYS } from '@/remote/registerKeys';
 import { createFocusCandidateWatcher, spatialLayer } from '@/spatial/focusCandidates';
 import type { App as VueApp } from 'vue';
@@ -61,6 +70,8 @@ vi.mock('@phlix/ui', () => ({
     volume: 0.5,
     setVolume: () => { /* bus-only stub */ },
     toggleMute: () => { /* bus-only stub */ },
+    // S-tizen-006: the GREEN live-gate reads the current item's id.
+    current: { id: 'media-1' },
     next: () => null
   }))
 }));
@@ -132,7 +143,10 @@ function makePlayer(playing = false): BridgePlayer & {
     volume: 0.5,
     setVolume: vi.fn<(v: number) => void>(),
     toggleMute: vi.fn<() => void>(),
-    next: vi.fn<BridgePlayer['next']>()
+    next: vi.fn<BridgePlayer['next']>(),
+    // S-tizen-006: the GREEN live-gate seam. A media item is current by
+    // default (the player route always has one); the no-id arm overrides it.
+    current: { id: 'media-1' } as BridgePlayer['current'],
   };
 }
 
@@ -172,6 +186,10 @@ describe('wireTizenBridge', () => {
     remote = makeRemote();
     qualityMenuActive.value = false;
     lastTransportWasLive.value = false;
+    // S-tizen-006: the GREEN gate + the menu ref are module state like the
+    // others — every test starts with the card down and no verdict published.
+    playbackMenuPending.value = false;
+    lastGreenWasLive.value = false;
   });
 
   it('returns a no-op when the remote is missing', () => {
@@ -382,7 +400,10 @@ describe('wireTizenBridge', () => {
       expect(BRIDGED_ACTION_NAMES as readonly string[]).toContain(name);
     }
     const ungated = BRIDGED_ACTION_NAMES.filter((name) => !PLAYER_ROUTE_ONLY_ACTIONS.has(name));
-    expect([...ungated].sort()).toEqual(['BACK', 'HOME', 'YELLOW']);
+    // S-tizen-006: GREEN joins the two navigators + YELLOW as a name the
+    // transport gate does NOT swallow — it owns its own route+media live-gate
+    // (player route AND a current id), exactly YELLOW's per-key model.
+    expect([...ungated].sort()).toEqual(['BACK', 'GREEN', 'HOME', 'YELLOW']);
   });
 
   it('RETIRED actions stay inert on the bridge (no half-wired ghosts)', () => {
@@ -478,6 +499,70 @@ describe('wireTizenBridge', () => {
     expect(quality.activate).not.toHaveBeenCalled();
     expect(lastYellowWasLive.value).toBe(true); // M5 — closing IS functional
     lastYellowWasLive.value = false;
+  });
+
+  // S-tizen-006 (finding tizen-006, owner ruling "wire tizen6") — the GREEN
+  // playback menu, the entry point for the orphaned picker routes. YELLOW's
+  // live-gate model, with the menu-open state standing in for menu-available.
+  it('GREEN opens the playback menu on the player route with a current item', () => {
+    wireTizenBridge(remote, makePlayer(), makeRouter(), playerRoute);
+    remote.fire({ key: 'GREEN' });
+    expect(playbackMenuIsOpen()).toBe(true);
+    expect(lastGreenWasLive.value).toBe(true);
+  });
+
+  it('GREEN toggles the menu closed when it is already up (second press)', () => {
+    wireTizenBridge(remote, makePlayer(), makeRouter(), playerRoute);
+    remote.fire({ key: 'GREEN' });
+    remote.fire({ key: 'GREEN' });
+    expect(playbackMenuIsOpen()).toBe(false);
+    // Closing IS functional — the caption rides the same verdict (M5 law).
+    expect(lastGreenWasLive.value).toBe(true);
+  });
+
+  it('GREEN is a no-op off the player route — no act, no echo', () => {
+    wireTizenBridge(remote, makePlayer(), makeRouter(), browseRoute);
+    remote.fire({ key: 'GREEN' });
+    expect(playbackMenuIsOpen()).toBe(false);
+    expect(lastGreenWasLive.value).toBe(false);
+  });
+
+  it('GREEN is a no-op with no current media id — a row could not resolve', () => {
+    const player = makePlayer();
+    player.current = null as unknown as BridgePlayer['current'];
+    wireTizenBridge(remote, player, makeRouter(), playerRoute);
+    remote.fire({ key: 'GREEN' });
+    expect(playbackMenuIsOpen()).toBe(false);
+    expect(lastGreenWasLive.value).toBe(false);
+  });
+
+  it('BACK dismisses an open playback menu without leaving the player', () => {
+    const router = makeRouter();
+    wireTizenBridge(remote, makePlayer(), router, playerRoute);
+    remote.fire({ key: 'GREEN' });
+    remote.fire({ key: 'BACK' });
+    // The ladder's modal-close rung runs the layer's close — the card retires
+    // and NOTHING navigates (cancel-keeps-the-route law).
+    expect(playbackMenuIsOpen()).toBe(false);
+    expect(router.back).not.toHaveBeenCalled();
+  });
+
+  it('HOME closes an open playback menu before pushing /app (staged close)', () => {
+    const router = makeRouter();
+    wireTizenBridge(remote, makePlayer(), router, playerRoute);
+    remote.fire({ key: 'GREEN' });
+    remote.fire({ key: 'HOME' });
+    expect(playbackMenuIsOpen()).toBe(false);
+    expect(router.push).toHaveBeenCalledWith('/app');
+  });
+
+  it('createPlaybackMenuLayer mirrors the ref both ways (ring-the-bell)', () => {
+    const layer = createPlaybackMenuLayer();
+    expect(layer.isOpen()).toBe(false);
+    openPlaybackMenu();
+    expect(layer.isOpen()).toBe(true);
+    layer.close();
+    expect(playbackMenuPending.value).toBe(false);
   });
 
   it('BACK dismisses an active QualityMenu without leaving the player', () => {
@@ -1128,6 +1213,10 @@ describe('installTizenBridge (composed lifecycle teardown)', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     qualityMenuActive.value = false;
+    // S-tizen-006: the menu ref is module state; every install test starts
+    // with it down so the route-leave guard's close is observable per-test.
+    playbackMenuPending.value = false;
+    lastGreenWasLive.value = false;
   });
 
   afterEach(() => {
@@ -1155,6 +1244,44 @@ describe('installTizenBridge (composed lifecycle teardown)', () => {
     sink.guard!({ name: 'player' });
 
     expect(qualityMenuActive.value).toBe(true);
+  });
+
+  // S-tizen-006 — the route-leave guard retires the playback menu too: the
+  // card can only be raised on the player route, so leaving the player must
+  // never strand it open. Same guard, second close voice (the overlay's row
+  // and the ladder's modal-close rung are the other two).
+  it('closes an open playback menu when navigation LEAVES the player route', () => {
+    const sink: RouteGuardSink = { removes: [], seen: false };
+    cleanup = installTizenBridge(makeApp('player', sink));
+    openPlaybackMenu();
+
+    sink.guard!({ name: 'home' });
+
+    expect(playbackMenuIsOpen()).toBe(false);
+  });
+
+  it('leaves an open playback menu ALONE on same-route (player→player) navigation', () => {
+    // ChaptersPage's push-then-seek re-enters the player route with the menu
+    // possibly still up mid-toggle — the guard must not act on a stay.
+    const sink: RouteGuardSink = { removes: [], seen: false };
+    cleanup = installTizenBridge(makeApp('player', sink));
+    openPlaybackMenu();
+
+    sink.guard!({ name: 'player' });
+
+    expect(playbackMenuIsOpen()).toBe(true);
+    closePlaybackMenu();
+  });
+
+  it('bridge teardown retires an open playback menu (no card outlives its wiring)', () => {
+    const sink: RouteGuardSink = { removes: [], seen: false };
+    const teardown = installTizenBridge(makeApp('player', sink));
+    openPlaybackMenu();
+
+    teardown();
+    cleanup = null;
+
+    expect(playbackMenuIsOpen()).toBe(false);
   });
 
   it('cleanup nulls the suppression guard, removes the route guard, and clears the flag', () => {
@@ -1206,6 +1333,36 @@ describe('installTizenBridge (composed lifecycle teardown)', () => {
       'BACK',
       'HOME'
     ] as const) {
+      expect(guard!(key, ev)).toBe(false);
+    }
+  });
+
+  // S-tizen-006: the playback menu rides the SAME suppression law as quality
+  // mode — spatial-nav is off on the player route, so while the card is up
+  // its own target-phase keydown is the only legitimate Arrow consumer and
+  // the player's seek/volume shortcuts must not contest it.
+  it('the wired suppressPropagation also covers the playback menu being open', () => {
+    const sink: RouteGuardSink = { removes: [], seen: false };
+    cleanup = installTizenBridge(makeApp('player', sink));
+    const guard = remoteManager.suppressPropagation;
+    expect(guard).toBeTypeOf('function');
+    const ev = {} as KeyboardEvent;
+
+    // Quality mode OFF, menu UP: the four D-pad keys are suppressed.
+    qualityMenuActive.value = false;
+    openPlaybackMenu();
+    for (const key of ['LEFT', 'RIGHT', 'UP', 'DOWN'] as const) {
+      expect(guard!(key, ev)).toBe(true);
+    }
+    // ENTER (native activation of the focused row) and BACK/YELLOW/GREEN
+    // (ladder + toggles) still pass through.
+    for (const key of ['ENTER', 'BACK', 'HOME', 'YELLOW', 'GREEN', 'PLAY'] as const) {
+      expect(guard!(key, ev)).toBe(false);
+    }
+
+    // Menu down again: nothing is suppressed.
+    closePlaybackMenu();
+    for (const key of ['LEFT', 'RIGHT', 'UP', 'DOWN'] as const) {
       expect(guard!(key, ev)).toBe(false);
     }
   });
@@ -1822,9 +1979,10 @@ describe('S-tizen-46 — quality route guard rides the close() choke; declared a
     expect([...reachable].sort()).toEqual(
       [...BRIDGED_ACTION_NAMES, ...NON_BRIDGED_ACTION_NAMES].sort()
     );
-    // The handled set stays EXACTLY the switch's thirteen cases, no dupes.
-    expect(BRIDGED_ACTION_NAMES).toHaveLength(13);
-    expect(new Set<string>(BRIDGED_ACTION_NAMES).size).toBe(13);
+    // The handled set stays EXACTLY the switch's fourteen cases, no dupes
+    // (S-tizen-006 added the GREEN case to the original thirteen).
+    expect(BRIDGED_ACTION_NAMES).toHaveLength(14);
+    expect(new Set<string>(BRIDGED_ACTION_NAMES).size).toBe(14);
     expect(new Set<string>(NON_BRIDGED_ACTION_NAMES).size).toBe(NON_BRIDGED_ACTION_NAMES.length);
     // Disjoint: no name is both bridged and declared non-bridged.
     const overlap = BRIDGED_ACTION_NAMES.filter((name) =>

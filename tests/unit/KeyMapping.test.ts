@@ -76,6 +76,9 @@ describe('KeyMapping', () => {
       expect(KeyMapping.isImmediate('HOME')).toBe(true);
       expect(KeyMapping.isImmediate('PLAY_PAUSE')).toBe(true);
       expect(KeyMapping.isImmediate('YELLOW')).toBe(true);
+      // S-tizen-006 (owner ruling "wire tizen6"): GREEN rejoined the
+      // vocabulary WITH its consumer — the player-route playback menu.
+      expect(KeyMapping.isImmediate('GREEN')).toBe(true);
       expect(KeyMapping.isImmediate('MUTE')).toBe(true);
       // M-TIZEN-09: the transport taps join the immediate vocabulary — a lone
       // FF/REW press emits the bridge's already-designed ±10 s seek step
@@ -88,13 +91,12 @@ describe('KeyMapping', () => {
     });
 
     it('returns false for unclassified and retired actions', () => {
-      // LEFT/ENTER stay spatial-nav/native-owned; RED/GREEN/BLUE/MENU/INFO/
-      // TOOLS were RETIRED with their mappings (M-TIZEN-09) — the names can no
-      // longer even be produced by mapKeyCode, and stay out of every set.
+      // LEFT/ENTER stay spatial-nav/native-owned; RED/BLUE/MENU/INFO/TOOLS
+      // were RETIRED with their mappings (M-TIZEN-09) and stay out — GREEN
+      // rejoined at S-tizen-006 with a real consumer (the playback menu).
       expect(KeyMapping.isImmediate('LEFT')).toBe(false);
       expect(KeyMapping.isImmediate('ENTER')).toBe(false);
       expect(KeyMapping.isImmediate(outOfVocabulary('RED'))).toBe(false);
-      expect(KeyMapping.isImmediate(outOfVocabulary('GREEN'))).toBe(false);
       expect(KeyMapping.isImmediate(outOfVocabulary('BLUE'))).toBe(false);
       expect(KeyMapping.isImmediate(outOfVocabulary('MENU'))).toBe(false);
       expect(KeyMapping.isImmediate(outOfVocabulary('INFO'))).toBe(false);
@@ -180,6 +182,7 @@ describe('KeyMapping', () => {
       expect(KeyMapping.getDisplayName('REWIND')).toBe('Rewind');
       expect(KeyMapping.getDisplayName('NEXT')).toBe('Next');
       expect(KeyMapping.getDisplayName('YELLOW')).toBe('Yellow');
+      expect(KeyMapping.getDisplayName('GREEN')).toBe('Green');
       expect(KeyMapping.getDisplayName('VOLUME_UP')).toBe('Volume Up');
       expect(KeyMapping.getDisplayName('VOLUME_DOWN')).toBe('Volume Down');
       expect(KeyMapping.getDisplayName('MUTE')).toBe('Mute');
@@ -189,8 +192,9 @@ describe('KeyMapping', () => {
     // M-TIZEN-09: retired vocabulary has NO display row — the names fall
     // through to the raw-token arm, and the KEY_MAP pins below prove no key
     // can even produce them. A caption for a dead key was part of the lie.
+    // (GREEN left this list at S-tizen-006 — re-added WITH its consumer.)
     it('has no display rows for the retired M-TIZEN-09 actions', () => {
-      for (const dead of ['PREVIOUS', 'RED', 'GREEN', 'BLUE', 'MENU', 'INFO', 'TOOLS']) {
+      for (const dead of ['PREVIOUS', 'RED', 'BLUE', 'MENU', 'INFO', 'TOOLS']) {
         expect(KeyMapping.getDisplayName(outOfVocabulary(dead))).toBe(dead);
       }
     });
@@ -220,8 +224,9 @@ describe('KeyMapping', () => {
       expect(keys).toContain('417'); // FF
       expect(keys).toContain('412'); // REW
       expect(keys).toContain('425'); // NEXT
-      // Color buttons — YELLOW only after M-TIZEN-09
+      // Color buttons — YELLOW (M-TIZEN-09) + GREEN (S-tizen-006 re-add)
       expect(keys).toContain('405'); // YELLOW
+      expect(keys).toContain('404'); // GREEN — playback menu (S-tizen-006)
       // Volume
       expect(keys).toContain('1028'); // VOLUME_UP
       expect(keys).toContain('1029'); // VOLUME_DOWN
@@ -242,7 +247,8 @@ describe('KeyMapping', () => {
       const keys = Object.keys(KeyMapping.KEY_MAP);
       expect(keys).not.toContain('424'); // PREVIOUS — no store seam both-sides
       expect(keys).not.toContain('403'); // RED
-      expect(keys).not.toContain('404'); // GREEN
+      // 404 GREEN REJOINED the map at S-tizen-006 (owner ruling "wire
+      // tizen6") — it has a consumer now, so its absence would be the lie.
       expect(keys).not.toContain('406'); // BLUE
       expect(keys).not.toContain('10282'); // MENU — TV system surface, not ours to swallow
       expect(keys).not.toContain('18'); // INFO (also desktop Alt)

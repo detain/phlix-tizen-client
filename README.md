@@ -543,10 +543,10 @@ set.
 
 ```text
 phlix-tizen-client/
-├── index.html               # Vite entry (repo root); mounts #phlix-app, #phlix-spatial-host + 5 overlay hosts
+├── index.html               # Vite entry (repo root); mounts #phlix-app, #phlix-spatial-host + 6 overlay hosts
 ├── vite-env.d.ts            # ALL build-time env knobs (7 declared — see Configuration)
 ├── src/
-│   ├── main.ts              # boot(): createPhlixApp + bridge + spatial-nav host + 5 overlay apps; TIZEN_HLS_CONFIG, buildMenu, buildExtraRoutes
+│   ├── main.ts              # boot(): createPhlixApp + bridge + spatial-nav host + 6 overlay apps; TIZEN_HLS_CONFIG, buildMenu, buildExtraRoutes
 │   ├── polyfills.ts         # runtime-API shims: structuredClone, Array.prototype.at, crypto.randomUUID, Object.hasOwn (imported first)
 │   ├── resolveConfig.ts     # pure resolveAppConfig({serverUrl, envUrl})
 │   ├── deviceId.ts          # pure resolveDeviceId(storage) → persisted phlix.deviceId
@@ -629,7 +629,7 @@ phlix-tizen-client/
 
 1. Each Tizen-hosted overlay is its own mounted app — confirm its host `<div>`
    exists in `index.html` (`#phlix-action-toast-overlay`, `#phlix-quick-connect`,
-   `#phlix-telemetry-consent`, `#phlix-screensaver`) and the matching
+   `#phlix-telemetry-consent`, `#phlix-screensaver`, `#phlix-playback-menu`) and the matching
    `createApp(...).mount(...)` call is present in `src/main.ts`
 2. Chapters, skip-intro and picture-in-picture are **not** Tizen-hosted since
    RT-100 / RT-101 (w13-L4): the sealed `@phlix/ui` PlayerPage bundle ships the

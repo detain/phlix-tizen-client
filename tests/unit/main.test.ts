@@ -2346,7 +2346,7 @@ describe('S-tizen-032 — boot-tail mount disposers in the teardown ledger (tize
   it('healthy boot: the six root apps stay mounted — no unmount runs on the success path', async () => {
     const mod = await import('@/main');
     await mod.boot();
-    // Implicit (module-load) + explicit boot: twelve root-app mounts, zero
+    // Implicit (module-load) + explicit boot: fourteen root-app mounts, zero
     // unmounts. Draining a healthy boot's mounts WOULD be the bug (the S-
     // tizen-48 wrapper law: success retires the RECORD, not the hooks).
     expect(secondMount).toHaveBeenCalledWith('#phlix-spatial-host');
@@ -2357,6 +2357,10 @@ describe('S-tizen-032 — boot-tail mount disposers in the teardown ledger (tize
     // S-tizen-003 (finding tizen-003): the exit-confirmation card rides the
     // same tail + the same ledger law as every other overlay.
     expect(secondMount).toHaveBeenCalledWith('#phlix-exit-confirm');
+    // S-tizen-006 (finding tizen-006): the GREEN playback menu rides the same
+    // tail, and its rows NAVIGATE — so it mounts `.use(router)` like the
+    // spatial host, not pinia alone like the presentational overlays.
+    expect(secondMount).toHaveBeenCalledWith('#phlix-playback-menu');
     expect(secondUnmount).not.toHaveBeenCalled();
   });
 

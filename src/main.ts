@@ -59,6 +59,7 @@ import QuickConnectPanel from './quickconnect/QuickConnectPanel.vue';
 import TelemetryConsent from './components/TelemetryConsent.vue';
 import ScreenSaverOverlay from './components/ScreenSaverOverlay.vue';
 import ExitConfirmOverlay from './components/ExitConfirmOverlay.vue';
+import PlaybackMenuOverlay from './components/PlaybackMenuOverlay.vue';
 
 /**
  * S517 T-10 — the admin console is a DEFAULT-OFF build flag. A TV should not
@@ -153,11 +154,16 @@ export async function buildExtraRoutes(): Promise<RouteRecordRaw[]> {
       meta: { requiresAdmin: true },
       component: () => import('@phlix/ui').then((m) => m.LibraryScanPage)
     },
-    // TIZ-S19 ruling: the three picker routes below are KEPT registered but
-    // have NO in-app entry point — the sealed @phlix/ui panels that would
-    // navigate here expose no seam. They are deep-link/consumer-ready pages
-    // (pinned by RouteWireShape + main.test.ts route-table test); wiring an entry
-    // is deferred until a ui seam exists. MusicPage is an unrouted orphan.
+    // TIZ-S19 ruling KEPT these registered; S-tizen-006 (owner ruling "wire
+    // tizen6", 2026-12-31) RETIRED the deferral: the three picker routes below
+    // now HAVE an in-app entry point — the GREEN color key raises
+    // PlaybackMenuOverlay on the player route (see `GREEN` in
+    // src/tizenBridge.ts), and its rows push these routes with the current
+    // media id. The sealed @phlix/ui panels still expose no seam (that
+    // upstream ask stands, docs/ui-port-divergence.md row 8); the entry is the
+    // tizen-side menu instead. They remain deep-link/consumer-ready pages
+    // (pinned by RouteWireShape + main.test.ts route-table test). MusicPage is
+    // an unrouted orphan.
     // TIZ-S21: picker/settings route components are lazy (dynamic import) so
     // the boot chunk no longer carries pages the first paint never renders.
     { path: '/app/chapters/:id', name: 'chapters', component: () => import('./pages/ChaptersPage.vue') },
@@ -1195,6 +1201,20 @@ async function bootInto(
   const exitConfirmApp = createApp(ExitConfirmOverlay).use(pinia);
   exitConfirmApp.mount('#phlix-exit-confirm');
   bootTeardowns.push(() => exitConfirmApp.unmount());
+
+  // S-tizen-006 (finding tizen-006, owner ruling "wire tizen6") — mount the
+  // GREEN-key playback menu as an EIGHTH root app sharing the main app's pinia
+  // AND router: its three rows navigate to the picker routes the card exists
+  // to make reachable, so it rides the same `.use(router)` hand-off the
+  // spatial host does. It renders ONLY while the bridge's GREEN case has
+  // raised it (the shared `playbackMenuPending` ref in ./playbackMenu — the
+  // bridge is its single writer, live-gated on the player route + a current
+  // media id), so an ordinary session renders nothing here. BACK dismisses it
+  // through the ladder's modal-close rung. Ledger law above applies: the
+  // unmount rides bootTeardowns.
+  const playbackMenuApp = createApp(PlaybackMenuOverlay).use(pinia).use(router);
+  playbackMenuApp.mount('#phlix-playback-menu');
+  bootTeardowns.push(() => playbackMenuApp.unmount());
 
   // S-tizen-49 (phlix-tizen-060) — DEFERRED ADVISORY STEER: the boot-probe
   // verdict is collected only now, after the optimistic mount, so the ≤6 s

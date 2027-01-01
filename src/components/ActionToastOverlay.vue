@@ -46,7 +46,7 @@
 import { onBeforeUnmount, onMounted } from 'vue';
 import { installRemoteManager, type ActionEvent } from '../remote/RemoteManager';
 import KeyMapping from '../remote/KeyMapping';
-import { lastTransportWasLive, lastYellowWasLive, PLAYER_ROUTE_ONLY_ACTIONS } from '../tizenBridge';
+import { lastGreenWasLive, lastTransportWasLive, lastYellowWasLive, PLAYER_ROUTE_ONLY_ACTIONS } from '../tizenBridge';
 import { useActionToastStore } from '../stores/useActionToastStore';
 
 /** Captions are a glance, not a paragraph — long labels truncate here. */
@@ -78,6 +78,10 @@ function captionAction(event: ActionEvent): void {
   // on this very emit (boot-order law) and published whether the quality
   // menu actually moved. An off-route / no-menu press stays silent.
   if (event.key === 'YELLOW' && !lastYellowWasLive.value) return;
+  // S-tizen-006 (finding tizen-006) — the same context-dependent law for
+  // GREEN: off the player route (or with no current media id) the bridge
+  // swallowed the press, so captioning it would echo a menu that did not open.
+  if (event.key === 'GREEN' && !lastGreenWasLive.value) return;
   // S-tizen-023 (finding tizen-031) — the same law extended to every
   // player-state key: off the player route the bridge swallowed the press
   // (no act), so captioning it would echo a surface that is not on screen.

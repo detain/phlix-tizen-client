@@ -33,6 +33,15 @@ import {
   defaultExitConfirmGate,
   type ExitConfirmGate
 } from './exitConfirm';
+// S-tizen-006 (finding tizen-006, owner ruling "wire tizen6"): the GREEN-key
+// playback menu's shared state — the bridge is its ONLY opener, the root-
+// mounted overlay is its renderer, and the BACK ladder dismisses it. Same
+// cross-root-app ref-import mechanism as `./exitConfirm`.
+import {
+  closePlaybackMenu,
+  openPlaybackMenu,
+  playbackMenuIsOpen
+} from './playbackMenu';
 import { FOCUSABLE_SELECTOR, FOCUS_TRAP_SELECTOR, RATING_MODAL_SELECTOR } from './spatial/focusCandidates';
 
 /**
@@ -83,16 +92,28 @@ export interface BridgeRemote extends Pick<RemoteManager, 'on'> {
 }
 
 /**
- * The nine store seams the bridge actually touches, picked from the REAL
+ * The store seams the bridge actually touches, picked from the REAL
  * ui player store: `playing`/`volume` are the Pinia-UNWRAPPED members at store
  * level (boolean/number, not refs); `setVolume` CLAMPS to 0..1 and auto-unmutes
  * above 0 (the store's own law); `next` needs the resolver because calling it
  * with none would write an EMPTY streamUrl — the resolver reads `stream_url`
- * off the queue item already in the store (no new request site).
+ * off the queue item already in the store (no new request site). `current`
+ * joined at S-tizen-006 (finding tizen-006): the GREEN playback-menu live-gate
+ * reads the playing item's id — without one, no picker route could resolve its
+ * target, so the menu must not open (nor echo).
  */
 export type BridgePlayer = Pick<
   PhlixPlayerStore,
-  'playing' | 'play' | 'pause' | 'closePlayer' | 'seekBy' | 'volume' | 'setVolume' | 'toggleMute' | 'next'
+  | 'playing'
+  | 'play'
+  | 'pause'
+  | 'closePlayer'
+  | 'seekBy'
+  | 'volume'
+  | 'setVolume'
+  | 'toggleMute'
+  | 'next'
+  | 'current'
 >;
 
 export interface BridgeRouter {
@@ -188,6 +209,15 @@ export const qualityMenuActive: Ref<boolean> = ref(false);
 export const lastYellowWasLive: Ref<boolean> = ref(false);
 
 /**
+ * S-tizen-006 (finding tizen-006, owner ruling "wire tizen6") — the
+ * toast-echo gate for GREEN, YELLOW's model for the playback menu: `true` iff
+ * the LAST GREEN keydown performed its function (player route AND a current
+ * media id, without which no picker row could resolve its target). Written
+ * only by the bridge's GREEN case, read only by the caption layer.
+ */
+export const lastGreenWasLive: Ref<boolean> = ref(false);
+
+/**
  * S-tizen-023 (finding tizen-031) — the toast-echo gate for the transport /
  * volume / mute keys, YELLOW's live-gate model extended to the rest of the
  * player-state vocabulary: `true` iff the LAST press of a
@@ -237,7 +267,7 @@ export const QUALITY_NAV_KEYS: ReadonlySet<ActionName> = new Set<ActionName>([
  *
  * Kept deliberately in sync with the switch's handled cases: PLAY,
  * PLAY_PAUSE, PAUSE, STOP, FAST_FORWARD, REWIND, NEXT, VOLUME_UP,
- * VOLUME_DOWN, MUTE, BACK, HOME, YELLOW.
+ * VOLUME_DOWN, MUTE, BACK, HOME, YELLOW, GREEN.
  */
 export const BRIDGED_ACTION_NAMES = [
   'PLAY',
@@ -252,7 +282,8 @@ export const BRIDGED_ACTION_NAMES = [
   'MUTE',
   'BACK',
   'HOME',
-  'YELLOW'
+  'YELLOW',
+  'GREEN'
 ] as const satisfies readonly ActionName[];
 export type BridgedActionName = (typeof BRIDGED_ACTION_NAMES)[number];
 
@@ -581,13 +612,33 @@ export function createExitConfirmLayer(
 }
 
 /**
+ * S-tizen-006 (finding tizen-006) — the GREEN-key playback menu as a closable
+ * BACK layer. Same ring-the-bell contract as the exit-confirm card: the ladder
+ * dismisses it through `closePlaybackMenu()`, which retires the surface and
+ * navigates NOTHING (cancel-keeps-the-route law). Ranking: directly BELOW the
+ * exit-confirm card and above the quick-connect takeover — in practice the two
+ * cards are disjoint (the menu only exists on the player route, the exit card
+ * only at the app root), and the menu outranks every surface beneath it
+ * because a viewer on the player with the menu up must answer THAT first.
+ */
+export function createPlaybackMenuLayer(): BackLayer {
+  return {
+    id: 'playback-menu',
+    isOpen: playbackMenuIsOpen,
+    close: () => {
+      closePlaybackMenu();
+    }
+  };
+}
+
+/**
  * The injectable BACK seams of `wireTizenBridge` — every DOM/platform touch the
  * ladder performs lives behind one of these so unit tests (and the AD-9 ui
  * adopt-leg) can drive each rung with fakes. All optional; the defaults are the
  * production behaviors described above.
  */
 export interface BridgeBack {
-  /** Extra closable layers, TOPMOST FIRST; exit-confirm, quick-connect, rating, trap + quality follow. */
+  /** Extra closable layers, TOPMOST FIRST; exit-confirm, playback-menu, quick-connect, rating, trap + quality follow. */
   layers?: BackLayer[];
   /** Explicit app exit at the root rung (default: guarded `tizen` exit). */
   exit?: () => void;
@@ -660,8 +711,9 @@ export function wireTizenBridge(
   // a test injects a fake and the production ref is never touched.
   const confirmGate = back.confirm ?? defaultExitConfirmGate;
   // The quality flyout is the ladder's deepest closable layer; host-supplied
-  // layers, the S-tizen-003 exit-confirm card, the C16 quick-connect takeover,
-  // the M-TIZEN-18 rating modal and the generic ui focus-trap probe sit ABOVE
+  // layers, the S-tizen-003 exit-confirm card, the S-tizen-006 playback menu,
+  // the C16 quick-connect takeover, the M-TIZEN-18 rating modal and the
+  // generic ui focus-trap probe sit ABOVE
   // it (topmost first). The takeover
   // outranks the trap because the panel is full-bleed z-12000: whatever trap
   // may idle beneath it, the card the viewer can SEE is the one a BACK press
@@ -693,6 +745,7 @@ export function wireTizenBridge(
   const backLayers: BackLayer[] = [
     ...(back.layers ?? []),
     createExitConfirmLayer(confirmGate),
+    createPlaybackMenuLayer(),
     createQuickConnectLayer(),
     createRatingModalLayer(),
     createFocusTrapLayer(),
@@ -713,6 +766,11 @@ export function wireTizenBridge(
     typeof router.afterEach === 'function'
       ? router.afterEach((to) => {
           if (to?.name === 'player') return;
+          // S-tizen-006: the playback menu can only be raised on the player
+          // route, so leaving the player retires it unconditionally — an
+          // idempotent flag flip (closing what is not open changes nothing),
+          // never a second close path.
+          closePlaybackMenu();
           if (qualityLayer.isOpen()) qualityLayer.close();
           else quality.deactivate();
         })
@@ -930,6 +988,24 @@ export function wireTizenBridge(
         }
         break;
       }
+      case 'GREEN': {
+        // S-tizen-006 (finding tizen-006, owner ruling "wire tizen6"): Green
+        // color button = "Playback menu" — the entry point that makes the
+        // orphaned chapters / audio-tracks / subtitle-tracks routes
+        // reachable. Only on the player route AND only while a media item is
+        // current (without an id no picker row could resolve its target, so
+        // opening the menu would be the dead affordance the silent-action law
+        // names). A live press TOGGLES the card; whether it did anything is
+        // published to the toast caption layer (`lastGreenWasLive`) exactly
+        // like YELLOW's M5 gate.
+        const live = getRoute().name === 'player' && Boolean(player.current?.id);
+        lastGreenWasLive.value = live;
+        if (live) {
+          if (playbackMenuIsOpen()) closePlaybackMenu();
+          else openPlaybackMenu();
+        }
+        break;
+      }
       default: {
         // COMPILE-TIME tripwire (phlix-tizen-095): the switch above covers
         // every BRIDGED_ACTION_NAMES member, so `bridged` narrows to `never`
@@ -958,8 +1034,12 @@ export function wireTizenBridge(
     // live card behind holding an accept closure that points at THIS wiring's
     // exit seam. The teardown retires exactly what the wiring can raise:
     // cancel the card (single-writer law — `cancelExitConfirm` drops the
-    // armed accept effect with it).
+    // armed accept effect with it). S-tizen-006: same law, same site, for the
+    // playback menu this wiring is the only thing that can raise — an
+    // unwired bridge must not strand it open on a route nobody can dismiss
+    // it from.
     confirmGate.cancel();
+    closePlaybackMenu();
   };
 }
 
@@ -1005,8 +1085,12 @@ export function installTizenBridge(
   // document listener is registered before the player mounts, so it can suppress
   // the later listener; the focused QualityMenu Select has already handled the
   // key in the target phase (see RemoteManager.suppressPropagation).
+  // S-tizen-006: the playback menu rides the SAME suppression for the SAME
+  // reason — spatial-nav is off on the player route, so while the menu is up
+  // the only D-pad consumer is the menu's own target-phase keydown handler;
+  // the player's seek/volume shortcuts must not contest it.
   remoteManager.suppressPropagation = (mappedKey): boolean =>
-    qualityMenuActive.value && QUALITY_NAV_KEYS.has(mappedKey);
+    (qualityMenuActive.value || playbackMenuIsOpen()) && QUALITY_NAV_KEYS.has(mappedKey);
 
   const unwire = wireTizenBridge(
     // S-tizen-017: the real singleton structurally satisfies `BridgeRemote`

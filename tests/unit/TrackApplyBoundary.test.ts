@@ -55,6 +55,11 @@ const h = vi.hoisted(() => ({
   route: { params: { id: '' } },
   pending: [] as Array<{ url: string; resolve: (v: unknown) => void; reject: (e: unknown) => void }>,
   calls: [] as string[],
+  // S-tizen-006: STABLE router fns (one per file, not per useRouter() call)
+  // so the push-then-seek pin can hand ChaptersPage a navigation promise it
+  // resolves BY HAND — proving the seek waits for the navigation to settle.
+  push: vi.fn<(to: unknown) => Promise<unknown>>(() => Promise.resolve()),
+  back: vi.fn<() => void>(),
 }));
 
 vi.mock('vue-router', async () => {
@@ -62,7 +67,7 @@ vi.mock('vue-router', async () => {
   h.route = reactive(h.route);
   return {
     useRoute: () => h.route,
-    useRouter: () => ({ back: vi.fn(), push: vi.fn() }),
+    useRouter: () => ({ back: h.back, push: h.push }),
   };
 });
 
@@ -308,5 +313,87 @@ describe('phlix-tizen-055 — superseded track-loader replies are dropped (gener
 
     expect(wrapper.findComponent(ChapterList).props('chapters').map((c) => c.title)).toEqual(['Chapter B']);
     expect(wrapper.find('.chapters-page__error').exists()).toBe(false);
+  });
+});
+
+// S-tizen-006 (finding tizen-040, owner ruling "wire tizen6") — the
+// push-then-seek ORDER law. The store's seekTo publishes a `lastCommand`
+// that only the MOUNTED player's watcher consumes; the old seek-before-push
+// dispatched the command into a player that was about to be (re)entered and
+// the seek rode past unobserved. The page's vue-router seam is this file's
+// shared h.push (stable fn, hoisted above), so the navigation promise can be
+// resolved BY HAND and the order is observable against the REAL store.
+describe('S-tizen-006 — ChaptersPage pushes FIRST, then seeks (tizen-040)', () => {
+  let pinia: ReturnType<typeof createPinia>;
+  const mounted: Array<{ unmount: () => void }> = [];
+
+  beforeEach(() => {
+    pinia = createPinia();
+    setActivePinia(pinia);
+    h.route.params.id = 'item-a';
+    h.pending.length = 0;
+    h.calls.length = 0;
+    globalThis.localStorage.clear();
+    usePlayerStore().setSubtitle(null);
+  });
+
+  afterEach(() => {
+    for (const wrapper of mounted.splice(0)) wrapper.unmount();
+    // Restore the default resolved-push fn so a later file/test never rides
+    // this section's hand-deferred promise.
+    h.push = vi.fn<(to: unknown) => Promise<unknown>>(() => Promise.resolve());
+  });
+
+  it('the seek command lands ONLY after the player navigation settles', async () => {
+    const store = usePlayerStore();
+    let resolvePush!: () => void;
+    h.push = vi.fn<(to: unknown) => Promise<unknown>>(
+      () => new Promise<void>((res) => { resolvePush = () => res(); }),
+    );
+
+    const wrapper = mount(ChaptersPage as Parameters<typeof mount>[0], {
+      global: { plugins: [pinia] },
+    });
+    mounted.push(wrapper);
+    const load = takePending('item-a');
+    load.resolve({ chapters: [{ index: 0, title: 'Chapter A', startSeconds: 90, endSeconds: 120 }] });
+    await flushPromises();
+
+    await wrapper.findComponent(ChapterList).findAll('.chapter-list__item')[0].trigger('click');
+    await flushPromises();
+
+    // Pushed with the right shape…
+    expect(h.push).toHaveBeenCalledTimes(1);
+    expect(h.push).toHaveBeenCalledWith({ name: 'player', params: { id: 'item-a' } });
+    // …and the command is NOT YET published: the seek waits for the route.
+    // The real store's untouched state is NULL (the ref's initial value) —
+    // the command object only appears once a seek is published.
+    expect(store.lastCommand, 'seek must not fire before the navigation settles').toBeNull();
+
+    resolvePush();
+    await flushPromises();
+
+    // Settled → the seek lands as the store's own command vocabulary.
+    expect(store.lastCommand).toMatchObject({ type: 'seekTo', value: 90 });
+  });
+
+  it('a REJECTED navigation still seeks nothing (no phantom command on a dead route)', async () => {
+    const store = usePlayerStore();
+    h.push = vi.fn<(to: unknown) => Promise<unknown>>(() => Promise.reject(new Error('nav blocked')));
+
+    const wrapper = mount(ChaptersPage as Parameters<typeof mount>[0], {
+      global: { plugins: [pinia] },
+    });
+    mounted.push(wrapper);
+    const load = takePending('item-a');
+    load.resolve({ chapters: [{ index: 0, title: 'Chapter A', startSeconds: 90, endSeconds: 120 }] });
+    await flushPromises();
+
+    await wrapper.findComponent(ChapterList).findAll('.chapter-list__item')[0].trigger('click');
+    await flushPromises();
+
+    // The rejection is swallowed (void) — the viewer stays on the list and NO
+    // seek command is published for a player the route never entered.
+    expect(store.lastCommand).toBeNull();
   });
 });
